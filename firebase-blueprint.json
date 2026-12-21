@@ -1,0 +1,69 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Optional signed-in player profile storing preferred display nickname and career online duel statistics.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID owning this profile."
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$",
+          "description": "Display nickname shown in online lobbies and duels."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total online duel wins."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Total online duel losses."
+        },
+        "matchesPlayed": {
+          "type": "integer",
+          "description": "Total completed online matches."
+        },
+        "forfeitsWon": {
+          "type": "integer",
+          "description": "Total matches won by opponent disconnect/forfeit."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "nickname",
+        "wins",
+        "losses",
+        "matchesPlayed",
+        "forfeitsWon",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/players/{userId}": {
+      "schema": {
+        "$ref": "#/entities/PlayerProfile"
+      },
+      "description": "Owner-only player profile and career match statistics for users who sign in with Google."
+    }
+  }
+}

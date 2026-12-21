@@ -1,0 +1,187 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { retroAudio } from '../engine/audio';
+import { WizardSprite } from './PixelIcons';
+
+interface MatchIntroOverlayProps {
+  open: boolean;
+  p1Name: string;
+  p2Name: string;
+  startingHp: number;
+  castTimeSec: number;
+  onComplete: () => void;
+}
+
+type IntroStep = 'p1' | 'p2' | 'count-3' | 'count-2' | 'count-1' | 'go';
+
+export const MatchIntroOverlay: React.FC<MatchIntroOverlayProps> = ({
+  open,
+  p1Name,
+  p2Name,
+  startingHp,
+  castTimeSec,
+  onComplete,
+}) => {
+  const [step, setStep] = useState<IntroStep>('p1');
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  useEffect(() => {
+    if (!open) return;
+    setStep('p1');
+    retroAudio.playToggle();
+
+    const timers: number[] = [];
+    const schedule = (ms: number, fn: () => void) => {
+      timers.push(window.setTimeout(fn, ms));
+    };
+
+    schedule(1450, () => {
+      setStep('p2');
+      retroAudio.playToggle();
+    });
+    schedule(2900, () => {
+      setStep('count-3');
+      retroAudio.playCountdownTick(false);
+    });
+    schedule(3800, () => {
+      setStep('count-2');
+      retroAudio.playCountdownTick(false);
+    });
+    schedule(4700, () => {
+      setStep('count-1');
+      retroAudio.playCountdownTick(false);
+    });
+    schedule(5600, () => {
+      setStep('go');
+      retroAudio.playCountdownTick(true);
+    });
+    schedule(6250, () => {
+      onCompleteRef.current();
+    });
+
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [open]);
+
+  if (!open) return null;
+
+  const isShowcase = step === 'p1' || step === 'p2';
+  const showcasePlayer: 0 | 1 = step === 'p2' ? 1 : 0;
+  const countdownText =
+    step === 'count-3'
+      ? '3'
+      : step === 'count-2'
+        ? '2'
+        : step === 'count-1'
+          ? '1'
+          : 'DRAW!';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Duelist Introduction and Match Countdown"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#111]/88 p-4 text-white select-none"
+    >
+      {/* Top-Right Skip Intro Control */}
+      <button
+        type="button"
+        onClick={onComplete}
+        className="pixel-btn absolute top-4 right-4 bg-white text-[#111] hover:bg-[#f4f4f5] text-[8.5px] min-h-[40px] px-3 whitespace-nowrap cursor-pointer"
+      >
+        Skip Intro →
+      </button>
+
+      {isShowcase ? (
+        <div
+          key={step}
+          className="animate-intro-card-in w-full max-w-[460px] border-[4px] border-white bg-[#111] p-6 text-center"
+          style={{
+            boxShadow: `0 0 0 4px #111, 10px 10px 0 ${showcasePlayer === 0 ? '#d62828' : '#1d4ed8'}`,
+          }}
+        >
+          <div className="flex items-center justify-between text-[16px] text-white/75 border-b-2 border-white/25 pb-2">
+            <span className="font-px text-[9px]" style={{ color: showcasePlayer === 0 ? '#fca5a5' : '#93c5fd' }}>
+              {showcasePlayer === 0 ? 'DUELIST 01 · FIRST TO DRAW' : 'DUELIST 02 · CHALLENGER'}
+            </span>
+            <span className="tabular-nums">{startingHp} HP</span>
+          </div>
+
+          <div className="my-6 flex flex-col items-center justify-center">
+            <div
+              className="relative flex items-center justify-center w-[156px] h-[176px] border-[3px] border-white bg-white/95"
+              style={{
+                boxShadow: `6px 6px 0 ${showcasePlayer === 0 ? '#d62828' : '#1d4ed8'}`,
+              }}
+            >
+              <div className="animate-mage-idle-bob">
+                <WizardSprite
+                  playerIndex={showcasePlayer}
+                  className="w-[92px] h-[132px]"
+                />
+              </div>
+            </div>
+          </div>
+
+          <h2
+            className="font-px text-[20px] sm:text-[24px] leading-snug text-white break-words"
+            style={{
+              textShadow: `3px 3px 0 ${showcasePlayer === 0 ? '#d62828' : '#1d4ed8'}`,
+            }}
+          >
+            {showcasePlayer === 0 ? p1Name : p2Name}
+          </h2>
+          <p className="mt-2 text-[19px] text-white/80">
+            {showcasePlayer === 0
+              ? `Ready your wand — ${castTimeSec}s cast timer begins after countdown.`
+              : 'Standing opposite in the arena, ready to Counter-Cast.'}
+          </p>
+        </div>
+      ) : (
+        <div className="w-full max-w-[540px] flex flex-col items-center text-center">
+          {/* Both Duelists Facing Off */}
+          <div className="mb-6 flex items-end justify-center gap-8 sm:gap-14">
+            <div className="flex flex-col items-center gap-1.5">
+              <div className="border-[3px] border-white bg-white p-2.5">
+                <WizardSprite playerIndex={0} className="w-[62px] h-[88px]" />
+              </div>
+              <span className="font-px text-[9px] text-[#fca5a5] max-w-[130px] truncate">
+                {p1Name}
+              </span>
+            </div>
+
+            <span className="font-px text-[14px] text-[#fde047] pb-10">VS</span>
+
+            <div className="flex flex-col items-center gap-1.5">
+              <div className="border-[3px] border-white bg-white p-2.5">
+                <WizardSprite playerIndex={1} className="w-[62px] h-[88px]" />
+              </div>
+              <span className="font-px text-[9px] text-[#93c5fd] max-w-[130px] truncate">
+                {p2Name}
+              </span>
+            </div>
+          </div>
+
+          <div className="font-px text-[10px] text-white/75 tracking-wider uppercase mb-3">
+            {p1Name}&apos;s Turn Begins In
+          </div>
+
+          <div
+            key={step}
+            className={`animate-countdown-pop font-px leading-none tabular-nums ${
+              step === 'go'
+                ? 'text-[42px] sm:text-[56px] text-[#fde047]'
+                : 'text-[64px] sm:text-[84px] text-white'
+            }`}
+            style={{
+              textShadow: step === 'go' ? '5px 5px 0 #d62828' : '5px 5px 0 #1d4ed8',
+            }}
+          >
+            {countdownText}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

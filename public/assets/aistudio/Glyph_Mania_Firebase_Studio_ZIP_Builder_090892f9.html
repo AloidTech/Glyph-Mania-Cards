@@ -1,0 +1,1219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Glyph Mania — Firebase Studio ZIP Builder</title>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>
+  :root {
+    --bg: #0f0c14;
+    --panel: #181322;
+    --border: #33274a;
+    --ink: #efe9fa;
+    --muted: #a695c4;
+    --accent: #a855f7;
+    --accent-hi: #c084fc;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    line-height: 1.45;
+    padding: 20px 16px 40px;
+  }
+  .wrap {
+    max-width: 680px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .icon-preview {
+    width: 56px;
+    height: 56px;
+    border-radius: 12px;
+    border: 2px solid var(--border);
+    image-rendering: pixelated;
+    flex-shrink: 0;
+    background: #fff;
+  }
+  h1 {
+    margin: 0;
+    font-size: 20px;
+    letter-spacing: 0.01em;
+  }
+  .sub {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+  }
+  .card h2 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--accent-hi);
+  }
+  .dropzone {
+    position: relative;
+    border: 2px dashed #4c3a6e;
+    border-radius: 12px;
+    padding: 22px 16px;
+    text-align: center;
+    background: rgba(168, 85, 247, 0.05);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .dropzone.drag {
+    border-color: var(--accent-hi);
+    background: rgba(168, 85, 247, 0.14);
+  }
+  .dropzone input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+  .dropzone strong {
+    display: block;
+    font-size: 14px;
+    margin-bottom: 4px;
+  }
+  .dropzone span {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .tree {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.025);
+  }
+  .tag {
+    font-family: system-ui, sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .tag.ready { background: rgba(34, 197, 94, 0.15); color: #86efac; }
+  .tag.optional { background: rgba(245, 158, 11, 0.15); color: #fcd34d; }
+  .tag.added { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; }
+  .actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  button.primary {
+    flex: 1;
+    min-width: 220px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    border: 0;
+    background: linear-gradient(135deg, #9333ea, #6366f1);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 6px 24px rgba(147, 51, 234, 0.35);
+    transition: transform 0.08s;
+  }
+  button.primary:active { transform: scale(0.98); }
+  button.secondary {
+    padding: 14px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .status {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 8px;
+    min-height: 1.3em;
+  }
+  .status.ok { color: #86efac; }
+  .status.err { color: #fca5a5; }
+  ol {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  ol li { margin-bottom: 4px; }
+  code {
+    background: rgba(255, 255, 255, 0.07);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: var(--ink);
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <canvas id="iconPreview" class="icon-preview" width="192" height="192"></canvas>
+    <div>
+      <h1>Glyph Mania — Firebase Studio Packager</h1>
+      <p class="sub">Generates a ready-to-import <code>glyph-mania.zip</code> with PWA support, Firebase Hosting config, and your Master Design Spec.</p>
+    </div>
+  </header>
+
+  <section class="card">
+    <h2>1. Optional: Drop Your Local Recognizer &amp; Model Files</h2>
+    <div class="dropzone" id="dropzone">
+      <input type="file" id="fileInput" multiple accept=".js,.ts,.json,.bin" />
+      <strong>Tap or drop your local files here (optional)</strong>
+      <span><code>glyph-recognizer.js</code>, <code>model.json</code>, <code>group1-shard1of1.bin</code>, <code>condense_classifier_v4_model.json</code>, <code>glyph-types.ts</code><br/>You can also download the ZIP right away and upload these inside Firebase Studio later.</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Files Included in <code>glyph-mania.zip</code></h2>
+    <div class="tree" id="fileTree"></div>
+  </section>
+
+  <section class="card">
+    <div class="actions">
+      <button class="primary" id="btnDownload">Download glyph-mania.zip</button>
+      <button class="secondary" id="btnClear">Clear Added Files</button>
+    </div>
+    <div class="status" id="status">Ready to build archive.</div>
+  </section>
+
+  <section class="card">
+    <h2>3. Next Steps in Firebase Studio</h2>
+    <ol>
+      <li>Open <strong>studio.firebase.google.com</strong> and click <strong>Import a project</strong> &rarr; upload <code>glyph-mania.zip</code>.</li>
+      <li>If you didn't drop your model files above, drag them into the <code>public/</code> folder inside Firebase Studio.</li>
+      <li>In the Firebase Studio terminal, run <code>firebase login</code>, <code>firebase init hosting</code> (use <code>public</code>, don't overwrite <code>index.html</code>), then <code>firebase deploy --only hosting</code>.</li>
+      <li>Open your <code>.web.app</code> link on your phone and tap <strong>Add to Home Screen</strong>.</li>
+    </ol>
+  </section>
+</div>
+
+<!-- ============================================================
+     EMBEDDED PROJECT TEMPLATES (text/plain avoids any escaping bugs)
+     ============================================================ -->
+
+<script type="text/plain" id="tpl-index"><!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Glyph Mania</title>
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Glyph Mania">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#fff; --ink:#111; --grey:#e9e9e9; --mid:#9a9a9a; --dim:#555;
+  --ok:#15803d; --warn:#b45309; --red:#d62828; --blue:#1d4ed8;
+  --px:'Press Start 2P',ui-monospace,Menlo,Consolas,monospace; --vt:'VT323',ui-monospace,Menlo,Consolas,monospace;
+  --cw:min(82vw,330px,calc(100dvh - 380px));
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font-family:var(--vt);font-size:21px;line-height:1.15;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;border:0;cursor:pointer;border-radius:0}
+button:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+svg{shape-rendering:crispEdges}
+
+.pan{display:flex;width:200vw;height:100dvh;transition:transform 900ms steps(12,end)}
+.pan.at-arena{transform:translateX(-100vw)}
+.scene{position:relative;flex:none;width:100vw;height:100dvh;overflow:hidden;background:var(--paper)}
+
+/* ── table ── */
+.scene.table{display:flex;flex-direction:column}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:calc(env(safe-area-inset-top) + 14px) 16px 0}
+.turn{font-family:var(--px);font-size:14px;line-height:1.4}
+.phase{margin-top:6px;color:var(--dim);min-height:1.2em}
+.badge{font-size:17px;color:var(--dim);text-align:right;line-height:1.1}
+
+.hand{position:relative;flex:1;display:grid;place-items:center;min-height:0}
+.hand.thud{animation:thud 240ms steps(2)}
+@keyframes thud{50%{transform:translateY(5px)}}
+.ripple{position:absolute;inset:0;margin:auto;width:calc(var(--cw)*.9);aspect-ratio:1;pointer-events:none}
+.ripple i{position:absolute;inset:0;border:4px solid var(--ink);opacity:0}
+.ripple.go i{animation:sq 640ms steps(6) forwards}
+.ripple.go i:nth-child(2){animation-delay:110ms}
+.ripple.go i:nth-child(3){animation-delay:220ms}
+@keyframes sq{0%{transform:scale(.4);opacity:1}100%{transform:scale(1.6);opacity:0}}
+
+.card-wrap{position:relative;z-index:2;isolation:isolate}
+/* play area: a dashed mat the card settles onto */
+.card-wrap::before{content:'';position:absolute;inset:-6px;z-index:-1;border:3px dashed var(--mid);transform:translateY(14px) scale(.8)}
+.card{width:var(--cw);background:var(--paper);border:4px solid var(--ink);box-shadow:6px 6px 0 var(--ink);will-change:transform}
+.card.shake{animation:shake 320ms steps(4)}
+@keyframes shake{25%{transform:translateX(-8px)}50%{transform:translateX(8px)}75%{transform:translateX(-4px)}}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--ink);color:var(--paper);padding:8px 10px}
+.card-title{font-family:var(--px);font-size:10px}
+.card-element{font-family:var(--px);font-size:10px;display:flex;align-items:center}
+.card-element::before{content:'';width:10px;height:10px;margin-right:7px;background:var(--el,transparent);box-shadow:0 0 0 2px var(--paper)}
+.pad-frame{padding:10px 10px 0}
+.pad{position:relative;aspect-ratio:1;border:3px solid var(--ink);background:var(--paper)}
+.pad canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.guides{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.guides-off .guides{opacity:0}
+.card-foot{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px;min-height:66px}
+.forms{display:flex;gap:14px}
+.form{display:flex;flex-direction:column}
+.form small{font-size:16px;color:var(--dim)}
+.form b{font-family:var(--px);font-weight:400;font-size:10px;margin-top:3px}
+.status{text-align:right;font-size:20px;max-width:60%;color:var(--dim)}
+.status.ok{color:var(--ok)}
+.status.warn{color:var(--warn)}
+
+.dock{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:min(92vw,400px);margin:0 auto;padding:12px 0 calc(env(safe-area-inset-bottom) + 18px);transition:opacity .2s}
+.dock.locked{opacity:.35;pointer-events:none}
+.btn{font-family:var(--px);font-size:10px;min-height:46px;padding:0 10px;background:var(--paper);border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);line-height:1.3}
+.btn:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+.btn[aria-pressed=false]{background:var(--grey)}
+.btn.primary{grid-column:1/-1;background:var(--ink);color:var(--paper);min-height:52px;font-size:12px}
+.btn[aria-disabled=true]{color:var(--mid);border-style:dashed;box-shadow:none;cursor:not-allowed}
+
+/* ── arena: side view ── */
+.scene.arena.flash{filter:invert(1)}
+.sky{position:absolute;inset:0}
+.ground-line{position:absolute;left:0;right:0;top:60%;height:4px;background:var(--ink)}
+.ground{position:absolute;left:0;right:0;top:calc(60% + 4px);bottom:0;background:var(--grey)}
+.ground svg{width:100%;height:100%}
+.field{position:absolute;inset:0}
+.mage{position:absolute;bottom:40%;--u:clamp(4px,1.3vw,6px);display:flex;flex-direction:column;align-items:center;gap:8px}
+.mage.left{left:12%}
+.mage.right{right:12%}
+.mage .name{font-family:var(--px);font-size:9px;white-space:nowrap}
+.mage .sprite svg{display:block;width:calc(var(--u)*14);height:calc(var(--u)*20)}
+.mage.right .sprite svg{transform:scaleX(-1)}
+.mage.active .name{background:var(--ink);color:var(--paper);padding:3px 5px}
+.mage.cast .sprite{animation:hop 400ms steps(4)}
+@keyframes hop{50%{transform:translateY(-10px)}}
+.mage.hit{animation:knock 560ms steps(1,end)}
+@keyframes knock{0%{visibility:visible;transform:translateX(0)}15%{visibility:hidden}30%{visibility:visible;transform:translateX(var(--kb,-10px))}45%{visibility:hidden}60%{visibility:visible}100%{transform:translateX(0)}}
+.mage.right{--kb:10px}
+#fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+
+.defence{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);width:min(92vw,420px);transform:translateX(-50%);
+  background:var(--paper);border:4px solid var(--ink);box-shadow:6px 6px 0 var(--ink);padding:12px;opacity:0;pointer-events:none;visibility:hidden}
+.defence.on{opacity:1;pointer-events:auto;visibility:visible}
+.dtitle{font-family:var(--px);font-size:10px;line-height:1.5}
+.dnote{color:var(--dim);margin-top:4px}
+.pips{display:flex;gap:3px;margin:10px 0}
+.pips i{flex:1;height:14px;background:var(--ink)}
+.pips i.off{background:var(--paper);box-shadow:inset 0 0 0 2px var(--ink)}
+.drow{display:flex;gap:10px;align-items:center}
+.secs{font-family:var(--px);font-size:16px;min-width:34px}
+.drow .btn{flex:1}
+
+@media (prefers-reduced-motion:reduce){
+  .pan{transition-duration:1ms}
+  .ripple.go i,.card.shake,.mage.hit,.mage.cast .sprite,.hand.thud{animation-duration:1ms}
+}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js">__END_SCRIPT__
+<script src="glyph-recognizer.js">__END_SCRIPT__
+</head>
+<body>
+<div class="pan" id="pan">
+
+  <!-- table: draw the card, play it -->
+  <section class="scene table" id="tableScene">
+    <header class="head">
+      <div>
+        <div class="turn" id="turnName">Player 1</div>
+        <div class="phase" id="phaseLine">Draw your spell on the card</div>
+      </div>
+      <div class="badge" id="recBadge"></div>
+    </header>
+
+    <div class="hand" id="hand">
+      <div class="ripple" id="ripple"><i></i><i></i><i></i></div>
+      <div class="card-wrap" id="cardWrap">
+        <div class="card" id="card">
+          <div class="card-head">
+            <span class="card-title">Untitled spell</span>
+            <span class="card-element" id="cardElement">No element</span>
+          </div>
+          <div class="pad-frame">
+            <div class="pad" id="padBox">
+              <svg class="guides" viewBox="0 0 100 100" fill="none" stroke="#9a9a9a" stroke-width="2" aria-hidden="true">
+                <rect x="38" y="38" width="24" height="24" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+                <rect x="47" y="7" width="6" height="6" vector-effect="non-scaling-stroke"/>
+                <rect x="87" y="47" width="6" height="6" vector-effect="non-scaling-stroke"/>
+                <rect x="47" y="87" width="6" height="6" vector-effect="non-scaling-stroke"/>
+                <rect x="7" y="47" width="6" height="6" vector-effect="non-scaling-stroke"/>
+                <path d="M17 20h6M20 17v6M77 20h6M80 17v6M17 80h6M20 77v6M77 80h6M80 77v6" vector-effect="non-scaling-stroke"/>
+                <g id="detected" stroke="#111" stroke-width="2"></g>
+              </svg>
+              <canvas id="pad" aria-label="Drawing pad. Draw the spell glyph here."></canvas>
+            </div>
+          </div>
+          <div class="card-foot">
+            <div class="forms" id="cardForms"></div>
+            <div class="status" id="cardStatus">Draw an element in the centre.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dock" id="dock">
+      <button class="btn" id="btnUndo">Undo</button>
+      <button class="btn" id="btnClear">Clear</button>
+      <button class="btn" id="btnGuides" aria-pressed="true">Guides</button>
+      <button class="btn primary" id="btnPlay">Play card</button>
+    </div>
+  </section>
+
+  <!-- arena: side view -->
+  <section class="scene arena" id="arenaScene">
+    <svg class="sky" id="sky" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <g fill="#ececec">
+        <rect x="30" y="40" width="60" height="12"/><rect x="42" y="30" width="36" height="12"/><rect x="18" y="52" width="84" height="8"/>
+        <rect x="260" y="70" width="70" height="12"/><rect x="274" y="60" width="40" height="12"/><rect x="248" y="82" width="94" height="8"/>
+      </g>
+      <g fill="#dedede" transform="translate(0,-24)">
+        <rect x="150" y="150" width="14" height="54"/><rect x="146" y="142" width="22" height="10"/>
+        <rect x="170" y="170" width="40" height="34"/><rect x="176" y="164" width="8" height="6"/><rect x="196" y="164" width="8" height="6"/>
+        <rect x="214" y="156" width="14" height="48"/><rect x="210" y="148" width="22" height="10"/>
+        <rect x="180" y="184" width="12" height="20" fill="#cfcfcf"/>
+      </g>
+    </svg>
+    <div class="ground"><svg preserveAspectRatio="none"><defs><pattern id="dots" width="24" height="16" patternUnits="userSpaceOnUse"><rect x="4" y="4" width="4" height="4" fill="#bdbdbd"/><rect x="16" y="12" width="4" height="4" fill="#bdbdbd"/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)"/></svg></div>
+    <div class="ground-line"></div>
+    <div class="field">
+      <div class="mage left" id="mageL"><div class="name">Player 1</div><div class="sprite" id="spL"></div></div>
+      <div class="mage right" id="mageR"><div class="name">Player 2</div><div class="sprite" id="spR"></div></div>
+      <canvas id="fx"></canvas>
+    </div>
+
+    <div class="defence" id="defence" role="status">
+      <div class="dtitle" id="defTitle">Player 2 can defend</div>
+      <div class="dnote">Counter or block before time runs out.</div>
+      <div class="pips" id="pips"></div>
+      <div class="drow">
+        <span class="secs" id="secs">10</span>
+        <button class="btn" id="btnCast" aria-disabled="true" title="Defence casting arrives with the spell system">Cast defence</button>
+        <button class="btn" id="btnYield">Take the hit</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ════════════════════════════════════════════════════════════
+   Glyph Mania — Card Arena foundation
+   Types live in glyph-types.ts; this file mirrors them in JS.
+   ════════════════════════════════════════════════════════════ */
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = s => document.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, RM ? Math.min(ms, 30) : ms));
+const CFG = { defendWindowMs: 10000 };   // MatchConfig.defendWindowMs
+
+/* ───── static game data ───── */
+const SIGIL_TABLE = {
+  'eff-fire':{systemKey:'SIGIL_EFF_FIRE_PYRE',role:'effector',elementId:'FIRE'},
+  'eff-water':{systemKey:'SIGIL_EFF_WATER_BASE',role:'effector',elementId:'WATER'},
+  'eff-earth':{systemKey:'SIGIL_EFF_EARTH_BASE',role:'effector',elementId:'EARTH'},
+  'eff-air':{systemKey:'SIGIL_EFF_AIR_BASE',role:'effector',elementId:'AIR'},
+  'aug-position':{systemKey:'SIGIL_POS_BASE',role:'position'},
+  'aug-form-dash':{systemKey:'SIGIL_FORM_DASH',role:'form',formKey:'dash'},
+  'aug-form-whirl':{systemKey:'SIGIL_FORM_WHIRL',role:'form',formKey:'whirl'},
+  'aug-form-condense':{systemKey:'SIGIL_FORM_CONDENSE',role:'form',formKey:'condense'},
+  'aug-form-compress':{systemKey:'SIGIL_FORM_COMPRESS',role:'form',formKey:'compress'},
+};
+const BY_KEY = Object.fromEntries(Object.values(SIGIL_TABLE).map(d => [d.systemKey, d]));
+const roleOf = label => (SIGIL_TABLE[label] || {}).role || null;
+const SLOT_ROLE = {C:'effector',N:'position',E:'position',S:'position',W:'position',NE:'form',SE:'form',SW:'form',NW:'form'};
+const FORM_PAIRS = { first:['NE','NW'], last:['SE','SW'] };
+const ELEMENTS = {
+  FIRE:{name:'Fire',color:'#d62828',pal:['#d62828','#f77f00','#fcbf49']},
+  WATER:{name:'Water',color:'#1d4ed8',pal:['#1d4ed8','#3b82f6','#93c5fd']},
+  EARTH:{name:'Earth',color:'#7a4b1e',pal:['#7a4b1e','#a16207','#57534e']},
+  AIR:{name:'Air',color:'#475569',pal:['#475569','#94a3b8','#cbd5e1']},
+};
+const FORM_LABEL = {dash:'Dash',whirl:'Whirl',condense:'Condense',compress:'Compress'};
+const ISSUE_TEXT = {
+  'no-element':'Draw an element in the centre.',
+  'missing-position':'Missing a position anchor.',
+  'wrong-role':'A symbol is in the wrong slot.',
+  'form-pair-mismatch':'Form pair doesn’t match.',
+  'form-pair-incomplete':'Form pair is half drawn.',
+  'clipped':'Centre sigil is squeezed by the arrows. Draw anchors further out.',
+};
+
+/* ───── ingestion: raw recogniser output → game sigils ───── */
+const WEAK_CONFIDENCE = 0.5;
+function ingest(raw){
+  const sigils = {};
+  for (const [slot, r] of Object.entries(raw.sigils)){
+    const d = SIGIL_TABLE[r.mlLabel];
+    sigils[slot] = { slot, systemKey: d ? d.systemKey : '__unknown__', mlLabel:r.mlLabel, confidence:r.confidence,
+      weak: r.confidence < WEAK_CONFIDENCE, box:r.box, alternatives:r.alternatives };
+  }
+  return { source:raw.source, sigils, errors:raw.errors || [], stray:raw.stray || [] };
+}
+
+/* ───── glyph resolution (recogniser-independent) ───── */
+function resolveGlyph(reading){
+  const s = reading.sigils, issues = [];
+  const def = slot => s[slot] && BY_KEY[s[slot].systemKey];
+  const ok = slot => def(slot) && def(slot).role === SLOT_ROLE[slot];
+  const element = ok('C') ? def('C').elementId : null;
+  if (!element) issues.push({code:'no-element', slot:'C'});
+  for (const slot of Object.keys(s)) if (!ok(slot)) issues.push({code:'wrong-role', slot});
+  for (const slot of ['N','E','S','W']) if (!s[slot]) issues.push({code:'missing-position', slot});
+  const forms = {first:null, last:null};
+  for (const [k,[a,b]] of Object.entries(FORM_PAIRS)){
+    const fa = ok(a) ? def(a).formKey : null, fb = ok(b) ? def(b).formKey : null;
+    if (fa && fb){ if (fa !== fb) issues.push({code:'form-pair-mismatch', slot:a}); forms[k] = fa; }
+    else if (fa || fb){ issues.push({code:'form-pair-incomplete', slot: fa ? b : a}); forms[k] = fa || fb; }
+  }
+  for (const e of reading.errors) issues.push({code:e.code, slot:e.slot});
+  const weakSlots = Object.values(s).filter(x => x.weak).map(x => x.slot);
+  return { element, forms, castable: !!element, solid: !!element && issues.length === 0, issues, weakSlots };
+}
+
+/* ───── recogniser boundary ───── */
+const DemoRecognizer = {
+  id:'demo',
+  async read(canvas){
+    const w = canvas.width, h = canvas.height;
+    const d = canvas.getContext('2d').getImageData(0,0,w,h).data;
+    const grid = [['NW','N','NE'],['W','C','E'],['SW','S','SE']];
+    const cnt = {}, bb = {};
+    for (let y=0; y<h; y+=2){
+      const gy = Math.min(2, Math.floor(y/(h/3)));
+      for (let x=0; x<w; x+=2){
+        if (d[(y*w+x)*4+3] < 20) continue;
+        const k = grid[gy][Math.min(2, Math.floor(x/(w/3)))];
+        cnt[k] = (cnt[k]||0)+1;
+        const b = bb[k] || (bb[k] = {x0:x,y0:y,x1:x,y1:y});
+        if (x<b.x0) b.x0=x; if (x>b.x1) b.x1=x; if (y<b.y0) b.y0=y; if (y>b.y1) b.y1=y;
+      }
+    }
+    const EL = ['eff-fire','eff-water','eff-earth','eff-air'];
+    const FM = ['aug-form-dash','aug-form-whirl','aug-form-condense','aug-form-compress'];
+    const c = cnt.C || 0, sigils = {};
+    for (const k in cnt){
+      if (cnt[k] < 12) continue;
+      const mlLabel = k==='C' ? EL[c%4] : SLOT_ROLE[k]==='position' ? 'aug-position' : k[0]==='N' ? FM[(c>>1)%4] : FM[(c>>2)%4];
+      const b = bb[k];
+      sigils[k] = { slot:k, mlLabel, confidence:1, alternatives:[],
+        box:{x:b.x0/w, y:b.y0/h, w:(b.x1-b.x0)/w, h:(b.y1-b.y0)/h} };
+    }
+    return { source:'demo', sigils, errors:[], stray:[] };
+  }
+};
+let rec = null, recState = 'loading', recError = '';
+const recReady = (async () => {
+  try {
+    if (!window.tf || !window.createGlyphRecognizer) throw new Error('tf.js or glyph-recognizer.js did not load');
+    rec = await createGlyphRecognizer({ roleOf });
+    recState = 'ready';
+  } catch (err) {
+    console.warn('[recognizer]', err);
+    rec = DemoRecognizer; recState = 'demo'; recError = err.message;
+  }
+  updateBadge();
+})();
+function updateBadge(){
+  const name = recState === 'loading' ? 'loading…' : recState === 'ready' ? 'QuickDraw + MLP' : 'demo (models not loaded)';
+  const b = $('#recBadge');
+  b.innerHTML = `Recognizer: ${name}<br>Defence window ${CFG.defendWindowMs/1000} s`;
+  b.title = recError;
+}
+
+/* ───── drawing pad ───── */
+const pad = $('#pad'), pctx = pad.getContext('2d');
+const INK = '#111';
+let strokes = [], cur = null, phase = 'drawing', reading = null, glyph = null, readTimer = 0;
+
+function sizePad(){
+  const r = pad.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  pad.width = Math.round(r.width*dpr); pad.height = Math.round(r.height*dpr); redraw();
+}
+function drawStroke(s){
+  const W = pad.width, H = pad.height;
+  pctx.lineWidth = W*0.016; pctx.lineCap = pctx.lineJoin = 'round';
+  pctx.strokeStyle = pctx.fillStyle = INK;
+  const p = s.points.map(q => ({x:q.x*W, y:q.y*H}));
+  if (p.length === 1){ pctx.beginPath(); pctx.arc(p[0].x,p[0].y,pctx.lineWidth/2,0,6.2832); pctx.fill(); return; }
+  pctx.beginPath(); pctx.moveTo(p[0].x,p[0].y);
+  for (let i=1; i<p.length-1; i++) pctx.quadraticCurveTo(p[i].x,p[i].y,(p[i].x+p[i+1].x)/2,(p[i].y+p[i+1].y)/2);
+  const l = p[p.length-1]; pctx.lineTo(l.x,l.y); pctx.stroke();
+}
+function redraw(){ pctx.clearRect(0,0,pad.width,pad.height); strokes.forEach(drawStroke); }
+const norm = e => { const r = pad.getBoundingClientRect(); return {x:(e.clientX-r.left)/r.width, y:(e.clientY-r.top)/r.height}; };
+
+pad.addEventListener('pointerdown', e => {
+  if (phase !== 'drawing') return;
+  pad.setPointerCapture(e.pointerId);
+  cur = {points:[norm(e)]}; strokes.push(cur); redraw();
+});
+pad.addEventListener('pointermove', e => {
+  if (!cur) return;
+  for (const ev of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) cur.points.push(norm(ev));
+  redraw();
+});
+const endStroke = () => { if (cur){ cur = null; scheduleRead(); } };
+pad.addEventListener('pointerup', endStroke);
+pad.addEventListener('pointercancel', endStroke);
+
+$('#btnUndo').onclick = () => { strokes.pop(); redraw(); scheduleRead(); };
+$('#btnClear').onclick = () => { strokes = []; redraw(); scheduleRead(); };
+$('#btnGuides').onclick = e => {
+  const off = $('#padBox').classList.toggle('guides-off');
+  e.currentTarget.setAttribute('aria-pressed', String(!off));
+};
+window.addEventListener('resize', () => { sizePad(); sizeFx(); });
+
+/* ───── live reading → card readout ───── */
+let readSeq = 0;
+function scheduleRead(){ clearTimeout(readTimer); readTimer = setTimeout(refreshReading, 250); }
+async function refreshReading(){
+  const my = ++readSeq;
+  if (!strokes.length){ reading = null; glyph = null; renderGlyph(null); return; }
+  if (!rec){ $('#cardStatus').className = 'status'; $('#cardStatus').textContent = 'Loading recogniser…'; await recReady; }
+  const r = ingest(await rec.read(pad));
+  if (my !== readSeq) return;
+  reading = r; glyph = resolveGlyph(r); renderGlyph(glyph);
+}
+function renderGlyph(g){
+  const el = $('#cardElement'), st = $('#cardStatus'), fm = $('#cardForms'), det = $('#detected');
+  det.innerHTML = '';
+  if (!g){
+    el.textContent = 'No element'; el.style.removeProperty('--el');
+    fm.innerHTML = ''; st.className = 'status'; st.textContent = 'Draw an element in the centre.'; return;
+  }
+  if (g.element){ el.textContent = ELEMENTS[g.element].name; el.style.setProperty('--el', ELEMENTS[g.element].color); }
+  else { el.textContent = 'No element'; el.style.removeProperty('--el'); }
+  fm.innerHTML = ['first','last'].filter(k => g.forms[k])
+    .map(k => `<span class="form"><small>${k==='first'?'First form':'Last form'}</small><b>${FORM_LABEL[g.forms[k]]}</b></span>`).join('');
+  const unsure = g.weakSlots.length ? `, ${g.weakSlots.length} unsure` : '';
+  if (g.solid){ st.className = 'status ok'; st.textContent = 'Stable glyph' + unsure; }
+  else if (g.castable){ st.className = 'status warn'; st.textContent = 'Unstable. ' + ISSUE_TEXT[g.issues[0].code]; }
+  else { st.className = 'status warn'; st.textContent = ISSUE_TEXT[g.issues[0] ? g.issues[0].code : 'no-element']; }
+  const rect = (b, extra) => `<rect x="${b.x*100}" y="${b.y*100}" width="${b.w*100}" height="${b.h*100}" vector-effect="non-scaling-stroke" ${extra}/>`;
+  for (const sg of Object.values(reading.sigils)) det.insertAdjacentHTML('beforeend', rect(sg.box, sg.weak ? 'stroke="#b45309"' : ''));
+  for (const b of reading.stray) det.insertAdjacentHTML('beforeend', rect(b, 'stroke="#d62828" stroke-dasharray="3 3"'));
+}
+
+/* ───── players / turn state ───── */
+const players = ['Player 1','Player 2'];
+let active = 0;
+const mages = [$('#mageL'), $('#mageR')];
+const setPhase = t => { $('#phaseLine').textContent = t; };
+function updateTurn(){
+  $('#turnName').textContent = players[active];
+  mages.forEach((m,i) => m.classList.toggle('active', i === active));
+}
+updateTurn();
+updateBadge();
+
+/* ───── wizard sprites (14×20 pixel maps) ───── */
+const WIZ = [
+ "......kk.....o",
+ ".....kkkk....o",
+ ".....kkkk....y",
+ "....kkkkkk...y",
+ "....aaaaaa...y",
+ ".kkkkkkkkkkkky",
+ "....ssssss...y",
+ "....ssssks...y",
+ "....wwwwww...y",
+ "...rwwwwwwr..y",
+ "..rrrwwwwrrr.y",
+ "..rrrrwwrrrssy",
+ "..rrrrrrrrrr.y",
+ ".rrrrrrrrrrrry",
+ ".rrrrrrrrrrrry",
+ ".rrrrrrrrrrrry",
+ "rrrrrrrrrrrrry",
+ "rrrrrrrrrrrrry",
+ "rrrrrrrrrrrrry",
+ "rrrrrrrrrrrrry",
+];
+const WIZ_PAL = [
+  {k:'#111',r:'#111',a:'#d62828',s:'#f2c48d',w:'#bdbdbd',y:'#7a4b1e',o:'#d62828'},
+  {k:'#111',r:'#5b5b5b',a:'#1d4ed8',s:'#f2c48d',w:'#bdbdbd',y:'#7a4b1e',o:'#1d4ed8'},
+];
+function spriteSVG(pal){
+  let r = '';
+  WIZ.forEach((row,y) => { for (let x=0; x<14; x++){ const c = row[x]; if (c !== '.') r += `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${pal[c]}"/>`; } });
+  return `<svg viewBox="0 0 14 20" aria-hidden="true">${r}</svg>`;
+}
+$('#spL').innerHTML = spriteSVG(WIZ_PAL[0]);
+$('#spR').innerHTML = spriteSVG(WIZ_PAL[1]);
+
+/* ───── play-card animation ───── */
+const card = $('#card'), cardWrap = $('#cardWrap'), dock = $('#dock'), hand = $('#hand');
+async function animatePlay(){
+  const frames = [
+    {transform:'translateY(0) scale(1) rotate(0)', boxShadow:'6px 6px 0 #111', offset:0},
+    {transform:'translateY(-34px) scale(1.05) rotate(-2deg)', boxShadow:'14px 14px 0 #111', offset:.3},
+    {transform:'translateY(18px) scale(.8) rotate(0)', boxShadow:'2px 2px 0 #111', offset:.65},
+    {transform:'translateY(8px) scale(.84) rotate(1deg)', boxShadow:'3px 3px 0 #111', offset:.8},
+    {transform:'translateY(14px) scale(.8) rotate(2deg)', boxShadow:'2px 2px 0 #111', offset:1},
+  ];
+  const anim = card.animate(frames, {duration: RM ? 1 : 900, easing:'steps(14,end)', fill:'forwards'});
+  setTimeout(() => {
+    const r = $('#ripple'); r.classList.remove('go'); void r.offsetWidth; r.classList.add('go');
+    hand.classList.remove('thud'); void hand.offsetWidth; hand.classList.add('thud');
+  }, RM ? 0 : 600);
+  await anim.finished;
+}
+async function resetCard(){
+  card.getAnimations().forEach(a => a.cancel());
+  strokes = []; redraw(); reading = null; glyph = null; renderGlyph(null);
+  await cardWrap.animate([{opacity:0, transform:'translateY(40px)'},{opacity:1, transform:'none'}],
+    {duration: RM ? 1 : 400, easing:'steps(5,end)'}).finished;
+}
+
+/* ───── arena effects ───── */
+const fxc = $('#fx'), fctx = fxc.getContext('2d');
+let FW = 0, FH = 0, parts = [], bolt = null, lastT = performance.now();
+function sizeFx(){
+  const r = fxc.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  fxc.width = r.width*d; fxc.height = r.height*d; fctx.setTransform(d,0,0,d,0,0); FW = r.width; FH = r.height;
+}
+const rnd = (a,b) => a + Math.random()*(b-a);
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const snap = v => Math.round(v/4)*4;
+const anchor = (el, fx, fy) => { const r = el.getBoundingClientRect(), c = fxc.getBoundingClientRect(); return {x:r.left+r.width*fx-c.left, y:r.top+r.height*fy-c.top}; };
+
+function burst(x, y, element){
+  const pal = ELEMENTS[element].pal;
+  const add = o => parts.push(Object.assign({x,y,vx:0,vy:0,g:0,drag:.98,life:800,age:0,size:8,color:pick(pal),w:0,h:0}, o));
+  const sz = () => pick([4,8,8,12]);
+  if (element === 'FIRE') for (let i=0;i<46;i++){ const a=rnd(0,6.28), s=rnd(1,4.5); add({vx:Math.cos(a)*s, vy:Math.sin(a)*s-1.6, g:-.03, life:rnd(500,900), size:sz()}); }
+  if (element === 'WATER') for (let i=0;i<44;i++){ const a=rnd(Math.PI,2*Math.PI), s=rnd(1.5,5); add({vx:Math.cos(a)*s*1.2, vy:Math.sin(a)*s, g:.16, life:rnd(600,950), size:pick([4,4,8])}); }
+  if (element === 'EARTH') for (let i=0;i<26;i++){ const a=rnd(Math.PI*1.1,Math.PI*1.9), s=rnd(2,5.5); add({vx:Math.cos(a)*s, vy:Math.sin(a)*s, g:.22, life:rnd(700,1100), size:pick([8,12,16])}); }
+  if (element === 'AIR') for (let i=0;i<30;i++){ const dir = Math.random()<.5?-1:1, s=rnd(3,8); add({vx:dir*s, vy:rnd(-1.6,1.6), drag:.95, life:rnd(350,700), w:rnd(12,28), h:4}); }
+}
+function launch(fromEl, toEl, element, dir){
+  const f = anchor(fromEl, dir>0 ? .95 : .05, .58), t = anchor(toEl, .5, .58);
+  bolt = {f, t, h:{x:t.x - dir*74, y:t.y}, x:f.x, y:f.y, element, t0:performance.now(), dur:650, state:'fly', dir};
+  return sleep(700);
+}
+function impact(){
+  if (!bolt) return;
+  burst(bolt.t.x, bolt.t.y, bolt.element); burst(bolt.t.x, bolt.t.y, bolt.element);
+  bolt = null;
+  const a = $('#arenaScene'); a.classList.add('flash'); setTimeout(() => a.classList.remove('flash'), 120);
+}
+function fxLoop(now){
+  const dt = Math.min(48, now - lastT) / 16.67; lastT = now;
+  fctx.clearRect(0,0,FW,FH);
+  if (bolt){
+    if (bolt.state === 'fly'){
+      const u = Math.min(1,(now-bolt.t0)/bolt.dur);
+      bolt.x = bolt.f.x+(bolt.h.x-bolt.f.x)*u; bolt.y = bolt.f.y+(bolt.h.y-bolt.f.y)*u;
+      if (u >= 1) bolt.state = 'hover';
+    }
+    const big = Math.floor(now/140) % 2 === 0, S = big ? 28 : 24, x = snap(bolt.x), y = snap(bolt.y);
+    if (Math.random() < .6) parts.push({x:bolt.x - bolt.dir*rnd(8,18), y:bolt.y + rnd(-10,10), vx:-bolt.dir*rnd(.3,1), vy:rnd(-.4,.4), g:0, drag:.97, life:rnd(260,420), age:0, size:pick([4,8]), color:pick(ELEMENTS[bolt.element].pal), w:0, h:0});
+    fctx.fillStyle = '#111'; fctx.fillRect(x-S/2-4, y-S/2-4, S+8, S+8);
+    fctx.fillStyle = ELEMENTS[bolt.element].color; fctx.fillRect(x-S/2, y-S/2, S, S);
+    fctx.fillStyle = '#fff'; fctx.fillRect(x-6, y-6, 12, 12);
+  }
+  parts = parts.filter(p => (p.age += dt*16.67) < p.life);
+  for (const p of parts){
+    p.vx *= Math.pow(p.drag,dt); p.vy = p.vy*Math.pow(p.drag,dt) + p.g*dt; p.x += p.vx*dt; p.y += p.vy*dt;
+    const k = 1 - p.age/p.life;
+    fctx.fillStyle = '#111'; fctx.globalAlpha = k > .35 ? 1 : .5;
+    const w = p.w || p.size, h = p.h || p.size;
+    fctx.fillRect(snap(p.x)-2, snap(p.y)-2, w+4, h+4);
+    fctx.fillStyle = p.color; fctx.fillRect(snap(p.x), snap(p.y), w, h);
+  }
+  fctx.globalAlpha = 1;
+  requestAnimationFrame(fxLoop);
+}
+
+/* ───── defence window ───── */
+function defenceWindow(defenderName){
+  return new Promise(resolve => {
+    const n = Math.round(CFG.defendWindowMs/1000), pips = $('#pips');
+    pips.innerHTML = '<i></i>'.repeat(n);
+    $('#defTitle').textContent = `${defenderName} can defend`;
+    $('#defence').classList.add('on');
+    const total = CFG.defendWindowMs, t0 = performance.now(); let done = false;
+    const finish = why => { if (done) return; done = true; $('#defence').classList.remove('on'); resolve(why); };
+    $('#btnYield').onclick = () => finish('yielded');
+    (function tick(){
+      if (done) return;
+      const left = Math.max(0, total - (performance.now()-t0)), on = Math.ceil(left/1000);
+      [...pips.children].forEach((c,i) => c.classList.toggle('off', i >= on));
+      $('#secs').textContent = on;
+      left <= 0 ? finish('expired') : requestAnimationFrame(tick);
+    })();
+  });
+}
+$('#btnCast').onclick = e => e.preventDefault();
+
+/* ───── the turn loop ───── */
+const panTo = arena => $('#pan').classList.toggle('at-arena', arena);
+async function playCard(){
+  if (phase !== 'drawing') return;
+  clearTimeout(readTimer);
+  if (strokes.length){
+    await recReady; ++readSeq;
+    reading = ingest(await rec.read(pad)); glyph = resolveGlyph(reading); renderGlyph(glyph);
+  }
+  if (!glyph || !glyph.castable){
+    card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+    return;
+  }
+  const el = glyph.element, me = active, foe = 1 - active, dir = me === 0 ? 1 : -1;
+
+  phase = 'playing'; dock.classList.add('locked'); setPhase('Placing the card…');
+  await animatePlay();
+
+  phase = 'casting'; setPhase(`${players[me]} casts ${ELEMENTS[el].name}`);
+  panTo(true); await sleep(1000);
+  mages[me].classList.add('cast'); setTimeout(() => mages[me].classList.remove('cast'), 420);
+  await launch(mages[me], mages[foe], el, dir);
+
+  phase = 'defending'; setPhase(`${players[foe]} is deciding…`);
+  const outcome = await defenceWindow(players[foe]);
+
+  phase = 'resolving';
+  setPhase(outcome === 'expired' ? `${players[foe]} ran out of time` : `${players[foe]} takes the hit`);
+  impact();
+  mages[foe].classList.remove('hit'); void mages[foe].offsetWidth; mages[foe].classList.add('hit');
+  await sleep(1500);
+
+  panTo(false); await sleep(1000);
+  await cardWrap.animate([{opacity:1},{opacity:0}], {duration: RM ? 1 : 300, easing:'steps(4,end)', fill:'forwards'}).finished;
+  active = foe; updateTurn();
+  await resetCard();
+  cardWrap.getAnimations().forEach(a => a.cancel());
+  setPhase('Draw your spell on the card');
+  dock.classList.remove('locked'); phase = 'drawing';
+}
+$('#btnPlay').onclick = playCard;
+
+/* ───── boot & PWA service worker ───── */
+sizePad(); sizeFx(); requestAnimationFrame(fxLoop); updateBadge();
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(err => console.warn('[sw]', err));
+  });
+}
+__END_SCRIPT__
+</body>
+</html>
+</script>
+
+<script type="text/plain" id="tpl-manifest">{
+  "name": "Glyph Mania",
+  "short_name": "Glyph Mania",
+  "description": "Draw spell glyphs on cards and battle in the arena.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#111111",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
+</script>
+
+<script type="text/plain" id="tpl-sw">// Glyph Mania Hybrid Service Worker
+// Network-First for game code (instant updates after Firebase deploy)
+// Cache-First for heavy ML models, icons, and TFJS runtime
+const CACHE_NAME = 'glyph-mania-v1';
+
+const CACHE_FIRST_PATTERNS = [
+  /\.bin$/i,
+  /model\.json$/i,
+  /condense_classifier.*\.json$/i,
+  /\.png$/i,
+  /tf\.min\.js$/i,
+  /fonts\.gstatic\.com/i
+];
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.addAll(['./', './index.html', './manifest.json']).catch(() => {})
+    )
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const isHeavyAsset = CACHE_FIRST_PATTERNS.some((re) => re.test(req.url));
+
+  if (isHeavyAsset) {
+    // Cache-First for ML weights and icons
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          if (res && (res.ok || res.type === 'opaque')) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+          }
+          return res;
+        });
+      })
+    );
+    return;
+  }
+
+  // Network-First for HTML/JS/CSS so mobile always picks up new deploys
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(req))
+  );
+});
+</script>
+
+<script type="text/plain" id="tpl-firebase">{
+  "hosting": {
+    "public": "public",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "headers": [
+      {
+        "source": "/@(index.html|sw.js|manifest.json)",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-cache" }
+        ]
+      },
+      {
+        "source": "**/*.@(bin|png)",
+        "headers": [
+          { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+        ]
+      }
+    ]
+  }
+}
+</script>
+
+<script type="text/plain" id="tpl-readme"># Glyph Mania (Firebase Studio Starter)
+
+## Folder Layout
+- `public/index.html` — Main game (upgraded `card-arena.html` with PWA manifest & Service Worker)
+- `public/manifest.json` — Fullscreen mobile install manifest
+- `public/sw.js` — Hybrid Service Worker (Network-First for code, Cache-First for ML models)
+- `public/icon-192.png`, `public/icon-512.png` — Home screen app icons
+- `public/glyph-recognizer.js` & model files (`model.json`, `group1-shard1of1.bin`, `condense_classifier_v4_model.json`) — Place here if not already bundled
+- `docs/DESIGN_SPEC.md` — Master architecture specification for Gemini in Firebase Studio
+- `firebase.json` — Pre-configured Firebase Hosting rules
+
+## Deploying to Mobile (One-Time Setup)
+```bash
+firebase login
+firebase init hosting
+# Choose an existing or new Firebase project
+# Public directory: public
+# Configure as a single-page app: No
+# Overwrite public/index.html: No
+firebase deploy --only hosting
+```
+
+## Updating Your Mobile App
+After editing code with Gemini in Firebase Studio, run:
+```bash
+firebase deploy --only hosting
+```
+Reopen the installed **Glyph Mania** app on your phone to pull the latest version automatically.
+</script>
+
+<script type="text/plain" id="tpl-spec"># Master System Specification: Glyph Segmentation, Reconciliation, & Phenomenon Activation Engine
+
+## 1. Pipeline Overview
+Raw Canvas Ink -> Spatial Segmentation & Clipping Validation -> 28x28 Normalization & 512-D QuickDraw Embedding + Classifier -> Ingestion Boundary (ml_label -> immutable system_key) -> Directional & Recipe Evaluation -> PhenomenonAssembler (IPhenomenonBlueprint) -> BasePhenomenon[] + Caster Recoil.
+
+## 2. 9-Slot Glyph Layout
+- Center (`C`): Effector Sigil (element, base hit damage, status payloads, visual theme, damage category)
+- Cardinals (`N`, `S`, `E`, `W`): Position Sigils (direction anchors, movement state: STATIONARY / LINEAR_PROJECTILE / SELF_DASH)
+- Diagonals (`NW`, `NE`, `SW`, `SE`): Form Sigils (geometry shape, radius, penetration count, hit/tick/duration scalars, recoil impulse)
+
+## 3. Segmentation Rules
+1. Global flood fill (alpha >= 20, DPR-scaled gap tolerance) + noise filtering (`max(floor, mean * 0.35)`).
+2. Cardinal assignment using axis-aligned projection score with cross-axis penalty (1.5-2.5).
+3. Center Effector isolation from cardinal innermost points with:
+   - Minimum span fallback (12% canvas) centered at `(cx, cy)`.
+   - Maximum Center Clamp: radius <= 35% of canvas (70% central square, protecting 15% outer corner margins).
+   - 15% inward padding.
+4. Diagonal Form zones anchored to adjacent cardinals + effector, with outer edges forced to absolute canvas borders (`0`, `w`, `h`).
+5. Regional bleed-in rejection (< 60% local mean touching boundary) and smart clipping error flagging when a kept primary blob touches artificial search walls.
+
+## 4. Ingestion Boundary & Relational SQL Inheritance
+- Engine rules never branch on volatile `ml_label` strings; ingestion maps `ml_label -> system_key` and data-driven properties.
+- Elements own baseline `element_effects` (in discrete ticks) and default presentation (`primary_color`, `secondary_color`, `particle_vfx_key`).
+- Visual variants (e.g., Blue Fire) keep `element_id = 'FIRE'` and override `visual_theme` and optional `damage_category` (`THERMAL | SPIRITUAL | KINETIC`).
+- Sigils never store copied effect snapshots; `sigil_effect_overrides` stores only delta multipliers/overrides or `is_excluded = TRUE`.
+
+## 5. Discrete Tick Engine & Independent Combat Math
+- Global fixed tick rate: `TICK_HZ = 10` (`dt = 0.10s = 100ms per tick`).
+- No player stat scaling; no fixed damage pie-chart budget. Direct hit damage and status effect payloads resolve independently.
+- Form sigils scale damage/tick/duration via multipliers and own physical collision properties (e.g., `penetrationCount`: 1, N, or Infinity).
+- Position sigils own `movementState` (`STATIONARY` vs `LINEAR_PROJECTILE`), not Form sigils.
+
+## 6. Directional Resolution & Recoil
+- 1 slot: Focused emission along slot vector; recoil = opposite vector.
+- 2 adjacent: Angled 45-deg blend (if same behavior) or 2 independent emissions (if mixed behaviors).
+- 2 opposite: Twin split; net recoil cancels to 0.
+- 3 slots: Tri-spread; net recoil opposite the unpaired slot.
+- 4 slots: Omni (centered stationary aura or 4-way radial projectile burst); recoil = 0.
+- Split damage/ink scalars: 1 -> 1.0x/1.0x, 2 -> 0.75x/1.25x, 3-4 -> 0.60x/1.50x.
+- Net recoil impulse = `-sum(directions) * form.recoilImpulse * casterStateMultiplier`.
+
+## 7. OOP Hierarchy
+- `PhenomenonAssembler.assemble()` checks a prioritized Recipe Table first, then falls back to procedural assembly, returning `{ phenomena: BasePhenomenon[], casterRecoilImpulse, inkCostMultiplier }`.
+- `IPhenomenonBlueprint` feeds `BasePhenomenon` (subclasses: `StationaryZonePhenomenon`, `ProjectilePhenomenon`).
+</script>
+
+<script>
+  const userFiles = new Map(); // archivePath -> File
+  const EXPECTED_OPTIONAL = [
+    'public/glyph-recognizer.js',
+    'public/model.json',
+    'public/group1-shard1of1.bin',
+    'public/condense_classifier_v4_model.json'
+  ];
+
+  // Draw crisp pixel-art Glyph Mania app icon onto a canvas
+  function renderIcon(canvas) {
+    const ctx = canvas.getContext('2d');
+    const S = canvas.width;
+    const u = S / 24;
+    ctx.imageSmoothingEnabled = false;
+
+    // White paper card with heavy ink frame
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, S, S);
+    ctx.fillStyle = '#111111';
+    ctx.fillRect(0, 0, S, u * 2);
+    ctx.fillRect(0, S - u * 2, S, u * 2);
+    ctx.fillRect(0, 0, u * 2, S);
+    ctx.fillRect(S - u * 2, 0, u * 2, S);
+
+    // 4 Cardinal anchor dots
+    const dot = (x, y) => ctx.fillRect(x * u, y * u, 2 * u, 2 * u);
+    ctx.fillStyle = '#111111';
+    dot(11, 4); dot(11, 18); dot(4, 11); dot(18, 11);
+
+    // 4 Diagonal small squares
+    ctx.fillStyle = '#777777';
+    ctx.fillRect(6 * u, 6 * u, 1.5 * u, 1.5 * u);
+    ctx.fillRect(16.5 * u, 6 * u, 1.5 * u, 1.5 * u);
+    ctx.fillRect(6 * u, 16.5 * u, 1.5 * u, 1.5 * u);
+    ctx.fillRect(16.5 * u, 16.5 * u, 1.5 * u, 1.5 * u);
+
+    // Central red pixel flame glyph
+    ctx.fillStyle = '#111111';
+    ctx.fillRect(8 * u, 8 * u, 8 * u, 8 * u);
+    ctx.fillStyle = '#d62828';
+    ctx.fillRect(9 * u, 9 * u, 6 * u, 6 * u);
+    ctx.fillStyle = '#fcbf49';
+    ctx.fillRect(10.5 * u, 10.5 * u, 3 * u, 3 * u);
+  }
+
+  function canvasToBlob(size) {
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    renderIcon(c);
+    return new Promise((resolve) => c.toBlob(resolve, 'image/png'));
+  }
+
+  renderIcon(document.getElementById('iconPreview'));
+
+  function targetPathFor(file) {
+    if (file.name.endsWith('.ts')) return file.name;
+    return 'public/' + file.name;
+  }
+
+  function renderTree() {
+    const tree = document.getElementById('fileTree');
+    tree.innerHTML = '';
+
+    const builtins = [
+      'public/index.html',
+      'public/manifest.json',
+      'public/sw.js',
+      'public/icon-192.png',
+      'public/icon-512.png',
+      'firebase.json',
+      'docs/DESIGN_SPEC.md',
+      'README.md'
+    ];
+
+    const addRow = (path, label, cls) => {
+      const div = document.createElement('div');
+      div.className = 'row';
+      div.innerHTML = `<span>${path}</span><span class="tag ${cls}">${label}</span>`;
+      tree.appendChild(div);
+    };
+
+    builtins.forEach((p) => addRow(p, 'Included', 'ready'));
+
+    const shown = new Set();
+    for (const p of EXPECTED_OPTIONAL) {
+      shown.add(p);
+      if (userFiles.has(p)) {
+        const f = userFiles.get(p);
+        addRow(p, `Added (${(f.size / 1024).toFixed(1)} KB)`, 'added');
+      } else {
+        addRow(p, 'Add now or in Firebase Studio', 'optional');
+      }
+    }
+    for (const [p, f] of userFiles.entries()) {
+      if (shown.has(p)) continue;
+      addRow(p, `Added (${(f.size / 1024).toFixed(1)} KB)`, 'added');
+    }
+  }
+
+  function addFiles(fileList) {
+    for (const f of Array.from(fileList || [])) {
+      userFiles.set(targetPathFor(f), f);
+    }
+    renderTree();
+  }
+
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  ['dragenter', 'dragover'].forEach((ev) =>
+    dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add('drag'); })
+  );
+  ['dragleave', 'drop'].forEach((ev) =>
+    dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove('drag'); })
+  );
+  dropzone.addEventListener('drop', (e) => addFiles(e.dataTransfer.files));
+  fileInput.addEventListener('change', (e) => addFiles(e.target.files));
+
+  document.getElementById('btnClear').addEventListener('click', () => {
+    userFiles.clear();
+    fileInput.value = '';
+    renderTree();
+  });
+
+  function readTemplate(id) {
+    return document.getElementById(id).textContent.replaceAll('__END_SCRIPT__', '<' + '/script>');
+  }
+
+  document.getElementById('btnDownload').addEventListener('click', async () => {
+    const status = document.getElementById('status');
+    if (typeof JSZip === 'undefined') {
+      status.className = 'status err';
+      status.textContent = 'JSZip failed to load from CDN. Check your internet connection and reload.';
+      return;
+    }
+
+    try {
+      status.className = 'status';
+      status.textContent = 'Building glyph-mania.zip…';
+
+      const zip = new JSZip();
+      zip.file('public/index.html', readTemplate('tpl-index'));
+      zip.file('public/manifest.json', readTemplate('tpl-manifest'));
+      zip.file('public/sw.js', readTemplate('tpl-sw'));
+      zip.file('public/icon-192.png', await canvasToBlob(192));
+      zip.file('public/icon-512.png', await canvasToBlob(512));
+      zip.file('firebase.json', readTemplate('tpl-firebase'));
+      zip.file('docs/DESIGN_SPEC.md', readTemplate('tpl-spec'));
+      zip.file('README.md', readTemplate('tpl-readme'));
+
+      for (const [path, file] of userFiles.entries()) {
+        zip.file(path, await file.arrayBuffer());
+      }
+
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'glyph-mania.zip';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      status.className = 'status ok';
+      status.textContent = `Downloaded glyph-mania.zip (${(blob.size / 1024).toFixed(1)} KB) — ready to import into Firebase Studio!`;
+    } catch (err) {
+      status.className = 'status err';
+      status.textContent = 'Error building ZIP: ' + err.message;
+    }
+  });
+
+  renderTree();
+</script>
+</body>
+</html>

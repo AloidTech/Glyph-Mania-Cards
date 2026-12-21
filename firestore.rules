@@ -1,0 +1,131 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ── Global Hardened Primitives ──
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidNickname(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 16
+        && val.matches('^[a-zA-Z0-9 _\\-]+$');
+    }
+
+    function isValidNonNegInt(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function isValidPlayerProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'nickname',
+          'wins',
+          'losses',
+          'matchesPlayed',
+          'forfeitsWon',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'nickname',
+          'wins',
+          'losses',
+          'matchesPlayed',
+          'forfeitsWon',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidNickname(data.nickname)
+        && isValidNonNegInt(data.wins, 1000000)
+        && isValidNonNegInt(data.losses, 1000000)
+        && isValidNonNegInt(data.matchesPlayed, 2000000)
+        && isValidNonNegInt(data.forfeitsWon, 1000000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isNicknameUpdateAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'updatedAt']);
+    }
+
+    function isStatsUpdateAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'wins',
+          'losses',
+          'matchesPlayed',
+          'forfeitsWon',
+          'updatedAt'
+        ])
+        && incoming().matchesPlayed == existing().matchesPlayed + 1
+        && incoming().wins >= existing().wins
+        && incoming().wins <= existing().wins + 1
+        && incoming().losses >= existing().losses
+        && incoming().losses <= existing().losses + 1
+        && incoming().forfeitsWon >= existing().forfeitsWon
+        && incoming().forfeitsWon <= existing().forfeitsWon + 1
+        && (incoming().wins - existing().wins) + (incoming().losses - existing().losses) == 1;
+    }
+
+    // ── Player Profiles & Career Stats ──
+    match /players/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerProfile(incoming(), userId)
+        && incoming().wins == 0
+        && incoming().losses == 0
+        && incoming().matchesPlayed == 0
+        && incoming().forfeitsWon == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isNicknameUpdateAction() || isStatsUpdateAction());
+
+      allow delete: if false;
+    }
+  }
+}

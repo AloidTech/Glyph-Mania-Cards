@@ -1,0 +1,1669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Sigil Draw Pad</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #0e0b12;
+    font-family: 'Georgia', 'Cambria', serif;
+    overscroll-behavior: none;
+    touch-action: none;
+  }
+
+  .stage {
+    height: 100dvh;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .title {
+    color: #cbb8e8;
+    letter-spacing: 0.08em;
+    font-size: 13px;
+    opacity: 0.55;
+    margin: 2px 0 0 0;
+  }
+
+  .canvas-actions {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    display: flex;
+    gap: 8px;
+    z-index: 10;
+  }
+
+  .icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid rgba(180, 140, 230, 0.25);
+    background: rgba(30, 20, 46, 0.6);
+    color: #d8c9ef;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+    transition: transform 0.1s;
+  }
+
+  .icon-btn:active { transform: scale(0.9); }
+  .icon-btn svg { width: 16px; height: 16px; }
+
+  .logs-row {
+    width: 100%;
+    max-width: 520px;
+    display: flex;
+    justify-content: center;
+    margin-top: -4px;
+  }
+
+  .log-btn {
+    background: none;
+    border: 1px dashed rgba(180, 140, 230, 0.3);
+    color: #9d87bd;
+    padding: 6px 12px;
+    font-size: 11px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+
+  .log-btn:active { background: rgba(180, 140, 230, 0.1); }
+
+  .canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 520px;
+    aspect-ratio: 1 / 1;
+    border-radius: 18px;
+    background:
+      radial-gradient(circle at 50% 50%, rgba(140, 90, 200, 0.10), transparent 65%),
+      #17121e;
+    box-shadow:
+      0 0 0 1px rgba(180, 140, 230, 0.16),
+      0 0 40px rgba(90, 40, 140, 0.25),
+      inset 0 0 60px rgba(0,0,0,0.5);
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  .canvas-wrap svg.guides {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    opacity: 0.35;
+  }
+
+  #sigilCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+  }
+
+  #boundingBoxCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none; /* never intercepts drawing input */
+  }
+
+  .toolbar {
+    width: 100%;
+    max-width: 520px;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+  }
+
+  .toolbar.process-row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .bbox-toggle-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 13px 16px;
+    border-radius: 12px;
+    border: 1px solid rgba(180, 140, 230, 0.28);
+    background: rgba(60, 40, 90, 0.35);
+    color: #d8c9ef;
+    font-family: 'Georgia', 'Cambria', serif;
+    font-size: 12px;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    transition: transform 0.08s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  }
+
+  .bbox-toggle-btn:active {
+    transform: scale(0.96);
+  }
+
+  .bbox-toggle-btn.active {
+    border-color: rgba(200, 160, 255, 0.75);
+    box-shadow: 0 0 14px rgba(150, 90, 220, 0.4), inset 0 0 10px rgba(150, 90, 220, 0.15);
+    color: #f1e6ff;
+  }
+
+  .bbox-toggle-btn svg { width: 16px; height: 16px; }
+
+  .tool-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 10px 4px 8px;
+    border-radius: 12px;
+    border: 1px solid rgba(180, 140, 230, 0.22);
+    background: linear-gradient(180deg, rgba(60, 40, 90, 0.35), rgba(30, 20, 46, 0.5));
+    color: #d8c9ef;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.08s ease, box-shadow 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  }
+
+  .tool-btn svg { width: 20px; height: 20px; }
+
+  .tool-btn:active {
+    transform: scale(0.94);
+  }
+
+  .tool-btn.active {
+    border-color: rgba(200, 160, 255, 0.75);
+    box-shadow: 0 0 14px rgba(150, 90, 220, 0.45), inset 0 0 12px rgba(150, 90, 220, 0.15);
+    color: #f1e6ff;
+  }
+
+  .tool-btn:disabled {
+    opacity: 0.32;
+    cursor: not-allowed;
+  }
+
+  .tool-btn:disabled:active {
+    transform: none;
+  }
+
+  .process-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 13px;
+    border-radius: 12px;
+    border: 1px solid rgba(200, 160, 255, 0.4);
+    background: linear-gradient(135deg, rgba(120, 70, 190, 0.55), rgba(70, 35, 120, 0.65));
+    color: #f1e6ff;
+    font-family: 'Georgia', 'Cambria', serif;
+    font-size: 13.5px;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    user-select: none;
+    box-shadow: 0 0 18px rgba(150, 90, 220, 0.25);
+    transition: transform 0.08s ease, box-shadow 0.15s ease;
+  }
+
+  .process-btn:active {
+    transform: scale(0.97);
+  }
+
+  .process-btn svg { width: 18px; height: 18px; }
+
+  /* ---- Results modal ---- */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(6, 4, 10, 0.85);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+    z-index: 50;
+  }
+
+  .modal-overlay.open {
+    display: flex;
+  }
+
+  .modal-sheet {
+    width: 100%;
+    max-width: 560px;
+    max-height: 86dvh;
+    background: linear-gradient(180deg, #1c1526, #120d18);
+    border-radius: 20px 20px 0 0;
+    border: 1px solid rgba(180, 140, 230, 0.22);
+    border-bottom: none;
+    box-shadow: 0 -10px 40px rgba(90, 40, 140, 0.35);
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .modal-title {
+    color: #e9d9ff;
+    font-size: 15px;
+    letter-spacing: 0.04em;
+    margin: 0;
+  }
+
+  .modal-sub {
+    color: #9d87bd;
+    font-size: 11.5px;
+    margin: 2px 0 0 0;
+  }
+
+  .modal-close {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(180, 140, 230, 0.25);
+    color: #d8c9ef;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .symbol-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+
+  .slot-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 10px;
+    aspect-ratio: 1 / 1;
+  }
+
+  .slot-grid .slot-empty {
+    border-radius: 12px;
+    border: 1px dashed rgba(180, 140, 230, 0.12);
+    background: rgba(255,255,255,0.01);
+  }
+
+  .slot-grid .symbol-card {
+    height: 100%;
+  }
+
+  .leftover-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 22px 0 4px;
+    color: #9d87bd;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .leftover-divider::before,
+  .leftover-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: rgba(180, 140, 230, 0.18);
+  }
+
+  .symbol-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(180, 140, 230, 0.15);
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+    font-family: inherit;
+    appearance: none;
+    -webkit-appearance: none;
+    width: 100%;
+    position: relative;
+  }
+
+  .symbol-card:active {
+    transform: scale(0.95);
+    border-color: rgba(200, 160, 255, 0.5);
+    background: rgba(150, 90, 220, 0.08);
+  }
+
+  .symbol-card.has-error {
+    border-color: rgba(240, 90, 90, 0.55);
+    box-shadow: 0 0 12px rgba(220, 60, 60, 0.25), inset 0 0 10px rgba(220, 60, 60, 0.08);
+  }
+
+  .symbol-card.has-error .symbol-label {
+    color: #f0a0a0;
+  }
+
+  .error-badge {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: rgba(220, 60, 60, 0.9);
+    color: #fff;
+    font-size: 11px;
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    box-shadow: 0 0 8px rgba(220, 60, 60, 0.5);
+  }
+
+  .detail-error-banner {
+    background: rgba(220, 60, 60, 0.12);
+    border: 1px solid rgba(220, 60, 60, 0.4);
+    border-radius: 10px;
+    padding: 10px 12px;
+    color: #f0a0a0;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .symbol-card canvas {
+    width: 100%;
+    aspect-ratio: 1/1;
+    border-radius: 8px;
+    background: #0e0b12;
+    image-rendering: pixelated;
+    pointer-events: none;
+  }
+
+  .symbol-label {
+    color: #b7a3d6;
+    font-size: 10px;
+    letter-spacing: 0.03em;
+    pointer-events: none;
+  }
+
+  .empty-state {
+    color: #9d87bd;
+    font-size: 12.5px;
+    text-align: center;
+    padding: 30px 10px;
+    line-height: 1.6;
+  }
+
+  /* ---- Symbol detail view ---- */
+  .detail-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(6, 4, 10, 0.92);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 60;
+    padding: 20px;
+  }
+
+  .detail-overlay.open {
+    display: flex;
+  }
+
+  .detail-card {
+    width: 100%;
+    max-width: 420px;
+    background: linear-gradient(180deg, #1c1526, #120d18);
+    border-radius: 20px;
+    border: 1px solid rgba(180, 140, 230, 0.28);
+    box-shadow: 0 0 50px rgba(120, 60, 190, 0.3);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .detail-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .detail-title {
+    color: #e9d9ff;
+    font-size: 16px;
+    letter-spacing: 0.04em;
+    margin: 0;
+  }
+
+  .detail-canvas-wrap {
+    width: 100%;
+    aspect-ratio: 1/1;
+    border-radius: 14px;
+    background:
+      radial-gradient(circle at 50% 50%, rgba(140, 90, 200, 0.08), transparent 65%),
+      #0e0b12;
+    border: 1px solid rgba(180, 140, 230, 0.18);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .detail-canvas-wrap canvas {
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+  }
+
+  .detail-meta {
+    display: flex;
+    justify-content: space-between;
+    color: #9d87bd;
+    font-size: 11.5px;
+    letter-spacing: 0.02em;
+  }
+
+  .detail-nav {
+    display: flex;
+    gap: 10px;
+  }
+
+  .detail-nav-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 11px;
+    border-radius: 10px;
+    border: 1px solid rgba(180, 140, 230, 0.22);
+    background: rgba(255,255,255,0.03);
+    color: #d8c9ef;
+    font-family: 'Georgia', 'Cambria', serif;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+
+  .detail-nav-btn:active {
+    transform: scale(0.96);
+  }
+
+  .detail-nav-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+
+  .detail-nav-btn svg { width: 15px; height: 15px; }
+
+  .sliders {
+    width: 100%;
+    max-width: 520px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 14px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(180, 140, 230, 0.16);
+    background: rgba(30, 20, 46, 0.4);
+  }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .slider-row label {
+    color: #b7a3d6;
+    font-size: 11px;
+    letter-spacing: 0.03em;
+    width: 72px;
+    flex-shrink: 0;
+  }
+
+  .slider-row input[type="range"] {
+    flex: 1;
+    accent-color: #a578e8;
+    height: 4px;
+  }
+
+  .slider-row .val {
+    color: #d8c9ef;
+    font-size: 11px;
+    width: 28px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <p class="title">SIGIL DRAW PAD</p>
+
+  <div class="canvas-wrap" id="canvasWrap">
+    <div class="canvas-actions">
+      <button class="icon-btn" id="btnUpload" title="Upload Image">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+      </button>
+      <button class="icon-btn" id="btnDownload" title="Download Image">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+      </button>
+    </div>
+    <svg class="guides" viewBox="0 0 500 500">
+      <circle cx="250" cy="250" r="230" fill="none" stroke="#b48ce8" stroke-width="1"/>
+      <circle cx="250" cy="250" r="150" fill="none" stroke="#b48ce8" stroke-width="1"/>
+      <circle cx="250" cy="250" r="70" fill="none" stroke="#b48ce8" stroke-width="1"/>
+    </svg>
+    <canvas id="sigilCanvas"></canvas>
+    <canvas id="boundingBoxCanvas" style="display: none;"></canvas>
+  </div>
+
+  <div class="toolbar">
+    <button class="tool-btn active" id="btnDraw" title="Draw">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>
+      Draw
+    </button>
+    <button class="tool-btn" id="btnErase" title="Eraser">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7L3 16c-.5-.5-.5-1.5 0-2L13 4c.5-.5 1.5-.5 2 0l5 5c.5.5.5 1.5 0 2L11 20"/><path d="M7 20l4.5-4.5"/></svg>
+      Erase
+    </button>
+    <button class="tool-btn" id="btnUndo" title="Undo" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 015.5 5.5v0a5.5 5.5 0 01-5.5 5.5H11"/></svg>
+      Undo
+    </button>
+    <button class="tool-btn" id="btnRedo" title="Redo" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 004 14.5v0A5.5 5.5 0 009.5 20H13"/></svg>
+      Redo
+    </button>
+    <button class="tool-btn" id="btnClear" title="Clear">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+      Clear
+    </button>
+  </div>
+
+  <div class="sliders">
+    <div class="slider-row">
+      <label>Line weight</label>
+      <input type="range" id="weightSlider" min="1" max="20" value="3.5" step="0.5" />
+      <span class="val" id="weightVal">3.5</span>
+    </div>
+    <div class="slider-row">
+      <label>Smoothing</label>
+      <input type="range" id="smoothSlider" min="0.5" max="2" value="1.3" step="0.05" />
+      <span class="val" id="smoothVal">1.3</span>
+    </div>
+  </div>
+
+  <div class="toolbar process-row">
+    <button class="process-btn" id="btnProcess">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      Identify Symbols
+    </button>
+    <button class="bbox-toggle-btn" id="btnToggleBoxes" title="Show/hide bounding boxes">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/></svg>
+      Boxes
+    </button>
+  </div>
+
+  <div class="logs-row">
+    <button class="log-btn" id="btnCopyLogs">Copy Diagnostic Logs</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal-sheet">
+    <div class="modal-header">
+      <div>
+        <p class="modal-title">Identified Symbols</p>
+        <p class="modal-sub" id="modalSub">—</p>
+      </div>
+      <button class="modal-close" id="modalClose">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="slot-grid" id="slotGrid"></div>
+    <div id="leftoverSection"></div>
+  </div>
+</div>
+
+<div class="detail-overlay" id="detailOverlay">
+  <div class="detail-card">
+    <div class="detail-header">
+      <p class="detail-title" id="detailTitle">Symbol 1</p>
+      <button class="modal-close" id="detailClose">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="detail-canvas-wrap" id="detailCanvasWrap"></div>
+    <div class="detail-error-banner" id="detailErrorBanner" style="display: none;"></div>
+    <div class="detail-meta">
+      <span id="detailPixelCount">—</span>
+      <span id="detailPosition">—</span>
+    </div>
+    <div class="detail-nav">
+      <button class="detail-nav-btn" id="detailPrev">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        Prev
+      </button>
+      <button class="detail-nav-btn" id="detailNext">
+        Next
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import * as AtramentModule from 'https://cdn.jsdelivr.net/npm/atrament@5.1.0/+esm';
+  const Atrament = AtramentModule.default || AtramentModule.Atrament;
+  const { MODE_DRAW, MODE_ERASE } = AtramentModule;
+
+  if (!Atrament) {
+    document.body.innerHTML = '<p style="color:#f0a0a0;padding:20px;font-family:sans-serif;">Failed to load the Atrament drawing library from the CDN. Check your connection or try reloading.</p>';
+    throw new Error('Atrament failed to load from CDN');
+  }
+
+  const canvas = document.getElementById('sigilCanvas');
+  const wrap = document.getElementById('canvasWrap');
+
+  function resizeCanvas() {
+    const rect = wrap.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    
+    const newW = rect.width * dpr;
+    const newH = rect.height * dpr;
+    if (canvas.width === newW && canvas.height === newH) return;
+
+    let snapshot = null;
+    if (canvas.width && canvas.height) {
+      snapshot = document.createElement('canvas');
+      snapshot.width = canvas.width;
+      snapshot.height = canvas.height;
+      snapshot.getContext('2d').drawImage(canvas, 0, 0);
+    }
+    
+    canvas.width = newW;
+    canvas.height = newH;
+    canvas.style.width = rect.width + 'px';
+    canvas.style.height = rect.height + 'px';
+    
+    if (snapshot) {
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(snapshot, 0, 0, snapshot.width, snapshot.height, 0, 0, canvas.width, canvas.height);
+    }
+
+    const boxCanvas = document.getElementById('boundingBoxCanvas');
+    if (boxCanvas) {
+      boxCanvas.width = canvas.width;
+      boxCanvas.height = canvas.height;
+      boxCanvas.style.width = rect.width + 'px';
+      boxCanvas.style.height = rect.height + 'px';
+    }
+  }
+  resizeCanvas();
+
+  const atrament = new Atrament(canvas, {
+    width: canvas.width,
+    height: canvas.height,
+    color: '#e9d9ff',
+    weight: 3.5,
+    smoothing: 1.3,
+    adaptiveStroke: false, 
+    mode: MODE_DRAW
+  });
+
+  atrament.recordStrokes = true;
+
+  let diagnosticLogs = [];
+  function addLog(msg) {
+    const time = new Date().toISOString().split('T')[1].slice(0,8);
+    diagnosticLogs.push(`[${time}] ${msg}`);
+    console.log(`[SIGIL LOG] ${msg}`);
+  }
+
+  // ---- Undo / Redo stack ----
+  const undoStack = [];
+  const redoStack = [];
+  const MAX_STACK = 40;
+
+  function pushState() {
+    undoStack.push(canvas.toDataURL());
+    if (undoStack.length > MAX_STACK) undoStack.shift();
+    redoStack.length = 0;
+    updateButtons();
+  }
+
+  function restoreFromDataURL(dataURL) {
+    const img = new Image();
+    img.onload = () => {
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    };
+    img.src = dataURL;
+  }
+
+  function updateButtons() {
+    document.getElementById('btnUndo').disabled = undoStack.length === 0;
+    document.getElementById('btnRedo').disabled = redoStack.length === 0;
+  }
+
+  atrament.addEventListener('strokerecorded', () => {
+    pushState();
+    invalidateBoundingBoxes();
+  });
+
+  // ---- Toolbar wiring ----
+  const btnDraw = document.getElementById('btnDraw');
+  const btnErase = document.getElementById('btnErase');
+  const btnUndo = document.getElementById('btnUndo');
+  const btnRedo = document.getElementById('btnRedo');
+  const btnClear = document.getElementById('btnClear');
+
+  btnDraw.addEventListener('click', () => {
+    atrament.mode = MODE_DRAW;
+    btnDraw.classList.add('active');
+    btnErase.classList.remove('active');
+  });
+
+  btnErase.addEventListener('click', () => {
+    atrament.mode = MODE_ERASE;
+    btnErase.classList.add('active');
+    btnDraw.classList.remove('active');
+  });
+
+  btnUndo.addEventListener('click', () => {
+    if (undoStack.length === 0) return;
+    redoStack.push(undoStack.pop());
+    const prev = undoStack[undoStack.length - 1];
+    if (prev) {
+      restoreFromDataURL(prev);
+    } else {
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    updateButtons();
+    invalidateBoundingBoxes();
+  });
+
+  btnRedo.addEventListener('click', () => {
+    if (redoStack.length === 0) return;
+    const next = redoStack.pop();
+    undoStack.push(next);
+    restoreFromDataURL(next);
+    updateButtons();
+    invalidateBoundingBoxes();
+  });
+
+  btnClear.addEventListener('click', () => {
+    if (canvas.width && canvas.height) {
+      pushState();
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    invalidateBoundingBoxes();
+  });
+
+  // ---- Sliders ----
+  const weightSlider = document.getElementById('weightSlider');
+  const weightVal = document.getElementById('weightVal');
+  const smoothSlider = document.getElementById('smoothSlider');
+  const smoothVal = document.getElementById('smoothVal');
+
+  weightSlider.addEventListener('input', () => {
+    atrament.weight = parseFloat(weightSlider.value);
+    weightVal.textContent = weightSlider.value;
+  });
+
+  smoothSlider.addEventListener('input', () => {
+    atrament.smoothing = parseFloat(smoothSlider.value);
+    smoothVal.textContent = parseFloat(smoothSlider.value).toFixed(2);
+  });
+
+  ['touchstart', 'touchmove'].forEach(evt => {
+    canvas.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+  });
+
+  document.getElementById('btnDownload').addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.download = 'sigil-pad-export.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  });
+
+  document.getElementById('btnUpload').addEventListener('click', () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png, image/jpeg';
+    input.onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onload = () => {
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          pushState();
+          invalidateBoundingBoxes();
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    };
+    input.click();
+  });
+
+  document.getElementById('btnCopyLogs').addEventListener('click', (e) => {
+    const text = diagnosticLogs.join('\n');
+    if (!text) return;
+    const textArea = document.createElement("textarea");
+    textArea.value = text;
+    document.body.appendChild(textArea);
+    textArea.select();
+    try {
+      document.execCommand('copy');
+      const origText = e.target.textContent;
+      e.target.textContent = "Logs Copied!";
+      setTimeout(() => e.target.textContent = origText, 2000);
+    } catch (err) {
+      e.target.textContent = "Copy failed";
+    }
+    document.body.removeChild(textArea);
+  });
+
+  window.addEventListener('resize', () => {
+    resizeCanvas();
+    atrament.width = canvas.width;
+    atrament.height = canvas.height;
+  });
+
+  function floodFillLabel(imgData, w, h, alphaThreshold, bounds, gapTolerancePx = 0) {
+    const data = imgData.data;
+    const labels = new Int32Array(w * h);
+    let nextLabel = 0;
+    const stack = new Int32Array(w * h);
+
+    const x0 = bounds ? Math.max(0, bounds.minX) : 0;
+    const y0 = bounds ? Math.max(0, bounds.minY) : 0;
+    const x1 = bounds ? Math.min(w - 1, bounds.maxX) : w - 1;
+    const y1 = bounds ? Math.min(h - 1, bounds.maxY) : h - 1;
+
+    function alphaAt(idx) {
+      return data[idx * 4 + 3];
+    }
+
+    const gapOffsets = [];
+    if (gapTolerancePx > 0) {
+      const r = gapTolerancePx;
+      const rCeil = Math.ceil(r);
+      for (let dy = -rCeil; dy <= rCeil; dy++) {
+        for (let dx = -rCeil; dx <= rCeil; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const isDirectOrthogonal = (Math.abs(dx) === 1 && dy === 0) || (Math.abs(dy) === 1 && dx === 0);
+          if (isDirectOrthogonal) continue;
+          if (Math.hypot(dx, dy) > r) continue; 
+          gapOffsets.push([dx, dy]);
+        }
+      }
+    }
+
+    const blobs = [];
+
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const idx = y * w + x;
+        if (labels[idx] !== 0) continue;
+        if (alphaAt(idx) < alphaThreshold) continue;
+
+        nextLabel++;
+        let sp = 0;
+        stack[sp++] = idx;
+        labels[idx] = nextLabel;
+
+        let minX = x, maxX = x, minY = y, maxY = y, pixelCount = 0;
+        let touchesBoundsEdge = false;
+
+        while (sp > 0) {
+          const cur = stack[--sp];
+          const cx = cur % w;
+          const cy = (cur / w) | 0;
+          pixelCount++;
+          if (cx < minX) minX = cx;
+          if (cx > maxX) maxX = cx;
+          if (cy < minY) minY = cy;
+          if (cy > maxY) maxY = cy;
+          if (cx === x0 || cx === x1 || cy === y0 || cy === y1) touchesBoundsEdge = true;
+
+          if (cx > x0) {
+            const n = cur - 1;
+            if (labels[n] === 0 && alphaAt(n) >= alphaThreshold) { labels[n] = nextLabel; stack[sp++] = n; }
+          }
+          if (cx < x1) {
+            const n = cur + 1;
+            if (labels[n] === 0 && alphaAt(n) >= alphaThreshold) { labels[n] = nextLabel; stack[sp++] = n; }
+          }
+          if (cy > y0) {
+            const n = cur - w;
+            if (labels[n] === 0 && alphaAt(n) >= alphaThreshold) { labels[n] = nextLabel; stack[sp++] = n; }
+          }
+          if (cy < y1) {
+            const n = cur + w;
+            if (labels[n] === 0 && alphaAt(n) >= alphaThreshold) { labels[n] = nextLabel; stack[sp++] = n; }
+          }
+
+          if (gapOffsets.length > 0) {
+            for (const [dx, dy] of gapOffsets) {
+              const nx = cx + dx, ny = cy + dy;
+              if (nx < x0 || nx > x1 || ny < y0 || ny > y1) continue;
+              const n = ny * w + nx;
+              if (labels[n] === 0 && alphaAt(n) >= alphaThreshold) { labels[n] = nextLabel; stack[sp++] = n; }
+            }
+          }
+        }
+
+        blobs.push({ minX, minY, maxX, maxY, pixelCount, label: nextLabel, touchesBoundsEdge });
+      }
+    }
+
+    return { labels, blobs };
+  }
+
+  function cropBlobToCanvas(imgData, w, labels, blob, padding) {
+    const data = imgData.data;
+    const bw = blob.maxX - blob.minX + 1;
+    const bh = blob.maxY - blob.minY + 1;
+    const cropW = bw + padding * 2;
+    const cropH = bh + padding * 2;
+
+    const cropCanvas = document.createElement('canvas');
+    cropCanvas.width = cropW;
+    cropCanvas.height = cropH;
+    const cropCtx = cropCanvas.getContext('2d');
+    const cropImgData = cropCtx.createImageData(cropW, cropH);
+
+    for (let y = 0; y < bh; y++) {
+      for (let x = 0; x < bw; x++) {
+        const srcX = blob.minX + x;
+        const srcY = blob.minY + y;
+        const srcIdx = srcY * w + srcX;
+        if (labels[srcIdx] !== blob.label) continue;
+
+        const srcPixel = srcIdx * 4;
+        const dstX = x + padding;
+        const dstY = y + padding;
+        const dstPixel = (dstY * cropW + dstX) * 4;
+
+        cropImgData.data[dstPixel]     = data[srcPixel];
+        cropImgData.data[dstPixel + 1] = data[srcPixel + 1];
+        cropImgData.data[dstPixel + 2] = data[srcPixel + 2];
+        cropImgData.data[dstPixel + 3] = data[srcPixel + 3];
+      }
+    }
+    cropCtx.putImageData(cropImgData, 0, 0);
+    return cropCanvas;
+  }
+
+  function segmentSymbols(sourceCanvas, opts = {}) {
+    diagnosticLogs = []; 
+    addLog(`=== STARTING SYMBOL IDENTIFICATION ===`);
+
+    const {
+      alphaThreshold = 20,
+      outlierRatio = 0.35,
+      minBlobsForMeanFilter = 2,
+      absoluteFloorPixels = 40,
+      padding = 14
+    } = opts;
+
+    const w = sourceCanvas.width;
+    const h = sourceCanvas.height;
+    addLog(`Canvas Size: ${w}x${h}. Alpha Threshold: ${alphaThreshold}`);
+    
+    const ctx = sourceCanvas.getContext('2d');
+    const imgData = ctx.getImageData(0, 0, w, h);
+
+    const dpr = window.devicePixelRatio || 1;
+    const globalGapTolerance = 2 * dpr;
+    addLog(`Global Gap Tolerance: ${globalGapTolerance}px`);
+
+    const { labels, blobs: allBlobs } = floodFillLabel(imgData, w, h, alphaThreshold, null, globalGapTolerance);
+    addLog(`Initial flood fill found ${allBlobs.length} raw blobs.`);
+
+    let blobs;
+    let outlierThreshold;
+    if (allBlobs.length >= minBlobsForMeanFilter) {
+      const meanPixelCount = allBlobs.reduce((sum, b) => sum + b.pixelCount, 0) / allBlobs.length;
+      outlierThreshold = Math.max(absoluteFloorPixels, meanPixelCount * outlierRatio);
+      addLog(`Mean raw blob size: ${meanPixelCount.toFixed(1)}. Outlier ratio: ${outlierRatio}. Using noise threshold: ${outlierThreshold.toFixed(1)}`);
+      blobs = allBlobs.filter(b => b.pixelCount >= outlierThreshold);
+    } else {
+      outlierThreshold = absoluteFloorPixels;
+      addLog(`Too few blobs for mean calculation. Using absolute floor noise threshold: ${outlierThreshold}`);
+      blobs = allBlobs.filter(b => b.pixelCount >= absoluteFloorPixels);
+    }
+
+    addLog(`Filtered out ${allBlobs.length - blobs.length} noise blobs. Remaining valid global blobs: ${blobs.length}`);
+
+    return { imgData, w, h, labels, blobs, padding, alphaThreshold, globalNoiseThreshold: outlierThreshold };
+  }
+
+  function resolveRegionSigil(imgData, w, h, alphaThreshold, bounds, gapPx, slotId, globalNoiseThreshold = 40) {
+    addLog(`[${slotId}] Resolving region bounds: minX:${bounds.minX}, maxX:${bounds.maxX}, minY:${bounds.minY}, maxY:${bounds.maxY}`);
+    const { labels: rLabels, blobs: rBlobs } = floodFillLabel(imgData, w, h, alphaThreshold, bounds, gapPx);
+
+    if (rBlobs.length === 0) {
+      return { accepted: [], labels: rLabels, error: null };
+    }
+
+    const significantBlobs = rBlobs.filter(b => b.pixelCount >= globalNoiseThreshold);
+
+    if (significantBlobs.length === 0) {
+      return { accepted: [], labels: rLabels, error: null };
+    }
+    
+    if (significantBlobs.length === 1) {
+      return { accepted: significantBlobs, labels: rLabels, error: null };
+    }
+
+    addLog(`[${slotId}] Multiple significant blobs found (${significantBlobs.length}). Filtering edge-bleeding.`);
+    const meanPixelCount = significantBlobs.reduce((s, b) => s + b.pixelCount, 0) / significantBlobs.length;
+    const sizeThreshold = meanPixelCount * 0.60;
+    addLog(`[${slotId}] Mean regional blob size: ${meanPixelCount.toFixed(1)}. Edge-bleed rejection threshold (60%): ${sizeThreshold.toFixed(1)}`);
+
+    const accepted = significantBlobs.filter(b => {
+      if (!b.touchesBoundsEdge) {
+        addLog(`[${slotId}] Kept internal blob unconditionally (Size: ${b.pixelCount}).`);
+        return true; 
+      }
+      const keep = b.pixelCount >= sizeThreshold;
+      if (keep) {
+         addLog(`[${slotId}] Kept edge-touching blob (Size: ${b.pixelCount} >= ${sizeThreshold.toFixed(1)}).`);
+      } else {
+         addLog(`[${slotId}] Dropped edge-touching blob as bleed-in (Size: ${b.pixelCount} < ${sizeThreshold.toFixed(1)}).`);
+      }
+      return keep;
+    });
+
+    return { accepted, labels: rLabels, error: null };
+  }
+
+  function classifySigils(segResult) {
+    const { imgData, w, h, labels, blobs, padding, alphaThreshold, globalNoiseThreshold } = segResult;
+    const cx = w / 2;
+    const cy = h / 2;
+
+    function originalLabelsForRegionBlob(regionLabels, regionBlob) {
+      const found = new Set();
+      for (let y = regionBlob.minY; y <= regionBlob.maxY; y++) {
+        for (let x = regionBlob.minX; x <= regionBlob.maxX; x++) {
+          const idx = y * w + x;
+          if (regionLabels[idx] !== regionBlob.label) continue;
+          const wholeCanvasLabel = labels[idx];
+          if (wholeCanvasLabel !== 0) found.add(wholeCanvasLabel);
+        }
+      }
+      return found;
+    }
+
+    function centroid(blob) {
+      return { x: (blob.minX + blob.maxX) / 2, y: (blob.minY + blob.maxY) / 2 };
+    }
+
+    function innermostPoint(blob) {
+      const corners = [
+        { x: blob.minX, y: blob.minY }, { x: blob.maxX, y: blob.minY },
+        { x: blob.minX, y: blob.maxY }, { x: blob.maxX, y: blob.maxY },
+        { x: (blob.minX + blob.maxX) / 2, y: blob.minY },
+        { x: (blob.minX + blob.maxX) / 2, y: blob.maxY },
+        { x: blob.minX, y: (blob.minY + blob.maxY) / 2 },
+        { x: blob.maxX, y: (blob.minY + blob.maxY) / 2 }
+      ];
+      let best = corners[0], bestDist = Infinity;
+      for (const p of corners) {
+        const d = (p.x - cx) ** 2 + (p.y - cy) ** 2;
+        if (d < bestDist) { bestDist = d; best = p; }
+      }
+      return best;
+    }
+
+    function axisAlignedScore(blob, cardinalDir) {
+      const c = centroid(blob);
+      const dx = c.x - cx;
+      const dy = c.y - cy;
+      const crossAxisPenalty = 1.5;
+
+      if (cardinalDir === 'E') return dx - Math.abs(dy) * crossAxisPenalty;
+      if (cardinalDir === 'W') return -dx - Math.abs(dy) * crossAxisPenalty;
+      if (cardinalDir === 'S') return dy - Math.abs(dx) * crossAxisPenalty;
+      if (cardinalDir === 'N') return -dy - Math.abs(dx) * crossAxisPenalty;
+      return 0;
+    }
+
+    addLog(`--- ASSIGNING CARDINAL DIRECTIONS ---`);
+    const directionBlobs = {};
+    for (const dir of ['N', 'S', 'E', 'W']) {
+      let bestBlob = null;
+      let bestScore = Math.min(w, h) * 0.04; 
+      
+      for (const blob of blobs) {
+        const score = axisAlignedScore(blob, dir);
+        if (score > bestScore) {
+          bestScore = score;
+          bestBlob = blob;
+        }
+      }
+      
+      if (bestBlob) {
+        directionBlobs[dir] = bestBlob;
+        addLog(`Cardinal ${dir}: Assigned to Blob ${bestBlob.label} (Score: ${bestScore.toFixed(1)}, Size: ${bestBlob.pixelCount})`);
+      } else {
+        addLog(`Cardinal ${dir}: No valid blob found meeting score threshold.`);
+      }
+    }
+
+    const foundDirs = Object.keys(directionBlobs);
+    const usedLabels = new Set(foundDirs.map(d => directionBlobs[d].label));
+    const errors = [];
+
+    const dpr = window.devicePixelRatio || 1;
+    const GAP_TOLERANCE_PX = 3 * dpr; 
+
+    let effector = null;
+    if (foundDirs.length > 0) {
+      addLog(`--- ISOLATING EFFECTOR (CENTER) ---`);
+      const tips = foundDirs.map(d => innermostPoint(directionBlobs[d]));
+      let minX = Math.min(...tips.map(p => p.x));
+      let maxX = Math.max(...tips.map(p => p.x));
+      let minY = Math.min(...tips.map(p => p.y));
+      let maxY = Math.max(...tips.map(p => p.y));
+
+      const minSpan = Math.min(w, h) * 0.12;
+      if (maxX - minX < minSpan) { minX = cx - minSpan / 2; maxX = cx + minSpan / 2; }
+      if (maxY - minY < minSpan) { minY = cy - minSpan / 2; maxY = cy + minSpan / 2; }
+
+      const EFFECTOR_INWARD_PADDING_RATIO = 0.15;
+      const spanX = maxX - minX;
+      const spanY = maxY - minY;
+      const padX = spanX * EFFECTOR_INWARD_PADDING_RATIO;
+      const padY = spanY * EFFECTOR_INWARD_PADDING_RATIO;
+
+      const MIN_BOX_SPAN = Math.min(w, h) * 0.04;
+      if (spanX - padX * 2 >= MIN_BOX_SPAN) { minX += padX; maxX -= padX; }
+      if (spanY - padY * 2 >= MIN_BOX_SPAN) { minY += padY; maxY -= padY; }
+
+      const effectorBounds = {
+        minX: Math.floor(minX), minY: Math.floor(minY),
+        maxX: Math.ceil(maxX), maxY: Math.ceil(maxY)
+      };
+      addLog(`Raw Effector bounding area from cardinal tips padded inward by 15%.`);
+
+      const { accepted: effectorCandidates, labels: effLabels, error: effectorError } =
+        resolveRegionSigil(imgData, w, h, alphaThreshold, effectorBounds, GAP_TOLERANCE_PX, 'effector', globalNoiseThreshold);
+
+      if (effectorError) errors.push(effectorError);
+
+      if (effectorCandidates.length > 0) {
+        const ex0 = Math.min(...effectorCandidates.map(b => b.minX));
+        const ey0 = Math.min(...effectorCandidates.map(b => b.minY));
+        const ex1 = Math.max(...effectorCandidates.map(b => b.maxX));
+        const ey1 = Math.max(...effectorCandidates.map(b => b.maxY));
+        const effectorPixelCount = effectorCandidates.reduce((s, b) => s + b.pixelCount, 0);
+
+        effector = {
+          minX: ex0, minY: ey0, maxX: ex1, maxY: ey1,
+          pixelCount: effectorPixelCount,
+          canvas: null,
+          hasError: !!effectorError
+        };
+
+        const acceptedLabels = new Set(effectorCandidates.map(b => b.label));
+        const bw = ex1 - ex0 + 1, bh = ey1 - ey0 + 1;
+        const cropW = bw + padding * 2, cropH = bh + padding * 2;
+        const cropCanvas = document.createElement('canvas');
+        cropCanvas.width = cropW; cropCanvas.height = cropH;
+        const cropCtx = cropCanvas.getContext('2d');
+        const cropImgData = cropCtx.createImageData(cropW, cropH);
+        for (let y = 0; y < bh; y++) {
+          for (let x = 0; x < bw; x++) {
+            const srcIdx = (ey0 + y) * w + (ex0 + x);
+            if (!acceptedLabels.has(effLabels[srcIdx])) continue;
+            const srcPixel = srcIdx * 4;
+            const dstPixel = ((y + padding) * cropW + (x + padding)) * 4;
+            cropImgData.data[dstPixel] = imgData.data[srcPixel];
+            cropImgData.data[dstPixel + 1] = imgData.data[srcPixel + 1];
+            cropImgData.data[dstPixel + 2] = imgData.data[srcPixel + 2];
+            cropImgData.data[dstPixel + 3] = imgData.data[srcPixel + 3];
+          }
+        }
+        cropCtx.putImageData(cropImgData, 0, 0);
+        effector.canvas = cropCanvas;
+
+        addLog(`Effector resolved successfully. Total pixels: ${effectorPixelCount}. Claiming global labels to prevent corner re-use.`);
+        for (const acceptedBlob of effectorCandidates) {
+          const wholeCanvasLabels = originalLabelsForRegionBlob(effLabels, acceptedBlob);
+          for (const lbl of wholeCanvasLabels) {
+            usedLabels.add(lbl);
+            addLog(`  -> Claimed global label ${lbl}`);
+          }
+        }
+      } else {
+        addLog(`Effector area searched, but no valid sigil extracted.`);
+      }
+    }
+
+    addLog(`--- ASSIGNING FORM (CORNER) SIGILS ---`);
+    const cornerDefs = [
+      { corner: 'NE', dirs: ['N', 'E'] },
+      { corner: 'SE', dirs: ['S', 'E'] },
+      { corner: 'SW', dirs: ['S', 'W'] },
+      { corner: 'NW', dirs: ['N', 'W'] }
+    ];
+
+    const formResults = {};
+    const diagonalSearchZones = [];
+
+    for (const { corner, dirs } of cornerDefs) {
+      const parts = dirs.map(d => directionBlobs[d]).filter(Boolean);
+      if (effector) parts.push(effector); 
+      if (parts.length === 0) continue;
+
+      let minX = Math.min(...parts.map(p => p.minX));
+      let minY = Math.min(...parts.map(p => p.minY));
+      let maxX = Math.max(...parts.map(p => p.maxX));
+      let maxY = Math.max(...parts.map(p => p.maxY));
+
+      // Expand the outer boundaries of the diagonal zones all the way 
+      // to the canvas edges. This ensures that short cardinal arrows 
+      // do not clip corner sigils drawn far out into the deep corners.
+      if (corner === 'NW') { minX = 0; minY = 0; }
+      if (corner === 'NE') { maxX = w; minY = 0; }
+      if (corner === 'SE') { maxX = w; maxY = h; }
+      if (corner === 'SW') { minX = 0; maxY = h; }
+
+      const bounds = { minX, minY, maxX, maxY };
+      diagonalSearchZones.push({ corner, bounds });
+
+      const { accepted: cornerCandidatesRaw, labels: cornerLabels, error: cornerError } =
+        resolveRegionSigil(imgData, w, h, alphaThreshold, bounds, GAP_TOLERANCE_PX, `form-${corner.toLowerCase()}`, globalNoiseThreshold);
+
+      const candidates = cornerCandidatesRaw.filter(cb => {
+        const wholeCanvasLabels = originalLabelsForRegionBlob(cornerLabels, cb);
+        if (wholeCanvasLabels.size === 0) return false;
+        for (const lbl of wholeCanvasLabels) {
+          if (usedLabels.has(lbl)) {
+            addLog(`[form-${corner.toLowerCase()}] Candidate rejected because global label ${lbl} is already used.`);
+            return false;
+          }
+        }
+        return true;
+      });
+
+      if (candidates.length === 0) {
+        addLog(`[form-${corner.toLowerCase()}] No valid unused candidates found in this corner.`);
+        continue;
+      }
+
+      const best = candidates.reduce((a, b) => (b.pixelCount > a.pixelCount ? b : a));
+      addLog(`[form-${corner.toLowerCase()}] Selected best candidate (Size: ${best.pixelCount}).`);
+      const bestWholeCanvasLabels = originalLabelsForRegionBlob(cornerLabels, best);
+      for (const lbl of bestWholeCanvasLabels) usedLabels.add(lbl);
+
+      const errorAppliesToBest = cornerError && cornerCandidatesRaw.some(c =>
+        c.label === best.label && c.touchesBoundsEdge
+      );
+      if (errorAppliesToBest) errors.push(cornerError);
+
+      const cropCanvas = cropBlobToCanvas(
+        { data: imgData.data }, w,
+        cornerLabels, best, padding
+      );
+
+      formResults[corner] = {
+        minX: best.minX, minY: best.minY, maxX: best.maxX, maxY: best.maxY,
+        pixelCount: best.pixelCount,
+        canvas: cropCanvas,
+        hasError: !!errorAppliesToBest
+      };
+    }
+
+    const leftover = blobs.filter(b => !usedLabels.has(b.label));
+
+    return { directionBlobs, effector, formResults, diagonalSearchZones, leftover, labels, imgData, w, errors };
+  }
+
+  const btnProcess = document.getElementById('btnProcess');
+  const btnToggleBoxes = document.getElementById('btnToggleBoxes');
+  const boundingBoxCanvas = document.getElementById('boundingBoxCanvas');
+  const modalOverlay = document.getElementById('modalOverlay');
+  const modalClose = document.getElementById('modalClose');
+  const modalSub = document.getElementById('modalSub');
+  const slotGrid = document.getElementById('slotGrid');
+  const leftoverSection = document.getElementById('leftoverSection');
+
+  const BOX_COLORS = {
+    direction: '#7fd8ff',
+    effector: '#ffd166',
+    form: '#c792ea',
+    leftover: '#ff6b6b'
+  };
+
+  function boxCategoryForCrop(crop) {
+    if (crop.label === 'Effector') return 'effector';
+    if (crop.label.startsWith('Direction')) return 'direction';
+    if (crop.label.startsWith('Form')) return 'form';
+    return 'leftover';
+  }
+
+  let boxesVisible = false;
+  let lastDrawnCrops = [];
+  let lastDiagonalSearchZones = [];
+
+  function drawBoundingBoxes(crops, diagonalZones = lastDiagonalSearchZones) {
+    lastDrawnCrops = crops;
+    lastDiagonalSearchZones = diagonalZones;
+    const ctx = boundingBoxCanvas.getContext('2d');
+    ctx.clearRect(0, 0, boundingBoxCanvas.width, boundingBoxCanvas.height);
+    if (!boxesVisible) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const lineWidth = Math.max(1.5, 2 * dpr);
+
+    if (diagonalZones && diagonalZones.length > 0) {
+      for (const zone of diagonalZones) {
+        const { minX, minY, maxX, maxY } = zone.bounds;
+        const width = maxX - minX;
+        const height = maxY - minY;
+
+        ctx.fillStyle = 'rgba(199, 146, 234, 0.08)';
+        ctx.fillRect(minX, minY, width, height);
+
+        ctx.strokeStyle = 'rgba(199, 146, 234, 0.35)';
+        ctx.lineWidth = Math.max(1, 1.2 * dpr);
+        ctx.setLineDash([4 * dpr, 4 * dpr]);
+        ctx.strokeRect(minX, minY, width, height);
+
+        ctx.fillStyle = 'rgba(199, 146, 234, 0.6)';
+        ctx.font = `${Math.round(9 * dpr)}px sans-serif`;
+        ctx.fillText(zone.corner, minX + 4 * dpr, minY + 12 * dpr);
+      }
+    }
+
+    ctx.setLineDash([]);
+    for (const crop of crops) {
+      if (!crop.box) continue;
+      const category = boxCategoryForCrop(crop);
+      const color = BOX_COLORS[category];
+      const { minX, minY, maxX, maxY } = crop.box;
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;
+      ctx.setLineDash(crop.error ? [lineWidth * 2, lineWidth * 1.5] : []);
+      ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
+    }
+  }
+
+  function setBoxesVisible(visible) {
+    boxesVisible = visible;
+    boundingBoxCanvas.style.display = visible ? 'block' : 'none';
+    btnToggleBoxes.classList.toggle('active', visible);
+    drawBoundingBoxes(lastDrawnCrops, lastDiagonalSearchZones);
+  }
+
+  function invalidateBoundingBoxes() {
+    lastDrawnCrops = [];
+    lastDiagonalSearchZones = [];
+    const ctx = boundingBoxCanvas.getContext('2d');
+    ctx.clearRect(0, 0, boundingBoxCanvas.width, boundingBoxCanvas.height);
+  }
+
+  btnToggleBoxes.addEventListener('click', () => setBoxesVisible(!boxesVisible));
+
+  const detailOverlay = document.getElementById('detailOverlay');
+  const detailClose = document.getElementById('detailClose');
+  const detailTitle = document.getElementById('detailTitle');
+  const detailCanvasWrap = document.getElementById('detailCanvasWrap');
+  const detailErrorBanner = document.getElementById('detailErrorBanner');
+  const detailPixelCount = document.getElementById('detailPixelCount');
+  const detailPosition = document.getElementById('detailPosition');
+  const detailPrev = document.getElementById('detailPrev');
+  const detailNext = document.getElementById('detailNext');
+
+  let currentCrops = [];
+  let currentDetailIndex = 0;
+
+  function openModal() {
+    modalOverlay.classList.add('open');
+  }
+
+  function closeModal() {
+    modalOverlay.classList.remove('open');
+  }
+
+  function openDetail(i) {
+    if (i < 0 || i >= currentCrops.length) return;
+    currentDetailIndex = i;
+    const crop = currentCrops[i];
+
+    detailTitle.textContent = crop.label;
+    detailPixelCount.textContent = `${crop.pixelCount} px`;
+    detailPosition.textContent = `${i + 1} of ${currentCrops.length}`;
+
+    detailCanvasWrap.innerHTML = '';
+    const bigCanvas = document.createElement('canvas');
+    bigCanvas.width = crop.canvas.width;
+    bigCanvas.height = crop.canvas.height;
+    bigCanvas.getContext('2d').drawImage(crop.canvas, 0, 0);
+    detailCanvasWrap.appendChild(bigCanvas);
+
+    if (crop.error) {
+      detailErrorBanner.textContent = crop.error.message;
+      detailErrorBanner.style.display = 'block';
+    } else {
+      detailErrorBanner.textContent = '';
+      detailErrorBanner.style.display = 'none';
+    }
+
+    detailPrev.disabled = i === 0;
+    detailNext.disabled = i === currentCrops.length - 1;
+
+    detailOverlay.classList.add('open');
+  }
+
+  function closeDetail() {
+    detailOverlay.classList.remove('open');
+  }
+
+  modalClose.addEventListener('click', closeModal);
+  modalOverlay.addEventListener('click', (e) => {
+    if (e.target === modalOverlay) closeModal();
+  });
+
+  detailClose.addEventListener('click', closeDetail);
+  detailOverlay.addEventListener('click', (e) => {
+    if (e.target === detailOverlay) closeDetail();
+  });
+
+  detailPrev.addEventListener('click', () => openDetail(currentDetailIndex - 1));
+  detailNext.addEventListener('click', () => openDetail(currentDetailIndex + 1));
+
+  btnProcess.addEventListener('click', () => {
+    const segResult = segmentSymbols(canvas, {
+      alphaThreshold: 20,
+      outlierRatio: 0.35,
+      padding: 14
+    });
+
+    const { directionBlobs, effector, formResults, diagonalSearchZones, leftover, labels, imgData, w, errors } = classifySigils(segResult);
+
+    const errorsBySlot = {};
+    for (const err of errors) errorsBySlot[err.sigilId] = err;
+
+    const padding = 14;
+    const slots = {};
+
+    const DIR_LABELS = { N: 'Direction — North', S: 'Direction — South', E: 'Direction — East', W: 'Direction — West' };
+    for (const dir of ['N', 'S', 'E', 'W']) {
+      const blob = directionBlobs[dir];
+      if (!blob) continue;
+      const cropCanvas = cropBlobToCanvas(imgData, w, labels, blob, padding);
+      slots[dir] = {
+        label: DIR_LABELS[dir], canvas: cropCanvas, pixelCount: blob.pixelCount, error: null,
+        box: { minX: blob.minX, minY: blob.minY, maxX: blob.maxX, maxY: blob.maxY }
+      };
+    }
+
+    if (effector) {
+      slots['C'] = {
+        label: 'Effector', canvas: effector.canvas, pixelCount: effector.pixelCount,
+        error: errorsBySlot['effector'] || null,
+        box: { minX: effector.minX, minY: effector.minY, maxX: effector.maxX, maxY: effector.maxY }
+      };
+    }
+
+    const FORM_LABELS = { NE: 'Form — Northeast', SE: 'Form — Southeast', SW: 'Form — Southwest', NW: 'Form — Northwest' };
+    for (const corner of ['NE', 'SE', 'SW', 'NW']) {
+      const f = formResults[corner];
+      if (!f) continue;
+      slots[corner] = {
+        label: FORM_LABELS[corner], canvas: f.canvas, pixelCount: f.pixelCount,
+        error: errorsBySlot[`form-${corner.toLowerCase()}`] || null,
+        box: { minX: f.minX, minY: f.minY, maxX: f.maxX, maxY: f.maxY }
+      };
+    }
+
+    const orderedLeftover = leftover.slice().sort((a, b) => {
+      if (Math.abs(a.minY - b.minY) > 40) return a.minY - b.minY;
+      return a.minX - b.minX;
+    });
+    const leftoverCrops = orderedLeftover.map((blob, i) => {
+      const cropCanvas = cropBlobToCanvas(imgData, w, labels, blob, padding);
+      return {
+        label: `Symbol ${i + 1}`, canvas: cropCanvas, pixelCount: blob.pixelCount, error: null,
+        box: { minX: blob.minX, minY: blob.minY, maxX: blob.maxX, maxY: blob.maxY }
+      };
+    });
+
+    const GRID_ORDER = ['NW', 'N', 'NE', 'W', 'C', 'E', 'SW', 'S', 'SE'];
+    const orderedSlotCrops = GRID_ORDER.filter(key => slots[key]).map(key => slots[key]);
+    currentCrops = [...orderedSlotCrops, ...leftoverCrops];
+
+    slotGrid.innerHTML = '';
+    leftoverSection.innerHTML = '';
+
+    if (currentCrops.length === 0) {
+      modalSub.textContent = 'No symbols found';
+      slotGrid.innerHTML = '<div class="empty-state">Draw one or more symbols on the pad, then try again.</div>';
+      openModal();
+      return;
+    }
+
+    const errorCount = currentCrops.filter(r => r.error).length;
+    modalSub.textContent = errorCount > 0
+      ? `${currentCrops.length} symbol${currentCrops.length === 1 ? '' : 's'} found — ${errorCount} flagged, tap to view`
+      : `${currentCrops.length} symbol${currentCrops.length === 1 ? '' : 's'} found — tap to view`;
+
+    function buildCard(crop, index, showLabel) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'symbol-card' + (crop.error ? ' has-error' : '');
+      card.setAttribute('aria-label', crop.error ? `View ${crop.label} (has an error)` : `View ${crop.label}`);
+
+      const displayCanvas = document.createElement('canvas');
+      displayCanvas.width = crop.canvas.width;
+      displayCanvas.height = crop.canvas.height;
+      displayCanvas.getContext('2d').drawImage(crop.canvas, 0, 0);
+      card.appendChild(displayCanvas);
+
+      if (crop.error) {
+        const badge = document.createElement('span');
+        badge.className = 'error-badge';
+        badge.textContent = '!';
+        card.appendChild(badge);
+      }
+
+      if (showLabel) {
+        const label = document.createElement('span');
+        label.className = 'symbol-label';
+        label.textContent = crop.label;
+        card.appendChild(label);
+      }
+
+      card.addEventListener('click', () => openDetail(index));
+      return card;
+    }
+
+    let indexCursor = 0;
+    for (const key of GRID_ORDER) {
+      if (slots[key]) {
+        slotGrid.appendChild(buildCard(slots[key], indexCursor, false));
+        indexCursor++;
+      } else {
+        const empty = document.createElement('div');
+        empty.className = 'slot-empty';
+        slotGrid.appendChild(empty);
+      }
+    }
+
+    if (leftoverCrops.length > 0) {
+      const divider = document.createElement('div');
+      divider.className = 'leftover-divider';
+      divider.textContent = 'Unidentified';
+      leftoverSection.appendChild(divider);
+
+      const grid = document.createElement('div');
+      grid.className = 'symbol-grid';
+      leftoverCrops.forEach((crop) => {
+        grid.appendChild(buildCard(crop, indexCursor, true));
+        indexCursor++;
+      });
+      leftoverSection.appendChild(grid);
+    }
+
+    drawBoundingBoxes(currentCrops, diagonalSearchZones);
+    openModal();
+  });
+
+  updateButtons();
+</script>
+
+</body>
+</html>

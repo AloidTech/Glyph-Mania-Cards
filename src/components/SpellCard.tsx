@@ -1,0 +1,1004 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { buildStampStrokes } from '../engine/glyphRecognizer';
+import {
+  ELEMENT_VISUALS,
+  FORM_SPECS,
+  getStabilityCrackMeta,
+  SIGIL_COVER_IMAGES,
+  SLOT_GUIDE_BOX,
+  SLOT_ROLE,
+} from '../engine/sigilRegistry';
+import type {
+  IngestedReading,
+  MovementMode,
+  ResolvedGlyph,
+  SlotKey,
+  Stroke,
+} from '../engine/types';
+import { ElementPixelIcon } from './PixelIcons';
+import { StabilityCrackOverlay } from './StabilityCrackOverlay';
+
+export type DrawTool = 'draw' | 'erase';
+
+interface SpellCardProps {
+  activePlayer: 0 | 1;
+  strokes: Stroke[];
+  reading: IngestedReading | null;
+  glyph: ResolvedGlyph;
+  movementMode: MovementMode;
+  modeSwapSeq: number;
+  wallStreak: number;
+  drawTool: DrawTool;
+  showGuides: boolean;
+  highlightedSlots: SlotKey[];
+  slotPreviews?: Partial<Record<SlotKey, string>>;
+  disabled: boolean;
+  shaking: boolean;
+  slamming: boolean;
+  breaking: boolean;
+  breakReason: string | null;
+  onStrokesChange: (next: Stroke[]) => void;
+  onToggleMode: () => void;
+  onPadInteract: () => void;
+  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  /** Compact toolbar overlaid inside the top-right corner of the drawing pad. */
+  toolbarOverlay?: React.ReactNode;
+}
+
+const ERASE_RADIUS = 0.044;
+
+function distSqPointToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) {
+    const ox = px - ax;
+    const oy = py - ay;
+    return ox * ox + oy * oy;
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const cx = ax + t * dx;
+  const cy = ay + t * dy;
+  const ox = px - cx;
+  const oy = py - cy;
+  return ox * ox + oy * oy;
+}
+
+const ERASE_DENSIFY_STEP = 0.008;
+
+function strokeTouchedBySweep(
+  stroke: Stroke,
+  p0: { x: number; y: number },
+  p1: { x: number; y: number },
+  radius: number,
+): boolean {
+  const pts = stroke.points;
+  if (pts.length === 0) return false;
+  const rSq = radius * radius;
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (radius * 0.5)));
+
+  for (let s = 0; s <= steps; s++) {
+    const u = s / steps;
+    const ex = p0.x + dx * u;
+    const ey = p0.y + dy * u;
+    if (pts.length === 1) {
+      const ox = ex - pts[0].x;
+      const oy = ey - pts[0].y;
+      if (ox * ox + oy * oy <= rSq) return true;
+      continue;
+    }
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (
+        distSqPointToSegment(ex, ey, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) <= rSq
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Paint-like partial eraser: only removes points/sub-segments touched by the eraser sweep capsule
+ * (p0 -> p1 with radius) and splits surviving segments into clean sub-strokes.
+ */
+function erasePartialStroke(
+  stroke: Stroke,
+  p0: { x: number; y: number },
+  p1: { x: number; y: number },
+  radius: number,
+): { strokes: Stroke[]; changed: boolean } {
+  if (!strokeTouchedBySweep(stroke, p0, p1, radius)) {
+    return { strokes: [stroke], changed: false };
+  }
+
+  const pts = stroke.points;
+  const rSq = radius * radius;
+
+  if (pts.length === 1) {
+    const hit = distSqPointToSegment(pts[0].x, pts[0].y, p0.x, p0.y, p1.x, p1.y) <= rSq;
+    return hit ? { strokes: [], changed: true } : { strokes: [stroke], changed: false };
+  }
+
+  // Densify long segments so fast straight lines split cleanly right at the eraser boundary
+  const dense: Array<{ x: number; y: number; t?: number }> = [pts[0]];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    const subdivisions = Math.max(1, Math.ceil(dist / ERASE_DENSIFY_STEP));
+    for (let k = 1; k <= subdivisions; k++) {
+      const u = k / subdivisions;
+      const tVal =
+        typeof a.t === 'number' && typeof b.t === 'number'
+          ? Math.round(a.t + (b.t - a.t) * u)
+          : a.t;
+      dense.push({
+        x: a.x + (b.x - a.x) * u,
+        y: a.y + (b.y - a.y) * u,
+        ...(typeof tVal === 'number' ? { t: tVal } : {}),
+      });
+    }
+  }
+
+  const survivingRuns: Array<Array<{ x: number; y: number; t?: number }>> = [];
+  let currentRun: Array<{ x: number; y: number; t?: number }> = [];
+  let erasedAny = false;
+
+  for (const q of dense) {
+    const inside = distSqPointToSegment(q.x, q.y, p0.x, p0.y, p1.x, p1.y) <= rSq;
+    if (inside) {
+      erasedAny = true;
+      if (currentRun.length >= 2) {
+        survivingRuns.push(currentRun);
+      }
+      currentRun = [];
+    } else {
+      currentRun.push(q);
+    }
+  }
+  if (currentRun.length >= 2) {
+    survivingRuns.push(currentRun);
+  }
+
+  if (!erasedAny) {
+    return { strokes: [stroke], changed: false };
+  }
+
+  const out: Stroke[] = survivingRuns.map((run) => ({
+    points: run,
+    ...(typeof stroke.startedAt === 'number' ? { startedAt: stroke.startedAt } : {}),
+    ...(typeof stroke.endedAt === 'number' ? { endedAt: stroke.endedAt } : {}),
+  }));
+
+  return { strokes: out, changed: true };
+}
+
+const INK = '#111111';
+
+// Matching jagged pixel fracture polygons splitting the card cleanly into Left & Right halves
+const LEFT_HALF_CLIP =
+  'polygon(0% 0%, 52% 0%, 46% 18%, 55% 34%, 44% 52%, 56% 70%, 47% 86%, 52% 100%, 0% 100%)';
+const RIGHT_HALF_CLIP =
+  'polygon(52% 0%, 100% 0%, 100% 100%, 52% 100%, 47% 86%, 56% 70%, 44% 52%, 55% 34%, 46% 18%)';
+
+export const SpellCard: React.FC<SpellCardProps> = ({
+  activePlayer,
+  strokes,
+  reading,
+  glyph,
+  movementMode,
+  modeSwapSeq,
+  wallStreak,
+  drawTool,
+  showGuides,
+  highlightedSlots,
+  slotPreviews,
+  disabled,
+  shaking,
+  slamming,
+  breaking,
+  breakReason,
+  onStrokesChange,
+  onToggleMode,
+  onPadInteract,
+  canvasRef,
+  toolbarOverlay,
+}) => {
+  const activeStrokeRef = useRef<Stroke | null>(null);
+  const erasingRef = useRef(false);
+  const eraseDraftRef = useRef<Stroke[] | null>(null);
+  const eraseDidModifyRef = useRef(false);
+  const lastErasePtRef = useRef<{ x: number; y: number } | null>(null);
+  const strokesRef = useRef<Stroke[]>(strokes);
+  strokesRef.current = strokes;
+
+  const cardFrameRef = useRef<HTMLDivElement | null>(null);
+  const [eraserCursor, setEraserCursor] = useState<{ x: number; y: number } | null>(null);
+  const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
+  const [shuffleGhostMode, setShuffleGhostMode] = useState<MovementMode | null>(null);
+  const [shuffleSeq, setShuffleSeq] = useState(0);
+  const prevSwapSeqRef = useRef(modeSwapSeq);
+
+  const isStationary = movementMode === 'STATIONARY';
+  const elementVisual = glyph.element ? ELEMENT_VISUALS[glyph.element] : null;
+  const crackMeta = getStabilityCrackMeta(glyph.stability.totalPercent);
+  const highlightedSet = new Set(highlightedSlots);
+
+  useEffect(() => {
+    if (prevSwapSeqRef.current !== modeSwapSeq) {
+      prevSwapSeqRef.current = modeSwapSeq;
+      const outgoing: MovementMode = movementMode === 'STATIONARY' ? 'PROJECTILE' : 'STATIONARY';
+      setShuffleGhostMode(outgoing);
+      setShuffleSeq((n) => n + 1);
+      const frameEl = cardFrameRef.current;
+      if (frameEl) {
+        frameEl.classList.remove('animate-card-shuffle-in');
+        void frameEl.offsetWidth;
+        frameEl.classList.add('animate-card-shuffle-in');
+      }
+      const timer = window.setTimeout(() => {
+        setShuffleGhostMode(null);
+      }, 540);
+      return () => window.clearTimeout(timer);
+    }
+  }, [modeSwapSeq, movementMode]);
+
+  useEffect(() => {
+    if (breaking && canvasRef.current) {
+      try {
+        setSnapshotUrl(canvasRef.current.toDataURL('image/png'));
+      } catch {
+        setSnapshotUrl(null);
+      }
+    } else if (!breaking) {
+      setSnapshotUrl(null);
+    }
+  }, [breaking, canvasRef]);
+
+  const drawCanvas = (list: Stroke[]) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.lineWidth = Math.max(2, W * 0.0145);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = INK;
+    ctx.fillStyle = INK;
+
+    for (const stroke of list) {
+      const pts = stroke.points.map((q) => ({ x: q.x * W, y: q.y * H }));
+      if (pts.length === 0) continue;
+      if (pts.length === 1) {
+        ctx.beginPath();
+        ctx.arc(pts[0].x, pts[0].y, ctx.lineWidth / 2, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length - 1; i++) {
+        ctx.quadraticCurveTo(
+          pts[i].x,
+          pts[i].y,
+          (pts[i].x + pts[i + 1].x) / 2,
+          (pts[i].y + pts[i + 1].y) / 2,
+        );
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(last.x, last.y);
+      ctx.stroke();
+    }
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const resize = () => {
+      // Use untransformed layout dimensions (clientWidth/Height) so 3D card shuffle/slam
+      // CSS transforms never skew the backing canvas aspect ratio or degrade glyph recognition.
+      const cssW = canvas.clientWidth || canvas.getBoundingClientRect().width;
+      const cssH = canvas.clientHeight || canvas.getBoundingClientRect().height;
+      const dpr = window.devicePixelRatio || 1;
+      const side = Math.max(1, Math.round(Math.min(cssW, cssH) * dpr));
+      if (canvas.width !== side || canvas.height !== side) {
+        canvas.width = side;
+        canvas.height = side;
+      }
+      drawCanvas(strokesRef.current);
+    };
+
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    // External history updates (Undo / Redo / Reset / Clear) must cleanly redraw regardless of active tool
+    activeStrokeRef.current = null;
+    erasingRef.current = false;
+    eraseDraftRef.current = null;
+    eraseDidModifyRef.current = false;
+    lastErasePtRef.current = null;
+    drawCanvas(strokes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [strokes]);
+
+  useEffect(() => {
+    // Switching between Draw and Erase tools never mutates stroke history; just clear any mid-gesture draft
+    activeStrokeRef.current = null;
+    erasingRef.current = false;
+    eraseDraftRef.current = null;
+    eraseDidModifyRef.current = false;
+    lastErasePtRef.current = null;
+    if (drawTool !== 'erase') {
+      setEraserCursor(null);
+    }
+    drawCanvas(strokesRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawTool]);
+
+  const toNorm = (clientX: number, clientY: number) => {
+    const canvas = canvasRef.current!;
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (clientX - r.left) / r.width)),
+      y: Math.max(0, Math.min(1, (clientY - r.top) / r.height)),
+    };
+  };
+
+  const applyEraseSweep = (fromPt: { x: number; y: number }, toPt: { x: number; y: number }) => {
+    const draft = eraseDraftRef.current;
+    if (!draft || draft.length === 0) return;
+    let changed = false;
+    const next: Stroke[] = [];
+    for (const st of draft) {
+      const res = erasePartialStroke(st, fromPt, toPt, ERASE_RADIUS);
+      if (res.changed) changed = true;
+      for (const piece of res.strokes) {
+        next.push(piece);
+      }
+    }
+    if (changed) {
+      eraseDraftRef.current = next;
+      eraseDidModifyRef.current = true;
+      drawCanvas(next);
+    }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (disabled) return;
+    onPadInteract();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pt = toNorm(e.clientX, e.clientY);
+
+    if (drawTool === 'erase') {
+      erasingRef.current = true;
+      eraseDraftRef.current = [...strokesRef.current];
+      eraseDidModifyRef.current = false;
+      lastErasePtRef.current = pt;
+      setEraserCursor(pt);
+      applyEraseSweep(pt, pt);
+      return;
+    }
+
+    const now = Date.now();
+    const stroke: Stroke = {
+      points: [{ x: pt.x, y: pt.y, t: 0 }],
+      startedAt: now,
+      endedAt: now,
+    };
+    activeStrokeRef.current = stroke;
+    const next = [...strokesRef.current, stroke];
+    drawCanvas(next);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (drawTool === 'erase' && !disabled) {
+      const pt = toNorm(e.clientX, e.clientY);
+      setEraserCursor(pt);
+      if (erasingRef.current) {
+        const native = e.nativeEvent as PointerEvent;
+        const events = native.getCoalescedEvents ? native.getCoalescedEvents() : [native];
+        let prev = lastErasePtRef.current ?? pt;
+        for (const ev of events) {
+          const cur = toNorm(ev.clientX, ev.clientY);
+          applyEraseSweep(prev, cur);
+          prev = cur;
+        }
+        lastErasePtRef.current = prev;
+      }
+      return;
+    }
+
+    const current = activeStrokeRef.current;
+    if (!current) return;
+    const now = Date.now();
+    const tDelta = Math.max(0, now - (current.startedAt ?? now));
+    const native = e.nativeEvent as PointerEvent;
+    const events = native.getCoalescedEvents ? native.getCoalescedEvents() : [native];
+    for (const ev of events) {
+      const p = toNorm(ev.clientX, ev.clientY);
+      current.points.push({ x: p.x, y: p.y, t: tDelta });
+    }
+    current.endedAt = now;
+    drawCanvas([...strokesRef.current, current]);
+  };
+
+  const finishStroke = () => {
+    if (erasingRef.current) {
+      erasingRef.current = false;
+      const modified = eraseDidModifyRef.current;
+      const finalDraft = eraseDraftRef.current;
+      eraseDraftRef.current = null;
+      eraseDidModifyRef.current = false;
+      lastErasePtRef.current = null;
+      if (modified && finalDraft) {
+        onStrokesChange([...finalDraft]);
+      }
+      return;
+    }
+
+    const current = activeStrokeRef.current;
+    if (!current) return;
+    activeStrokeRef.current = null;
+    const endedAt = Date.now();
+    const immutableStroke: Stroke = {
+      points: current.points.map((p) => ({
+        x: p.x,
+        y: p.y,
+        ...(typeof p.t === 'number' ? { t: p.t } : {}),
+      })),
+      ...(current.stampLabel ? { stampLabel: current.stampLabel } : {}),
+      startedAt: current.startedAt ?? endedAt,
+      endedAt,
+    };
+    onStrokesChange([...strokesRef.current, immutableStroke]);
+  };
+
+  const handlePointerLeave = () => {
+    if (!erasingRef.current) {
+      setEraserCursor(null);
+    }
+  };
+
+  // Stationary = crisp Black & White; Projectile = bold Blue & Black
+  const getThemeClasses = (mode: MovementMode) =>
+    mode === 'STATIONARY'
+      ? {
+          surface: 'bg-white border-[#111] pixel-shadow',
+          header: 'bg-[#111] text-white',
+          divider: 'border-[#111]',
+          strip: 'bg-[#f4f4f5] hover:bg-[#e4e4e7] text-[#111]',
+          iconFrame: 'border-[#111] bg-white',
+          switchBtn: 'border-[#111] bg-white text-[#111]',
+        }
+      : {
+          surface: 'bg-[#dbeafe] border-[#111] pixel-shadow-blue',
+          header: 'bg-[#1d4ed8] text-white border-b-[3px] border-[#111]',
+          divider: 'border-[#111]',
+          strip: 'bg-[#111] hover:bg-[#1e3a8a] text-white',
+          iconFrame: 'border-[#60a5fa] bg-white',
+          switchBtn: 'border-[#60a5fa] bg-[#1d4ed8] text-white',
+        };
+
+  const theme = getThemeClasses(movementMode);
+  const cardSurfaceClass = theme.surface;
+  const cardHeaderClass = theme.header;
+  const cardDividerClass = theme.divider;
+
+  const cardTitle = glyph.element
+    ? glyph.forms.first && glyph.forms.last
+      ? `${ELEMENT_VISUALS[glyph.element].name} ${FORM_SPECS[glyph.forms.first].displayLabel}→${FORM_SPECS[glyph.forms.last].displayLabel}`
+      : glyph.forms.first
+        ? `${ELEMENT_VISUALS[glyph.element].name} ${FORM_SPECS[glyph.forms.first].displayLabel}`
+        : glyph.forms.last
+          ? `${ELEMENT_VISUALS[glyph.element].name} ${FORM_SPECS[glyph.forms.last].displayLabel}`
+          : `${ELEMENT_VISUALS[glyph.element].name} ${isStationary ? 'Ward' : 'Bolt'}`
+    : 'Untitled Spell';
+
+  const renderCardCloneHalf = (side: 'left' | 'right') => (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 w-full border-[4px] ${cardSurfaceClass} ${
+        side === 'left' ? 'animate-card-split-left' : 'animate-card-split-right'
+      }`}
+      style={{ clipPath: side === 'left' ? LEFT_HALF_CLIP : RIGHT_HALF_CLIP }}
+    >
+      <div className={`flex items-center justify-between gap-2 px-3 py-2.5 ${cardHeaderClass}`}>
+        <span className="font-px text-[10px] leading-tight truncate">{cardTitle}</span>
+        <span className="font-px text-[9px] flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+          {elementVisual ? (
+            <>
+              <ElementPixelIcon element={elementVisual.elementId} className="w-3.5 h-3.5" />
+              <span>{elementVisual.name}</span>
+            </>
+          ) : (
+            <span className="opacity-75">No Element</span>
+          )}
+        </span>
+      </div>
+
+      <div className="p-2.5 pb-0">
+        <div className="relative aspect-square w-full border-[3px] border-[#111] bg-white overflow-hidden">
+          {snapshotUrl && (
+            <img
+              src={snapshotUrl}
+              alt=""
+              className="absolute inset-0 h-full w-full object-contain"
+            />
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-start justify-between gap-2 px-3 py-2.5 min-h-[62px]">
+        <div className="flex items-start gap-3">
+          <div className="flex flex-col">
+            <span className="text-[15px] leading-none text-[#555]">1st Form (Top)</span>
+            <span className="font-px text-[9px] mt-1 text-[#111]">
+              {glyph.forms.first ? FORM_SPECS[glyph.forms.first].displayLabel : '—'}
+            </span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[15px] leading-none text-[#555]">2nd Form (Bot)</span>
+            <span className="font-px text-[9px] mt-1 text-[#111]">
+              {glyph.forms.last ? FORM_SPECS[glyph.forms.last].displayLabel : '—'}
+            </span>
+          </div>
+        </div>
+        <div className="text-right leading-tight">
+          <div className="font-px text-[9px] text-[#d62828]">BROKEN</div>
+          <div className="text-[17px] text-[#444] tabular-nums">
+            Stability {glyph.stability.totalPercent}%
+          </div>
+        </div>
+      </div>
+
+      <div
+        className={`w-full flex items-center justify-between gap-2 border-t-[3px] px-3 py-2 ${cardDividerClass} ${theme.strip}`}
+      >
+        <span className="flex items-center gap-2.5">
+          <span className="inline-flex items-center justify-center border-2 border-[#111] bg-white p-0.5">
+            <img
+              src={
+                isStationary
+                  ? SIGIL_COVER_IMAGES['aug-pos-station']
+                  : SIGIL_COVER_IMAGES['aug-pos-projection']
+              }
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="w-6 h-6 object-contain"
+            />
+          </span>
+          <span className="font-px text-[9px]">{isStationary ? 'STATIONARY' : 'PROJECTILE'}</span>
+        </span>
+      </div>
+    </div>
+  );
+
+  const ghostTheme = shuffleGhostMode ? getThemeClasses(shuffleGhostMode) : null;
+
+  return (
+    <div className="relative z-10 isolate w-full max-w-[360px] mx-auto">
+      {/* Active-Player Color-Coded Dashed Play Mat Underneath Card */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute -inset-2.5 -z-10 border-[3px] border-dashed translate-y-3 scale-[0.88] transition-colors duration-200 ${
+          activePlayer === 0
+            ? 'border-[#d62828]/55 bg-[#fef2f2]/45'
+            : 'border-[#1d4ed8]/55 bg-[#eff6ff]/45'
+        }`}
+      />
+
+      {/* Mid-Deck Riffle Card Silhouette during exaggerated shuffle */}
+      {shuffleGhostMode && (
+        <div
+          key={`riffle-${shuffleSeq}`}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-[2] border-[4px] border-[#111] bg-[#f4f4f5] pixel-shadow-sm animate-card-riffle-mid"
+        />
+      )}
+
+      {/* Outgoing Card Deck Shuffle Ghost */}
+      {shuffleGhostMode && ghostTheme && (
+        <div
+          key={`ghost-${shuffleSeq}`}
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 -z-[1] border-[4px] ${ghostTheme.surface} animate-card-shuffle-out`}
+        >
+          <div className={`px-3 py-2.5 ${ghostTheme.header}`}>
+            <span className="font-px text-[10px]">
+              {shuffleGhostMode === 'STATIONARY' ? 'Stationary Card' : 'Projectile Card'}
+            </span>
+          </div>
+          <div className="p-2.5">
+            <div className="aspect-square w-full border-[3px] border-[#111] bg-white/80 flex items-center justify-center">
+              <img
+                src={
+                  shuffleGhostMode === 'STATIONARY'
+                    ? SIGIL_COVER_IMAGES['aug-pos-station']
+                    : SIGIL_COVER_IMAGES['aug-pos-projection']
+                }
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-16 h-16 object-contain opacity-45"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Active Interactive Card (hidden while split halves animate apart) */}
+      <div
+        ref={cardFrameRef}
+        className={`relative w-full border-[4px] transition-colors duration-150 ${cardSurfaceClass} ${
+          shaking ? 'animate-card-shake' : ''
+        } ${slamming && !breaking ? 'animate-card-slam' : ''} ${
+          shuffleGhostMode && !slamming && !breaking ? 'animate-card-shuffle-in' : ''
+        } ${breaking ? 'opacity-0 pointer-events-none' : ''}`}
+      >
+        {/* Progressive Stability Fracture Tells (only once strokes or element are drawn) */}
+        {(strokes.length > 0 || glyph.element) && (
+          <StabilityCrackOverlay stabilityPercent={glyph.stability.totalPercent} variant="card" />
+        )}
+        {/* Card Header */}
+        <div className={`flex items-center justify-between gap-2 px-3 py-2.5 ${cardHeaderClass}`}>
+          <span className="font-px text-[10px] leading-tight truncate">{cardTitle}</span>
+          <span className="font-px text-[9px] flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+            {elementVisual ? (
+              <>
+                <ElementPixelIcon element={elementVisual.elementId} className="w-3.5 h-3.5" />
+                <span>{elementVisual.name}</span>
+              </>
+            ) : (
+              <span className="opacity-75">No Element</span>
+            )}
+          </span>
+        </div>
+
+        {/* Drawing Pad */}
+        <div className="p-2.5 pb-0">
+          <div
+            className={`relative aspect-square w-full border-[3px] bg-white overflow-hidden transition-colors ${
+              drawTool === 'erase' ? 'border-[#d62828]' : 'border-[#111]'
+            }`}
+          >
+            <svg
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              viewBox="0 0 100 100"
+              fill="none"
+              aria-hidden="true"
+            >
+              {showGuides && (
+                <g stroke="#a3a3a3" strokeWidth="1.5">
+                  <rect
+                    x="36"
+                    y="36"
+                    width="28"
+                    height="28"
+                    strokeDasharray="3 3"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <rect x="46" y="6" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                  <rect x="86" y="46" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                  <rect x="46" y="86" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                  <rect x="6" y="46" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                  <path
+                    d="M16 19h6M19 16v6M78 19h6M81 16v6M16 81h6M19 78v6M78 81h6M81 78v6"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <line
+                    x1="6"
+                    y1="50"
+                    x2="24"
+                    y2="50"
+                    stroke="#d4d4d4"
+                    strokeDasharray="2 3"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <line
+                    x1="76"
+                    y1="50"
+                    x2="94"
+                    y2="50"
+                    stroke="#d4d4d4"
+                    strokeDasharray="2 3"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </g>
+              )}
+
+              {reading &&
+                Object.values(reading.sigils).map((sg) => {
+                  if (!sg) return null;
+                  const isHighlighted = highlightedSet.has(sg.slot);
+                  const strokeColor =
+                    isHighlighted || sg.weak ? '#d62828' : '#111111';
+                  return (
+                    <g key={`seg-${sg.slot}`}>
+                      <rect
+                        x={sg.box.x * 100}
+                        y={sg.box.y * 100}
+                        width={sg.box.w * 100}
+                        height={sg.box.h * 100}
+                        stroke={strokeColor}
+                        strokeWidth={isHighlighted ? '3' : sg.weak ? '2' : '1.5'}
+                        strokeDasharray={!isHighlighted && sg.weak ? '3 2' : undefined}
+                        fill={
+                          isHighlighted
+                            ? 'rgba(214,40,40,0.12)'
+                            : sg.weak
+                              ? 'rgba(214,40,40,0.06)'
+                              : 'none'
+                        }
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    </g>
+                  );
+                })}
+
+              {reading?.stray.map((b, idx) => (
+                <rect
+                  key={`stray-${idx}`}
+                  x={b.x * 100}
+                  y={b.y * 100}
+                  width={b.w * 100}
+                  height={b.h * 100}
+                  stroke="#d62828"
+                  strokeWidth="1.5"
+                  strokeDasharray="3 3"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+
+              {highlightedSlots.map((slot) => {
+                const seg = reading?.sigils[slot];
+                const box = seg ? seg.box : SLOT_GUIDE_BOX[slot];
+                const x = Math.max(1, box.x * 100 - 1.5);
+                const y = Math.max(1, box.y * 100 - 1.5);
+                const w = Math.min(98 - x, box.w * 100 + 3);
+                const h = Math.min(98 - y, box.h * 100 + 3);
+                const previewMlLabel = slotPreviews?.[slot];
+                const slotSatisfied = Boolean(seg && !seg.weak && seg.role === SLOT_ROLE[slot]);
+                const previewStrokes =
+                  previewMlLabel && !slotSatisfied
+                    ? buildStampStrokes(slot, previewMlLabel)
+                    : null;
+
+                return (
+                  <g key={`hl-${slot}`}>
+                    <g className="animate-sigil-pulse">
+                      <rect
+                        x={x}
+                        y={y}
+                        width={w}
+                        height={h}
+                        fill="rgba(214, 40, 40, 0.14)"
+                        stroke="#d62828"
+                        strokeWidth="3.5"
+                        strokeDasharray={seg ? undefined : '4 2'}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <rect
+                        x={x}
+                        y={Math.max(1, y - 6.5)}
+                        width={Math.max(10, slot.length * 4.5 + 5)}
+                        height="6.5"
+                        fill="#d62828"
+                      />
+                      <text
+                        x={x + 1.5}
+                        y={Math.max(5.5, y - 1.8)}
+                        fill="#ffffff"
+                        fontSize="4.6"
+                        fontFamily="'Press Start 2P', monospace"
+                      >
+                        {slot}
+                      </text>
+                    </g>
+
+                    {previewStrokes && (
+                      <g opacity={seg ? 0.18 : 0.36}>
+                        {previewStrokes.map((st, sIdx) => {
+                          if (st.points.length < 2) return null;
+                          const d = st.points
+                            .map(
+                              (pt, pIdx) =>
+                                `${pIdx === 0 ? 'M' : 'L'} ${(pt.x * 100).toFixed(2)} ${(pt.y * 100).toFixed(2)}`,
+                            )
+                            .join(' ');
+                          return (
+                            <path
+                              key={`prev-${slot}-${sIdx}`}
+                              d={d}
+                              fill="none"
+                              stroke="#991b1b"
+                              strokeWidth="2.1"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          );
+                        })}
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
+
+            <canvas
+              ref={canvasRef}
+              aria-label={
+                drawTool === 'erase'
+                  ? 'Spell glyph drawing pad (erase mode)'
+                  : 'Spell glyph drawing pad'
+              }
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={finishStroke}
+              onPointerCancel={finishStroke}
+              onPointerLeave={handlePointerLeave}
+              className={`absolute inset-0 h-full w-full touch-none ${
+                drawTool === 'erase' ? 'cursor-none' : 'cursor-crosshair'
+              }`}
+            />
+
+            {drawTool === 'erase' && eraserCursor && !disabled && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed border-[#d62828] bg-[#fef2f2]/45"
+                style={{
+                  left: `${eraserCursor.x * 100}%`,
+                  top: `${eraserCursor.y * 100}%`,
+                  width: `${ERASE_RADIUS * 200}%`,
+                  height: `${ERASE_RADIUS * 200}%`,
+                }}
+              />
+            )}
+
+            {toolbarOverlay && (
+              <div className="pointer-events-none absolute top-1.5 right-1.5 z-20 max-w-[calc(100%-12px)] flex justify-end">
+                {toolbarOverlay}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Card Forms & Solidity Row */}
+        <div className="flex items-start justify-between gap-2 px-3 py-2.5 min-h-[62px]">
+          <div className="flex items-start gap-3">
+            <div className="flex flex-col">
+              <span className="text-[15px] leading-none text-[#555]">1st Form (Top)</span>
+              <span className="font-px text-[9px] mt-1 text-[#111]">
+                {glyph.forms.first ? FORM_SPECS[glyph.forms.first].displayLabel : '—'}
+              </span>
+            </div>
+            <div className="flex flex-col">
+              <span className="text-[15px] leading-none text-[#555]">2nd Form (Bot)</span>
+              <span className="font-px text-[9px] mt-1 text-[#111]">
+                {glyph.forms.last ? FORM_SPECS[glyph.forms.last].displayLabel : '—'}
+              </span>
+            </div>
+          </div>
+
+          <div className="text-right leading-tight">
+            <div
+              className={`font-px text-[9px] ${
+                glyph.solid ? 'text-[#15803d]' : 'text-[#b45309]'
+              }`}
+            >
+              {glyph.solid ? 'SOLID' : 'UNSOLID'}
+            </div>
+            <div className="text-[17px] text-[#444] tabular-nums">
+              Stability{' '}
+              <strong style={{ color: crackMeta.color }}>{glyph.stability.totalPercent}%</strong>{' '}
+              <span className="text-[14px]" style={{ color: crackMeta.color }}>
+                · {crackMeta.label}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card Bottom Mode Indicator Strip with Pixel-Art Icon */}
+        <button
+          type="button"
+          onClick={onToggleMode}
+          disabled={disabled}
+          title="Shuffle between Projectile and Stationary phenomenon card"
+          className={`w-full flex items-center justify-between gap-2 border-t-[3px] px-3 py-2 text-left transition-colors ${cardDividerClass} ${theme.strip} disabled:opacity-60`}
+        >
+          <span className="flex items-center gap-2.5">
+            <span className="inline-flex items-center justify-center border-2 border-[#111] bg-white p-0.5">
+              <img
+                src={
+                  isStationary
+                    ? SIGIL_COVER_IMAGES['aug-pos-station']
+                    : SIGIL_COVER_IMAGES['aug-pos-projection']
+                }
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 object-contain"
+              />
+            </span>
+            <span className="flex flex-col">
+              <span className="font-px text-[9px] leading-tight">
+                {isStationary ? 'STATIONARY' : 'PROJECTILE'}
+              </span>
+              <span className="text-[16px] leading-none opacity-90">
+                {isStationary
+                  ? wallStreak >= 2
+                    ? 'Overload Risk · 10 HP Backlash!'
+                    : wallStreak === 1
+                      ? 'Wall Fatigue · -25% Guard PWR'
+                      : 'Anchored ward · 2 turns'
+                  : 'Launches across arena'}
+              </span>
+            </span>
+          </span>
+          <span
+            className={`font-px text-[8px] border-2 px-1.5 py-1 whitespace-nowrap shrink-0 ${theme.switchBtn}`}
+          >
+            Shuffle
+          </span>
+        </button>
+      </div>
+
+      {/* Instability Failure: Card Breaks Cleanly in Two */}
+      {breaking && (
+        <div className="pointer-events-none absolute inset-0 z-30">
+          {renderCardCloneHalf('left')}
+          {renderCardCloneHalf('right')}
+
+          {/* Jagged Pixel Fracture Lightning Flash down center */}
+          <svg
+            viewBox="0 0 100 130"
+            preserveAspectRatio="none"
+            className="animate-crack-flash absolute inset-0 h-full w-full"
+            aria-hidden="true"
+          >
+            <polyline
+              points="52,0 46,23 55,44 44,68 56,91 47,112 52,130"
+              fill="none"
+              stroke="#111111"
+              strokeWidth="4.5"
+            />
+            <polyline
+              points="52,0 46,23 55,44 44,68 56,91 47,112 52,130"
+              fill="none"
+              stroke="#d62828"
+              strokeWidth="2.2"
+            />
+          </svg>
+
+          {/* Shattered Roll Notice */}
+          <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 border-[3px] border-[#111] bg-[#111]/92 text-white px-3 py-2.5 text-center pixel-shadow-red">
+            <div className="font-px text-[11px] text-[#fca5a5]">CARD SHATTERED!</div>
+            {breakReason && (
+              <div className="mt-1 text-[17px] text-white/90 tabular-nums">{breakReason}</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

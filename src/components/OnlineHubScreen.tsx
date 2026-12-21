@@ -1,0 +1,428 @@
+import React, { useEffect, useState } from 'react';
+import { Globe, Home, KeyRound, Lock, LogIn, LogOut, RefreshCw, Shield, Users } from 'lucide-react';
+import type { LobbySettings, PublicRoomListing, RoomPrivacy } from '../engine/multiplayerTypes';
+import { getTimeBracketStunMultiplier } from '../engine/sigilRegistry';
+import type { PlayerProfile } from '../services/firebase';
+import { fetchPublicRooms } from '../services/multiplayerClient';
+
+interface OnlineHubScreenProps {
+  nickname: string;
+  signedInUser: { uid: string; email: string | null } | null;
+  playerProfile: PlayerProfile | null;
+  authBusy: boolean;
+  initialJoinCode?: string;
+  busyAction: string | null;
+  errorMessage: string | null;
+  onChangeNickname: (next: string) => void;
+  onGoogleSignIn: () => void;
+  onGoogleSignOut: () => void;
+  onCreateRoom: (settings: Partial<LobbySettings>) => void;
+  onJoinRoom: (code: string) => void;
+  onBackHome: () => void;
+  onClearError: () => void;
+}
+
+const BRACKET_FILTERS: Array<'all' | 15 | 20 | 30 | 45 | 60> = ['all', 15, 20, 30, 45, 60];
+
+export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
+  nickname,
+  signedInUser,
+  playerProfile,
+  authBusy,
+  initialJoinCode = '',
+  busyAction,
+  errorMessage,
+  onChangeNickname,
+  onGoogleSignIn,
+  onGoogleSignOut,
+  onCreateRoom,
+  onJoinRoom,
+  onBackHome,
+  onClearError,
+}) => {
+  const [rooms, setRooms] = useState<PublicRoomListing[]>([]);
+  const [loadingRooms, setLoadingRooms] = useState(false);
+  const [bracketFilter, setBracketFilter] = useState<'all' | 15 | 20 | 30 | 45 | 60>('all');
+  const [codeInput, setCodeInput] = useState(initialJoinCode.toUpperCase());
+  const [hostPrivacy, setHostPrivacy] = useState<RoomPrivacy>('public');
+  const [hostCastTime, setHostCastTime] = useState<15 | 20 | 30 | 45 | 60>(30);
+  const [hostHp, setHostHp] = useState<60 | 100 | 150>(100);
+  const [nameDraft, setNameDraft] = useState(nickname);
+
+  useEffect(() => {
+    setNameDraft(nickname);
+  }, [nickname]);
+
+  useEffect(() => {
+    if (initialJoinCode) {
+      setCodeInput(initialJoinCode.toUpperCase().slice(0, 6));
+    }
+  }, [initialJoinCode]);
+
+  const loadRooms = async () => {
+    setLoadingRooms(true);
+    try {
+      const list = await fetchPublicRooms();
+      setRooms(list);
+    } catch {
+      // Non-fatal
+    } finally {
+      setLoadingRooms(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadRooms();
+    const timer = window.setInterval(() => {
+      void loadRooms();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const filteredRooms =
+    bracketFilter === 'all' ? rooms : rooms.filter((r) => r.castTimeSec === bracketFilter);
+
+  const commitNickname = () => {
+    const trimmed = nameDraft.trim();
+    if (trimmed && trimmed !== nickname) {
+      onChangeNickname(trimmed);
+    } else {
+      setNameDraft(nickname);
+    }
+  };
+
+  return (
+    <div className="min-h-[100dvh] w-full bg-[#f4f4f5] text-[#111] flex flex-col">
+      {/* Top Crimson/Cobalt Split Accent */}
+      <div aria-hidden="true" className="w-full h-1.5 flex shrink-0">
+        <div className="w-1/2 h-full bg-[#d62828]" />
+        <div className="w-1/2 h-full bg-[#1d4ed8]" />
+      </div>
+
+      {/* Header Bar */}
+      <header className="w-full border-b-[3px] border-[#111] bg-white px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="font-px text-[8px] px-2.5 py-2 border-[3px] border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] pixel-shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span>Home</span>
+          </button>
+          <div>
+            <h1 className="font-px text-[12px] sm:text-[14px] text-[#111] leading-none">
+              ONLINE DUEL LOBBY
+            </h1>
+            <p className="text-[16px] text-[#555] leading-none mt-1">
+              Host public or private matches, or jump into an open duel
+            </p>
+          </div>
+        </div>
+
+        {/* Player Identity Bar */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center border-[3px] border-[#111] bg-[#fafafa] px-2 py-1 gap-1.5">
+            <span className="font-px text-[7px] text-[#555]">NAME</span>
+            <input
+              type="text"
+              value={nameDraft}
+              maxLength={16}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onBlur={commitNickname}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  commitNickname();
+                  (e.target as HTMLInputElement).blur();
+                }
+              }}
+              aria-label="Player nickname"
+              className="w-[110px] sm:w-[130px] bg-transparent font-px text-[9px] text-[#111] focus:outline-none"
+            />
+          </div>
+
+          {signedInUser ? (
+            <div className="flex items-center gap-2 border-[3px] border-[#111] bg-[#eff6ff] px-2.5 py-1">
+              <div className="text-right leading-tight">
+                <div className="font-px text-[7.5px] text-[#1d4ed8]">GOOGLE LINKED</div>
+                {playerProfile && (
+                  <div className="text-[15px] text-[#111] tabular-nums">
+                    {playerProfile.wins}W · {playerProfile.losses}L
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={onGoogleSignOut}
+                title="Sign out"
+                className="p-1.5 border-2 border-[#111] bg-white hover:bg-[#fef2f2] text-[#111] cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={onGoogleSignIn}
+              className="font-px text-[8px] px-2.5 py-2 border-[3px] border-[#111] bg-white hover:bg-[#eff6ff] text-[#1d4ed8] pixel-shadow-sm inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>{authBusy ? 'Signing In…' : 'Google Sign-In'}</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 w-full max-w-[1040px] mx-auto px-3 sm:px-5 py-4 flex flex-col gap-4">
+        {errorMessage && (
+          <div className="border-[3px] border-[#d62828] bg-[#fef2f2] px-3.5 py-2.5 flex items-center justify-between gap-3 pixel-shadow-red">
+            <span className="text-[18px] text-[#991b1b]">{errorMessage}</span>
+            <button
+              type="button"
+              onClick={onClearError}
+              className="font-px text-[8px] px-2 py-1 border-2 border-[#d62828] bg-white text-[#d62828] cursor-pointer"
+            >
+              X
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* Left Column: Host + Private Code Join */}
+          <div className="lg:col-span-5 flex flex-col gap-4">
+            {/* Host Match Card */}
+            <section className="border-[3px] border-[#111] bg-white p-4 pixel-shadow space-y-3.5">
+              <div className="flex items-center justify-between border-b-2 border-[#e5e5e5] pb-2">
+                <h2 className="font-px text-[11px] text-[#d62828] flex items-center gap-2">
+                  <Shield className="w-4 h-4" />
+                  HOST MATCH
+                </h2>
+                <span className="text-[15px] text-[#555]">Edit anytime in lobby</span>
+              </div>
+
+              {/* Privacy Switch */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHostPrivacy('public')}
+                  className={`font-px text-[8.5px] py-2.5 px-2 border-[3px] border-[#111] inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    hostPrivacy === 'public'
+                      ? 'bg-[#111] text-white'
+                      : 'bg-white hover:bg-[#f4f4f5] text-[#111]'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  PUBLIC
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHostPrivacy('private')}
+                  className={`font-px text-[8.5px] py-2.5 px-2 border-[3px] border-[#111] inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    hostPrivacy === 'private'
+                      ? 'bg-[#111] text-white'
+                      : 'bg-white hover:bg-[#f4f4f5] text-[#111]'
+                  }`}
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  PRIVATE
+                </button>
+              </div>
+
+              {/* HP & Cast Time Quick Pickers */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-px text-[8px] text-[#444]">STARTING HP</span>
+                  <div className="flex gap-1">
+                    {([60, 100, 150] as const).map((hp) => (
+                      <button
+                        key={hp}
+                        type="button"
+                        onClick={() => setHostHp(hp)}
+                        className={`font-px text-[8px] px-2 py-1 border-2 border-[#111] cursor-pointer ${
+                          hostHp === hp ? 'bg-[#d62828] text-white' : 'bg-white text-[#111]'
+                        }`}
+                      >
+                        {hp}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="font-px text-[8px] text-[#444]">
+                    CAST ({getTimeBracketStunMultiplier(hostCastTime)}× Stun)
+                  </span>
+                  <div className="flex gap-1">
+                    {([15, 20, 30, 45, 60] as const).map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setHostCastTime(sec)}
+                        className={`font-px text-[8px] px-1.5 py-1 border-2 border-[#111] cursor-pointer ${
+                          hostCastTime === sec ? 'bg-[#1d4ed8] text-white' : 'bg-white text-[#111]'
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={Boolean(busyAction)}
+                onClick={() => {
+                  commitNickname();
+                  onCreateRoom({
+                    privacy: hostPrivacy,
+                    maxHp: hostHp,
+                    castTimeSec: hostCastTime,
+                  });
+                }}
+                className="pixel-btn w-full bg-[#d62828] hover:bg-[#b91c1c] text-white text-[10px] py-3 cursor-pointer disabled:opacity-50"
+              >
+                {busyAction === 'create'
+                  ? 'CREATING ROOM…'
+                  : `CREATE ${hostPrivacy.toUpperCase()} ROOM`}
+              </button>
+            </section>
+
+            {/* Join Private Room Code */}
+            <section className="border-[3px] border-[#111] bg-white p-4 pixel-shadow space-y-3">
+              <div className="flex items-center justify-between border-b-2 border-[#e5e5e5] pb-2">
+                <h2 className="font-px text-[11px] text-[#1d4ed8] flex items-center gap-2">
+                  <KeyRound className="w-4 h-4" />
+                  PRIVATE CODE
+                </h2>
+                <span className="text-[15px] text-[#555]">6-letter code</span>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  commitNickname();
+                  if (codeInput.trim().length === 6) {
+                    onJoinRoom(codeInput.trim().toUpperCase());
+                  }
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={codeInput}
+                  maxLength={6}
+                  placeholder="EX: K7M4QX"
+                  onChange={(e) =>
+                    setCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
+                  }
+                  className="flex-1 min-w-0 border-[3px] border-[#111] bg-[#fafafa] px-3 py-2 font-px text-[12px] tracking-[0.2em] text-center text-[#111] uppercase focus:outline-none focus:bg-white"
+                />
+                <button
+                  type="submit"
+                  disabled={Boolean(busyAction) || codeInput.trim().length !== 6}
+                  className="pixel-btn bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[9.5px] px-4 py-2 cursor-pointer disabled:opacity-45"
+                >
+                  {busyAction === 'join' ? '…' : 'JOIN'}
+                </button>
+              </form>
+            </section>
+          </div>
+
+          {/* Right Column: Live Public Matches Browser */}
+          <section className="lg:col-span-7 border-[3px] border-[#111] bg-white p-4 pixel-shadow flex flex-col gap-3 min-h-[380px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#e5e5e5] pb-2.5">
+              <h2 className="font-px text-[11px] text-[#111] flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#1d4ed8]" />
+                PUBLIC MATCHES ({filteredRooms.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => void loadRooms()}
+                disabled={loadingRooms}
+                className="font-px text-[8px] px-2.5 py-1.5 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingRooms ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {/* Cast-Time Bracket Filter */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[16px] text-[#555] mr-1">Filter Cast Time:</span>
+              {BRACKET_FILTERS.map((b) => (
+                <button
+                  key={String(b)}
+                  type="button"
+                  onClick={() => setBracketFilter(b)}
+                  className={`font-px text-[7.5px] px-2 py-1 border-2 border-[#111] cursor-pointer ${
+                    bracketFilter === b
+                      ? 'bg-[#111] text-white'
+                      : 'bg-[#f4f4f5] hover:bg-[#e4e4e7] text-[#111]'
+                  }`}
+                >
+                  {b === 'all' ? 'ALL' : `${b}s`}
+                </button>
+              ))}
+            </div>
+
+            {/* Room List */}
+            {filteredRooms.length === 0 ? (
+              <div className="flex-1 border-[3px] border-dashed border-[#cbd5e1] bg-[#fafafa] flex flex-col items-center justify-center p-6 text-center gap-2">
+                <p className="font-px text-[10px] text-[#555]">NO OPEN PUBLIC LOBBIES YET</p>
+                <p className="text-[18px] text-[#666] max-w-[340px]">
+                  Create a Public Room on the left to open a duel table, or share a Private Code link with a friend.
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2 max-h-[420px] overflow-y-auto pr-0.5">
+                {filteredRooms.map((room) => (
+                  <div
+                    key={room.code}
+                    className="border-[3px] border-[#111] bg-[#fafafa] hover:bg-[#eff6ff] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-px text-[10px] text-[#111] truncate">
+                          {room.hostNickname}
+                        </span>
+                        <span className="font-px text-[7.5px] px-1.5 py-0.5 border border-[#111] bg-white text-[#555]">
+                          {room.code}
+                        </span>
+                      </div>
+                      <div className="text-[17px] text-[#444] tabular-nums mt-0.5">
+                        {room.maxHp} HP · {room.castTimeSec}s Cast (
+                        {getTimeBracketStunMultiplier(room.castTimeSec)}× Stun) ·{' '}
+                        {room.counterTimeSec}s Counter
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span className="font-px text-[8.5px] text-[#15803d] tabular-nums">
+                        {room.playerCount}/{room.maxPlayers}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={Boolean(busyAction)}
+                        onClick={() => {
+                          commitNickname();
+                          onJoinRoom(room.code);
+                        }}
+                        className="pixel-btn bg-[#111] hover:bg-[#1d4ed8] text-white text-[8.5px] px-3 py-2 cursor-pointer disabled:opacity-45"
+                      >
+                        JOIN
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+};
