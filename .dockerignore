@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.env
+.env.*
+!.env.example
+.vercel
+.aistudio
+.agents
+.antigravity
+.vscode
+deploy
+server.js
