@@ -7,6 +7,7 @@ import {
 import {
   resolveGlyph,
   salvageGlyphOnTimeout,
+  type DeductedSigilInfo,
 } from '../src/engine/glyphResolver.ts';
 import {
   DEFAULT_LOBBY_SETTINGS,
@@ -15,9 +16,12 @@ import {
   type DirectHitEvent,
   type DisconnectPauseState,
   type LobbySettings,
+  type OnlineActivePreviewState,
   type OnlineFighterSnapshot,
   type OnlineMatchSnapshot,
   type OnlinePendingIncoming,
+  type OnlineRoundConcludedState,
+  type OnlineTimeoutDeductionState,
   type OpponentDraftState,
   type PublicRoomListing,
   type RoomSnapshot,
@@ -34,6 +38,7 @@ import {
   ELEMENT_VISUALS,
   FORM_SPECS,
   ingestReading,
+  SLOT_GUIDE_BOX,
 } from '../src/engine/sigilRegistry.ts';
 import type {
   ClashContender,
@@ -41,6 +46,7 @@ import type {
   MovementMode,
   RawReading,
   ResolvedGlyph,
+  SlotKey,
   Stroke,
 } from '../src/engine/types.ts';
 import {
@@ -54,6 +60,10 @@ const HEARTBEAT_TIMEOUT_MS = 10_000;
 const ROOM_IDLE_TTL_MS = 30 * 60_000;
 const DRAFT_THROTTLE_MS = 550;
 const MAX_ACTIVE_ROOMS = 200;
+const PREVIEW_LOCK_MS = 10_000;
+const PREVIEW_SAFETY_MS = 120_000;
+const DEDUCTION_AUTO_RESOLVE_MS = 30_000;
+const MIN_STUNNED_TURN_SEC = 6;
 
 const SESSION_SECRET =
   process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
@@ -101,7 +111,33 @@ interface ActivePreviewGate {
   seq: number;
   casterSeat: 0 | 1;
   unlockAt: number;
+  lockTotalMs: number;
   safetyDeadline: number;
+  lastBroadcastSec: number;
+  unlockedBroadcasted: boolean;
+  previewData: Omit<OnlineActivePreviewState, 'lockRemainingMs' | 'lockTotalMs' | 'unlocked'>;
+  revealEventBase: CastRevealEvent;
+}
+
+interface InternalPendingDeduction {
+  seq: number;
+  seat: 0 | 1;
+  playerName: string;
+  opponentName: string;
+  isCounterMode: boolean;
+  incomingSpellName?: string;
+  movementMode: MovementMode;
+  prunedStrokes: Stroke[];
+  salvagedGlyph: ResolvedGlyph;
+  salvageNote: string | null;
+  deductedSlots: DeductedSigilInfo[];
+  lostStabilityPercent: number;
+  originalPotentialPercent: number;
+  finalStabilityPercent: number;
+  salvagedSolid: boolean;
+  autoResolveAt: number;
+  autoResolveTotalMs: number;
+  lastBroadcastSec: number;
 }
 
 interface InternalMatch {
@@ -115,6 +151,9 @@ interface InternalMatch {
   playbackHoldUntil: number;
   phaseReadyGate: PhaseReadyGate | null;
   activePreview: ActivePreviewGate | null;
+  pendingDeduction: InternalPendingDeduction | null;
+  roundConcluded: OnlineRoundConcludedState | null;
+  lastStunAppliedSec: number;
   fighters: [OnlineFighterSnapshot, OnlineFighterSnapshot];
   pendingIncoming: OnlinePendingIncoming | null;
   opponentDraft: OpponentDraftState;
@@ -125,6 +164,25 @@ interface InternalMatch {
   winReason: 'ko' | 'forfeit' | null;
   eventSeq: number;
   resolvingCast: boolean;
+}
+
+function removeStrokesInSlotServer(strokes: Stroke[], slot: SlotKey): Stroke[] {
+  const b = SLOT_GUIDE_BOX[slot];
+  const pad = 0.03;
+  return strokes.filter((s) => {
+    if (s.points.length === 0) return false;
+    let sx = 0;
+    let sy = 0;
+    for (const p of s.points) {
+      sx += p.x;
+      sy += p.y;
+    }
+    const cx = sx / s.points.length;
+    const cy = sy / s.points.length;
+    const inside =
+      cx >= b.x - pad && cx <= b.x + b.w + pad && cy >= b.y - pad && cy <= b.y + b.h + pad;
+    return !inside;
+  });
 }
 
 function fingerprintStrokes(strokes: Stroke[]): string {
@@ -238,11 +296,13 @@ function normalizeSettings(
     next.counterTimeSec = patch.counterTimeSec;
   }
   if (
-    patch.reactionWindowSec === 5 ||
     patch.reactionWindowSec === 10 ||
-    patch.reactionWindowSec === 15
+    patch.reactionWindowSec === 15 ||
+    patch.reactionWindowSec === 20
   ) {
     next.reactionWindowSec = patch.reactionWindowSec;
+  } else if ((patch.reactionWindowSec as number | undefined) === 5) {
+    next.reactionWindowSec = 10;
   }
   return next;
 }
@@ -639,6 +699,40 @@ export class MultiplayerRoomManager {
     ];
 
     const now = Date.now();
+    const activePreviewSnap: OnlineActivePreviewState | null = room.match?.activePreview
+      ? (() => {
+          const p = room.match.activePreview;
+          const remMs = Math.max(0, p.unlockAt - now);
+          return {
+            ...p.previewData,
+            lockRemainingMs: remMs,
+            lockTotalMs: p.lockTotalMs,
+            unlocked: remMs === 0,
+          };
+        })()
+      : null;
+
+    const pendingDeductionSnap: OnlineTimeoutDeductionState | null = room.match?.pendingDeduction
+      ? (() => {
+          const d = room.match.pendingDeduction;
+          return {
+            seq: d.seq,
+            seat: d.seat,
+            playerName: d.playerName,
+            opponentName: d.opponentName,
+            isCounterMode: d.isCounterMode,
+            incomingSpellName: d.incomingSpellName,
+            deductedSlots: d.deductedSlots,
+            lostStabilityPercent: d.lostStabilityPercent,
+            originalPotentialPercent: d.originalPotentialPercent,
+            finalStabilityPercent: d.finalStabilityPercent,
+            salvagedSolid: d.salvagedSolid,
+            autoResolveRemainingMs: Math.max(0, d.autoResolveAt - now),
+            autoResolveTotalMs: d.autoResolveTotalMs,
+          };
+        })()
+      : null;
+
     const matchSnap: OnlineMatchSnapshot | null = room.match
       ? {
           phase: room.match.phase,
@@ -651,16 +745,22 @@ export class MultiplayerRoomManager {
           timerPaused: Boolean(
             room.match.resolvingCast ||
               room.match.activePreview ||
+              room.match.phase === 'timeout-deduction' ||
+              room.match.phase === 'round-concluded' ||
               (room.match.phaseReadyGate && now < room.match.phaseReadyGate.safetyDeadline) ||
               now < room.match.playbackHoldUntil,
           ),
           eventSeq: room.match.eventSeq,
+          lastStunAppliedSec: room.match.lastStunAppliedSec,
           fighters: [
             { ...room.match.fighters[0] },
             { ...room.match.fighters[1] },
           ],
           pendingIncoming: room.match.pendingIncoming,
           opponentDraft: { ...room.match.opponentDraft },
+          activePreview: activePreviewSnap,
+          pendingDeduction: pendingDeductionSnap,
+          roundConcluded: room.match.roundConcluded ? { ...room.match.roundConcluded } : null,
           winnerSeat: room.match.winnerSeat,
           winReason: room.match.winReason,
         }
@@ -732,6 +832,9 @@ export class MultiplayerRoomManager {
       room.match.winReason = 'forfeit';
       room.match.drawingSeat = null;
       room.match.reactingSeat = null;
+      room.match.activePreview = null;
+      room.match.pendingDeduction = null;
+      room.match.roundConcluded = null;
       room.status = 'finished';
       room.disconnectPause = null;
       if (other?.socket) {
@@ -894,6 +997,9 @@ export class MultiplayerRoomManager {
         room.match.winReason = 'forfeit';
         room.match.drawingSeat = null;
         room.match.reactingSeat = null;
+        room.match.activePreview = null;
+        room.match.pendingDeduction = null;
+        room.match.roundConcluded = null;
         room.status = 'finished';
         room.disconnectPause = null;
         this.broadcastRoomState(room);
@@ -963,19 +1069,36 @@ export class MultiplayerRoomManager {
       if (seat.seat !== preview.casterSeat || msg.seq !== preview.seq) return;
       // Server-enforced 10-second mandatory reading wait (250ms network jitter tolerance)
       if (now < preview.unlockAt - 250) {
+        const remMs = Math.max(100, preview.unlockAt - now);
+        this.send(seat.socket, {
+          type: 'match:preview-tick',
+          seq: preview.seq,
+          lockRemainingMs: remMs,
+          lockTotalMs: preview.lockTotalMs,
+          unlocked: false,
+        });
         return;
       }
-      match.activePreview = null;
-      if (match.phaseReadyGate) {
-        match.phaseReadyGate.safetyDeadline = now + 20_000;
-      }
-      for (const s of room.seats) {
-        if (!s?.socket) continue;
-        this.send(s.socket, {
-          type: 'match:preview-released',
-          seq: preview.seq,
-        });
-      }
+      this.releaseActivePreview(room, now);
+      return;
+    }
+
+    if (msg.type === 'match:deduction-choice') {
+      const ded = match.pendingDeduction;
+      if (match.phase !== 'timeout-deduction' || !ded) return;
+      if (seat.seat !== ded.seat || msg.seq !== ded.seq) return;
+      if (match.resolvingCast) return;
+      const choice: 'cast' | 'pass' = msg.choice === 'cast' ? 'cast' : 'pass';
+      await this.resolveDeductionChoice(room, seat, choice);
+      return;
+    }
+
+    if (msg.type === 'match:proceed-next-turn') {
+      const rc = match.roundConcluded;
+      if (match.phase !== 'round-concluded' || !rc) return;
+      if (match.activePreview) return;
+      if (seat.seat !== rc.nextPlayerSeat || msg.seq !== rc.seq) return;
+      this.beginNextTurn(room, rc.nextPlayerSeat);
       return;
     }
 
@@ -1023,7 +1146,7 @@ export class MultiplayerRoomManager {
       match.playbackHoldUntil = 0;
       if (msg.choice === 'counter') {
         match.eventSeq += 1;
-        const totalMs = Math.max(4_000, room.settings.counterTimeSec * 1000);
+        const totalMs = Math.max(6_000, room.settings.counterTimeSec * 1000);
         match.phase = 'counter-draw';
         match.drawingSeat = seat.seat;
         match.reactingSeat = null;
@@ -1075,6 +1198,9 @@ export class MultiplayerRoomManager {
         safetyDeadline: Date.now() + 8_000,
       },
       activePreview: null,
+      pendingDeduction: null,
+      roundConcluded: null,
+      lastStunAppliedSec: 0,
       fighters: [
         makeFighter(0, p0.nickname, room.settings.maxHp),
         makeFighter(1, p1.nickname, room.settings.maxHp),
@@ -1099,7 +1225,35 @@ export class MultiplayerRoomManager {
     this.broadcastRoomState(room);
   }
 
-  private advanceTurn(room: InternalRoom, nextActive: 0 | 1, holdMs = 3400): void {
+  private releaseActivePreview(room: InternalRoom, now: number): void {
+    const match = room.match;
+    if (!match || !match.activePreview) return;
+    const preview = match.activePreview;
+    match.activePreview = null;
+    if (match.phaseReadyGate) {
+      match.phaseReadyGate.safetyDeadline = now + 20_000;
+    }
+    for (const s of room.seats) {
+      if (!s?.socket) continue;
+      const snap = this.buildSnapshot(room, s.seat);
+      this.send(s.socket, {
+        type: 'match:preview-released',
+        seq: preview.seq,
+        event: {
+          ...preview.revealEventBase,
+          snapshot: snap,
+        },
+        snapshot: snap,
+      });
+    }
+  }
+
+  private concludeRound(
+    room: InternalRoom,
+    nextActive: 0 | 1,
+    summaryTitle: string,
+    summaryDetail: string,
+  ): void {
     const match = room.match;
     if (!match) return;
 
@@ -1111,9 +1265,32 @@ export class MultiplayerRoomManager {
       match.drawingSeat = null;
       match.reactingSeat = null;
       match.pendingIncoming = null;
+      match.pendingDeduction = null;
+      match.roundConcluded = null;
+      match.phaseReadyGate = null;
       room.status = 'finished';
       return;
     }
+
+    match.phase = 'round-concluded';
+    match.drawingSeat = null;
+    match.reactingSeat = null;
+    match.pendingIncoming = null;
+    match.pendingDeduction = null;
+    match.phaseReadyGate = null;
+    match.playbackHoldUntil = 0;
+    match.roundConcluded = {
+      seq: match.eventSeq,
+      nextPlayerSeat: nextActive,
+      nextPlayerName: match.fighters[nextActive].name,
+      summaryTitle,
+      summaryDetail,
+    };
+  }
+
+  private beginNextTurn(room: InternalRoom, nextActive: 0 | 1): void {
+    const match = room.match;
+    if (!match) return;
 
     // Tick down standing wall duration on the player whose turn is starting
     const nextFighter = match.fighters[nextActive];
@@ -1124,18 +1301,23 @@ export class MultiplayerRoomManager {
       }
     }
 
-    // Apply any accumulated stun penalty to next player's cast timer (min 4s)
+    // Apply any accumulated stun penalty to next player's cast timer (min 6s online)
     const stunDeduction = nextFighter.stunSec;
     nextFighter.stunSec = 0;
-    const effectiveSec = Math.max(4, room.settings.castTimeSec - stunDeduction);
+    const effectiveSec = Math.max(MIN_STUNNED_TURN_SEC, room.settings.castTimeSec - stunDeduction);
+    const actualStunApplied = Math.max(0, room.settings.castTimeSec - effectiveSec);
     const totalMs = Math.round(effectiveSec * 1000);
 
+    match.eventSeq += 1;
     match.turnNumber += 1;
     match.activePlayer = nextActive;
     match.phase = 'draw';
     match.drawingSeat = nextActive;
     match.reactingSeat = null;
     match.pendingIncoming = null;
+    match.pendingDeduction = null;
+    match.roundConcluded = null;
+    match.lastStunAppliedSec = actualStunApplied;
     match.timerTotalMs = totalMs;
     match.timerRemainingMs = totalMs;
     match.playbackHoldUntil = 0;
@@ -1143,7 +1325,7 @@ export class MultiplayerRoomManager {
       seat: nextActive,
       phase: 'draw',
       seq: match.eventSeq,
-      safetyDeadline: Date.now() + Math.max(holdMs, 90_000),
+      safetyDeadline: Date.now() + 10_000,
     };
     match.privateDraftStrokes = [];
     match.privateDraftMode = 'PROJECTILE';
@@ -1155,6 +1337,62 @@ export class MultiplayerRoomManager {
       movementMode: 'PROJECTILE',
       strokeCount: 0,
     };
+
+    this.broadcastRoomState(room);
+  }
+
+  private async resolveDeductionChoice(
+    room: InternalRoom,
+    seat: InternalSeat,
+    choice: 'cast' | 'pass',
+  ): Promise<void> {
+    const match = room.match;
+    if (!match || !match.pendingDeduction) return;
+    const ded = match.pendingDeduction;
+    match.pendingDeduction = null;
+
+    if (
+      choice === 'cast' &&
+      ded.salvagedSolid &&
+      ded.salvagedGlyph.solid &&
+      ded.salvagedGlyph.element
+    ) {
+      match.resolvingCast = true;
+      try {
+        await this.executeSolidCast(
+          room,
+          seat,
+          ded.salvagedGlyph,
+          ded.prunedStrokes,
+          ded.movementMode,
+          ded.isCounterMode,
+          true,
+          ded.salvageNote,
+        );
+      } finally {
+        if (room.match) room.match.resolvingCast = false;
+      }
+      return;
+    }
+
+    // Player forfeited / yielded or no valid Element core remained
+    const oppSeat: 0 | 1 = seat.seat === 0 ? 1 : 0;
+    if (ded.isCounterMode && match.pendingIncoming) {
+      this.resolveTakeHit(
+        room,
+        ded.salvagedSolid
+          ? `${seat.nickname} yielded counter after time expired.`
+          : `${seat.nickname}'s counter timed out with no valid Element core.`,
+      );
+      return;
+    }
+
+    match.eventSeq += 1;
+    const detail = ded.salvagedSolid
+      ? `${seat.nickname} forfeited the turn after time expired.`
+      : `${seat.nickname} ran out of time without a valid Element core — round forfeited.`;
+    this.concludeRound(room, oppSeat, 'ROUND FORFEITED', detail);
+    this.broadcastRoomState(room);
   }
 
   private async resolveSubmittedCast(
@@ -1179,9 +1417,14 @@ export class MultiplayerRoomManager {
       const oppSeat: 0 | 1 = casterSeat === 0 ? 1 : 0;
 
       if (!check.ok) {
+        const errMsg = check.reason ?? 'Cast rejected by anti-cheat.';
+        this.send(seat.socket, {
+          type: 'match:cast-rejected',
+          message: errMsg,
+        });
         this.send(seat.socket, {
           type: 'room:notice',
-          notice: { level: 'error', message: check.reason ?? 'Cast rejected by anti-cheat.' },
+          notice: { level: 'error', message: errMsg },
         });
         if (!timedOut) return;
       }
@@ -1195,22 +1438,17 @@ export class MultiplayerRoomManager {
           ? match.lastDraftRecognized.raw
           : await serverGlyphRecognizer.readStrokes(strokes);
       const ingested = ingestReading(raw);
-      let glyph = resolveGlyph(ingested, movementMode);
-      let salvageNote: string | null = null;
-
-      if (timedOut && !glyph.solid) {
-        const salvaged = salvageGlyphOnTimeout(ingested, movementMode);
-        glyph = salvaged.salvagedGlyph;
-        if (salvaged.deductedSlots.length > 0 && glyph.solid) {
-          salvageNote = `Time up — salvaged ${glyph.stability.totalPercent}% stability after trimming ${salvaged.deductedSlots.map((d) => d.slot).join(', ')}.`;
-        }
-      }
+      const glyph = resolveGlyph(ingested, movementMode);
 
       // If non-timeout manual cast is not solid, tell the caster without ending their turn
-      if (!timedOut && !glyph.solid) {
+      if (!timedOut && (!glyph.solid || !glyph.element)) {
         const msg =
           glyph.blockingErrors[0]?.userMessage ??
           'Glyph is not solid yet — fix blocking errors before casting.';
+        this.send(seat.socket, {
+          type: 'match:cast-rejected',
+          message: msg,
+        });
         this.send(seat.socket, {
           type: 'room:notice',
           notice: { level: 'warning', message: msg },
@@ -1218,303 +1456,300 @@ export class MultiplayerRoomManager {
         return;
       }
 
-      match.eventSeq += 1;
-      const seq = match.eventSeq;
-      const spellTitle = buildSpellTitle(glyph);
-
-      // Timeout with no solid glyph at all -> fizzle (or take incoming hit if countering)
-      if (!glyph.solid || !glyph.element) {
-        let directDamageToSeat: 0 | 1 | null = null;
-        let directDamageAmount = 0;
-        let directElement = null;
-        let directStunSec = 0;
-        const incomingForEvent = isCounter ? match.pendingIncoming?.contender ?? null : null;
-
-        if (isCounter && match.pendingIncoming) {
-          const inc = match.pendingIncoming.contender;
-          const dmg = Math.max(1, Math.round(inc.hitDamage));
-          match.fighters[casterSeat].hp = Math.max(0, match.fighters[casterSeat].hp - dmg);
-          const stun = computeElementStunPenaltySec(inc.element, inc.stage1Blueprint.lifetimeTicks, {
-            castTimeSec: room.settings.castTimeSec,
-          });
-          if (stun > 0) match.fighters[casterSeat].stunSec += stun;
-          directDamageToSeat = casterSeat;
-          directDamageAmount = dmg;
-          directElement = inc.element;
-          directStunSec = stun;
-          // After failed counter, defender becomes active next turn
-          this.advanceTurn(room, casterSeat, 3200);
-        } else {
-          this.advanceTurn(room, oppSeat, 2400);
+      // Timeout with non-solid glyph -> pause on interactive Stability Deduction / Invalid Glyph modal!
+      if (timedOut && (!glyph.solid || !glyph.element)) {
+        const salvage = salvageGlyphOnTimeout(ingested, movementMode);
+        let prunedStrokes = strokes;
+        for (const item of salvage.deductedSlots) {
+          prunedStrokes = removeStrokesInSlotServer(prunedStrokes, item.slot);
         }
+        const salvagedSolid = Boolean(salvage.salvagedGlyph.solid && salvage.salvagedGlyph.element);
+        const salvageNote =
+          salvage.deductedSlots.length > 0 && salvagedSolid
+            ? `Time up — salvaged ${salvage.salvagedGlyph.stability.totalPercent}% stability after trimming ${salvage.deductedSlots.map((d) => d.slot).join(', ')}.`
+            : !salvagedSolid
+              ? 'Time expired without a valid Element core.'
+              : null;
 
-        this.broadcastCastReveal(room, {
+        match.eventSeq += 1;
+        const seq = match.eventSeq;
+        const nowMs = Date.now();
+        match.phase = 'timeout-deduction';
+        match.drawingSeat = null;
+        match.reactingSeat = null;
+        match.phaseReadyGate = null;
+        match.playbackHoldUntil = 0;
+        match.pendingDeduction = {
           seq,
-          casterSeat,
-          casterName: seat.nickname,
-          isCounter,
-          strokes,
+          seat: casterSeat,
+          playerName: seat.nickname,
+          opponentName: match.fighters[oppSeat].name,
+          isCounterMode: isCounter,
+          incomingSpellName: isCounter ? match.pendingIncoming?.contender.spellName : undefined,
           movementMode,
-          spellTitle: 'Fizzled Glyph',
-          element: null,
-          firstForm: null,
-          lastForm: null,
-          stabilityPercent: 0,
-          solid: false,
-          succeeded: false,
-          roll: 100,
-          requiredStability: 0,
-          timedOut,
-          salvageNote: timedOut ? 'Time expired without a valid Element core.' : null,
-          rejectReason: null,
-          contender: null,
-          clash: null,
-          incomingContender: incomingForEvent,
-          directDamageToSeat,
-          directDamageAmount,
-          directElement,
-          directBoosted: false,
-          directStunSec,
-          backlashSeat: null,
-          backlashAmount: 0,
-          opensReactionWindow: false,
-          snapshot: this.buildSnapshot(room, casterSeat),
-        });
-        return;
-      }
-
-      // Server-authoritative cryptographic stability roll (0.0 .. 100.0)
-      const requiredStability = glyph.stability.totalPercent;
-      const roll = crypto.randomInt(1001) / 10;
-      const succeeded = roll <= requiredStability;
-
-      if (!succeeded) {
-        let directDamageToSeat: 0 | 1 | null = null;
-        let directDamageAmount = 0;
-        let directElement = null;
-        let directStunSec = 0;
-        const incomingForEvent = isCounter ? match.pendingIncoming?.contender ?? null : null;
-
-        if (isCounter && match.pendingIncoming) {
-          const inc = match.pendingIncoming.contender;
-          const dmg = Math.max(1, Math.round(inc.hitDamage));
-          match.fighters[casterSeat].hp = Math.max(0, match.fighters[casterSeat].hp - dmg);
-          const stun = computeElementStunPenaltySec(inc.element, inc.stage1Blueprint.lifetimeTicks, {
-            castTimeSec: room.settings.castTimeSec,
-          });
-          if (stun > 0) match.fighters[casterSeat].stunSec += stun;
-          directDamageToSeat = casterSeat;
-          directDamageAmount = dmg;
-          directElement = inc.element;
-          directStunSec = stun;
-          this.advanceTurn(room, casterSeat, 3400);
-        } else {
-          this.advanceTurn(room, oppSeat, 2600);
-        }
-
-        this.broadcastCastReveal(room, {
-          seq,
-          casterSeat,
-          casterName: seat.nickname,
-          isCounter,
-          strokes,
-          movementMode,
-          spellTitle,
-          element: glyph.element,
-          firstForm: glyph.forms.first,
-          lastForm: glyph.forms.last,
-          stabilityPercent: requiredStability,
-          solid: true,
-          succeeded: false,
-          roll,
-          requiredStability,
-          timedOut,
+          prunedStrokes,
+          salvagedGlyph: salvage.salvagedGlyph,
           salvageNote,
-          rejectReason: null,
-          contender: null,
-          clash: null,
-          incomingContender: incomingForEvent,
-          directDamageToSeat,
-          directDamageAmount,
-          directElement,
-          directBoosted: false,
-          directStunSec,
-          backlashSeat: null,
-          backlashAmount: 0,
-          opensReactionWindow: false,
-          snapshot: this.buildSnapshot(room, casterSeat),
-        });
+          deductedSlots: salvage.deductedSlots,
+          lostStabilityPercent: salvage.lostStabilityPercent,
+          originalPotentialPercent: salvage.originalPotentialPercent,
+          finalStabilityPercent: salvage.salvagedGlyph.stability.totalPercent,
+          salvagedSolid,
+          autoResolveAt: nowMs + DEDUCTION_AUTO_RESOLVE_MS,
+          autoResolveTotalMs: DEDUCTION_AUTO_RESOLVE_MS,
+          lastBroadcastSec: Math.ceil(DEDUCTION_AUTO_RESOLVE_MS / 1000),
+        };
+        this.broadcastRoomState(room);
         return;
       }
 
-      // Cast succeeded — assemble authoritative Phenomenon & Contender
-      const basis = createSideViewBasis(casterSeat === 0 ? 1 : -1);
-      const casterOrigin = { x: casterSeat === 0 ? 180 : 720, y: 240, z: 0 };
-      const targetOrigin = { x: casterSeat === 0 ? 720 : 180, y: 240, z: 0 };
-      const assembly = assemblePhenomenon(glyph, casterOrigin, targetOrigin, basis);
-      if (!assembly) return;
+      await this.executeSolidCast(
+        room,
+        seat,
+        glyph,
+        strokes,
+        movementMode,
+        isCounter,
+        timedOut,
+        null,
+      );
+    } finally {
+      if (room.match) {
+        room.match.resolvingCast = false;
+      }
+    }
+  }
 
-      const contender = buildClashContender(casterSeat, seat.nickname, glyph, assembly);
-      const casterFighter = match.fighters[casterSeat];
-      const oppFighter = match.fighters[oppSeat];
+  private async executeSolidCast(
+    room: InternalRoom,
+    seat: InternalSeat,
+    glyph: ResolvedGlyph,
+    strokes: Stroke[],
+    movementMode: MovementMode,
+    isCounter: boolean,
+    timedOut: boolean,
+    salvageNote: string | null,
+  ): Promise<void> {
+    const match = room.match;
+    if (!match || !glyph.solid || !glyph.element) return;
 
-      // ── BRANCH A: Counter Cast vs Pending Incoming Spell ──
-      const PREVIEW_LOCK_MS = 10_000;
-      const nowMs = Date.now();
+    const casterSeat = seat.seat;
+    const oppSeat: 0 | 1 = casterSeat === 0 ? 1 : 0;
+
+    match.eventSeq += 1;
+    const seq = match.eventSeq;
+    const spellTitle = buildSpellTitle(glyph);
+
+    // Server-authoritative cryptographic stability roll (0.0 .. 100.0)
+    const requiredStability = glyph.stability.totalPercent;
+    const roll = crypto.randomInt(1001) / 10;
+    const succeeded = roll <= requiredStability;
+
+    if (!succeeded) {
+      let directDamageToSeat: 0 | 1 | null = null;
+      let directDamageAmount = 0;
+      let directElement = null;
+      let directStunSec = 0;
+      const incomingForEvent = isCounter ? match.pendingIncoming?.contender ?? null : null;
+
       if (isCounter && match.pendingIncoming) {
-        const incoming = match.pendingIncoming.contender;
-        const clash = resolvePhenomenonClash(incoming, contender);
-        const res = this.applyClashOutcome(room, incoming, contender, clash);
-        // After a counter exchange, the defender (casterSeat) now gets their own active turn
-        this.advanceTurn(room, casterSeat, 4200);
-        match.activePreview = {
-          seq,
-          casterSeat,
-          unlockAt: nowMs + PREVIEW_LOCK_MS,
-          safetyDeadline: nowMs + 120_000,
-        };
-
-        this.broadcastCastReveal(room, {
-          seq,
-          casterSeat,
-          casterName: seat.nickname,
-          isCounter: true,
-          strokes,
-          movementMode,
-          spellTitle: contender.spellName,
-          element: contender.element,
-          firstForm: glyph.forms.first,
-          lastForm: glyph.forms.last,
-          stabilityPercent: requiredStability,
-          solid: true,
-          succeeded: true,
-          roll,
-          requiredStability,
-          timedOut,
-          salvageNote,
-          rejectReason: null,
-          contender,
-          clash,
-          incomingContender: incoming,
-          directDamageToSeat: res.directDamageToSeat,
-          directDamageAmount: res.directDamageAmount,
-          directElement: res.directElement,
-          directBoosted: res.directBoosted,
-          directStunSec: res.directStunSec,
-          backlashSeat: res.backlashSeat,
-          backlashAmount: res.backlashAmount,
-          opensReactionWindow: false,
-          previewLockMs: PREVIEW_LOCK_MS,
-          snapshot: this.buildSnapshot(room, casterSeat),
+        const inc = match.pendingIncoming.contender;
+        const dmg = Math.max(1, Math.round(inc.hitDamage));
+        match.fighters[casterSeat].hp = Math.max(0, match.fighters[casterSeat].hp - dmg);
+        const stun = computeElementStunPenaltySec(inc.element, inc.stage1Blueprint.lifetimeTicks, {
+          castTimeSec: room.settings.castTimeSec,
         });
-        return;
+        if (stun > 0) match.fighters[casterSeat].stunSec += stun;
+        directDamageToSeat = casterSeat;
+        directDamageAmount = dmg;
+        directElement = inc.element;
+        directStunSec = stun;
+        this.concludeRound(
+          room,
+          casterSeat,
+          'COUNTER SHATTERED!',
+          `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%) and ${inc.spellName} dealt ${dmg} DMG!`,
+        );
+      } else {
+        this.concludeRound(
+          room,
+          oppSeat,
+          'CARD SHATTERED!',
+          `${seat.nickname}'s ${spellTitle} shattered on cast (rolled ${roll.toFixed(1)}% > ${requiredStability}% stability).`,
+        );
       }
 
-      // ── BRANCH B: Primary Turn Cast — Stationary Wall ──
-      if (contender.mode === 'STATIONARY') {
-        let backlashSeat: 0 | 1 | 'both' | null = null;
-        let backlashAmount = 0;
+      this.broadcastCastReveal(room, {
+        seq,
+        casterSeat,
+        casterName: seat.nickname,
+        isCounter,
+        strokes,
+        movementMode,
+        spellTitle,
+        element: glyph.element,
+        firstForm: glyph.forms.first,
+        lastForm: glyph.forms.last,
+        stabilityPercent: requiredStability,
+        solid: true,
+        succeeded: false,
+        roll,
+        requiredStability,
+        timedOut,
+        salvageNote,
+        rejectReason: null,
+        contender: null,
+        clash: null,
+        incomingContender: incomingForEvent,
+        directDamageToSeat,
+        directDamageAmount,
+        directElement,
+        directBoosted: false,
+        directStunSec,
+        backlashSeat: null,
+        backlashAmount: 0,
+        opensReactionWindow: false,
+        snapshot: this.buildSnapshot(room, casterSeat),
+      });
+      return;
+    }
 
-        casterFighter.wallStreak += 1;
-        let effWallStrength = contender.wallStrength;
-        if (casterFighter.wallStreak === 2) {
-          effWallStrength = Math.max(10, Math.round(effWallStrength * 0.75));
-        } else if (casterFighter.wallStreak >= 3) {
-          // Wall Overload backlash (10 HP)
-          backlashSeat = casterSeat;
-          backlashAmount = 10;
-          casterFighter.hp = Math.max(0, casterFighter.hp - 10);
-          casterFighter.wallStreak = 0;
-        }
+    // Cast succeeded — assemble authoritative Phenomenon & Contender
+    const basis = createSideViewBasis(casterSeat === 0 ? 1 : -1);
+    const casterOrigin = { x: casterSeat === 0 ? 180 : 720, y: 240, z: 0 };
+    const targetOrigin = { x: casterSeat === 0 ? 720 : 180, y: 240, z: 0 };
+    const assembly = assemblePhenomenon(glyph, casterOrigin, targetOrigin, basis);
+    if (!assembly) return;
 
-        const wallContender: ClashContender = {
-          ...contender,
-          wallStrength: effWallStrength,
-        };
-        casterFighter.standingWall = {
-          element: contender.element,
-          form: contender.stage1Form,
-          spellName: contender.spellName,
-          hp: effWallStrength,
-          maxHp: effWallStrength,
-          turnsLeft: 2,
-          contender: wallContender,
-        };
+    const contender = buildClashContender(casterSeat, seat.nickname, glyph, assembly);
+    const casterFighter = match.fighters[casterSeat];
+    const oppFighter = match.fighters[oppSeat];
+    const nowMs = Date.now();
 
-        this.advanceTurn(room, oppSeat, 3000);
-        match.activePreview = {
-          seq,
-          casterSeat,
-          unlockAt: nowMs + PREVIEW_LOCK_MS,
-          safetyDeadline: nowMs + 120_000,
-        };
-        this.broadcastCastReveal(room, {
-          seq,
-          casterSeat,
-          casterName: seat.nickname,
-          isCounter: false,
-          strokes,
-          movementMode,
-          spellTitle: contender.spellName,
-          element: contender.element,
-          firstForm: glyph.forms.first,
-          lastForm: glyph.forms.last,
-          stabilityPercent: requiredStability,
-          solid: true,
-          succeeded: true,
-          roll,
-          requiredStability,
-          timedOut,
-          salvageNote,
-          rejectReason: null,
-          contender: wallContender,
-          clash: null,
-          incomingContender: null,
-          directDamageToSeat: null,
-          directDamageAmount: 0,
-          directElement: null,
-          directBoosted: false,
-          directStunSec: 0,
-          backlashSeat,
-          backlashAmount,
-          opensReactionWindow: false,
-          previewLockMs: PREVIEW_LOCK_MS,
-          snapshot: this.buildSnapshot(room, casterSeat),
-        });
-        return;
-      }
+    const makePreviewData = (
+      c: ClashContender,
+      counterFlag: boolean,
+    ): Omit<OnlineActivePreviewState, 'lockRemainingMs' | 'lockTotalMs' | 'unlocked'> => ({
+      seq,
+      casterSeat,
+      casterName: seat.nickname,
+      opponentName: oppFighter.name,
+      isCounter: counterFlag,
+      spellName: c.spellName,
+      element: c.element,
+      mode: c.mode,
+      isWall: c.mode === 'STATIONARY',
+      wallStrength: c.wallStrength,
+      clashPower: c.baseClashPower,
+      stage1Form: c.stage1Form,
+      stage2Form: c.stage2Form,
+      totalDamage: c.hitDamage,
+      statusLabel: c.statusPayloads.map((s) => s.label).join(' · ') || 'Direct Impact',
+      penetration: c.penetration,
+      durationSec: c.durationSec,
+      roll,
+      requiredStability,
+    });
 
-      // ── BRANCH C: Primary Turn Cast — Projectile ──
-      casterFighter.wallStreak = 0;
+    // ── BRANCH A: Counter Cast vs Pending Incoming Spell ──
+    if (isCounter && match.pendingIncoming) {
+      const incoming = match.pendingIncoming.contender;
+      const clash = resolvePhenomenonClash(incoming, contender);
+      const res = this.applyClashOutcome(room, incoming, contender, clash);
+      // After a counter exchange, the defender (casterSeat) gets the Proceed button for their turn
+      this.concludeRound(room, casterSeat, clash.headline, clash.detailLine);
 
-      // Matching local gameplay: Projectile ALWAYS opens the Defender Reaction Window (after 3D card flip & preview!).
-      match.pendingIncoming = {
-        attackerId: casterSeat,
+      const revealBase: CastRevealEvent = {
+        seq,
+        casterSeat,
+        casterName: seat.nickname,
+        isCounter: true,
+        strokes,
+        movementMode,
+        spellTitle: contender.spellName,
+        element: contender.element,
+        firstForm: glyph.forms.first,
+        lastForm: glyph.forms.last,
+        stabilityPercent: requiredStability,
+        solid: true,
+        succeeded: true,
+        roll,
+        requiredStability,
+        timedOut,
+        salvageNote,
+        rejectReason: null,
         contender,
-        castTimeSec: room.settings.castTimeSec,
+        clash,
+        incomingContender: incoming,
+        directDamageToSeat: res.directDamageToSeat,
+        directDamageAmount: res.directDamageAmount,
+        directElement: res.directElement,
+        directBoosted: res.directBoosted,
+        directStunSec: res.directStunSec,
+        backlashSeat: res.backlashSeat,
+        backlashAmount: res.backlashAmount,
+        opensReactionWindow: false,
+        previewLockMs: PREVIEW_LOCK_MS,
+        snapshot: this.buildSnapshot(room, casterSeat),
       };
-      const reactMs = room.settings.reactionWindowSec * 1000;
-      match.phase = 'reaction-window';
-      match.drawingSeat = null;
-      match.reactingSeat = oppSeat;
-      match.timerTotalMs = reactMs;
-      match.timerRemainingMs = reactMs;
-      match.playbackHoldUntil = 0;
-      match.lastDraftRecognized = null;
+
       match.activePreview = {
         seq,
         casterSeat,
         unlockAt: nowMs + PREVIEW_LOCK_MS,
-        safetyDeadline: nowMs + 120_000,
-      };
-      match.phaseReadyGate = {
-        seat: oppSeat,
-        phase: 'reaction-window',
-        seq,
-        safetyDeadline: nowMs + 120_000,
+        lockTotalMs: PREVIEW_LOCK_MS,
+        safetyDeadline: nowMs + PREVIEW_SAFETY_MS,
+        lastBroadcastSec: Math.ceil(PREVIEW_LOCK_MS / 1000),
+        unlockedBroadcasted: false,
+        previewData: makePreviewData(contender, true),
+        revealEventBase: revealBase,
       };
 
-      this.broadcastCastReveal(room, {
+      this.broadcastCastReveal(room, revealBase);
+      return;
+    }
+
+    // ── BRANCH B: Primary Turn Cast — Stationary Wall ──
+    if (contender.mode === 'STATIONARY') {
+      let backlashSeat: 0 | 1 | 'both' | null = null;
+      let backlashAmount = 0;
+
+      casterFighter.wallStreak += 1;
+      let effWallStrength = contender.wallStrength;
+      if (casterFighter.wallStreak === 2) {
+        effWallStrength = Math.max(10, Math.round(effWallStrength * 0.75));
+      } else if (casterFighter.wallStreak >= 3) {
+        // Wall Overload backlash (10 HP)
+        backlashSeat = casterSeat;
+        backlashAmount = 10;
+        casterFighter.hp = Math.max(0, casterFighter.hp - 10);
+        casterFighter.wallStreak = 0;
+      }
+
+      const wallContender: ClashContender = {
+        ...contender,
+        wallStrength: effWallStrength,
+      };
+      casterFighter.standingWall = {
+        element: contender.element,
+        form: contender.stage1Form,
+        spellName: contender.spellName,
+        hp: effWallStrength,
+        maxHp: effWallStrength,
+        turnsLeft: 2,
+        contender: wallContender,
+      };
+
+      this.concludeRound(
+        room,
+        oppSeat,
+        backlashAmount > 0 ? 'WALL OVERLOAD!' : `${contender.spellName.toUpperCase()} ERECTED`,
+        backlashAmount > 0
+          ? `${seat.nickname} suffered -${backlashAmount} HP Wall Overload recoil while raising ${contender.spellName}.`
+          : `${seat.nickname} raised a standing Stationary Guard (PWR ${wallContender.baseClashPower} ×1.35).`,
+      );
+
+      const revealBase: CastRevealEvent = {
         seq,
         casterSeat,
         casterName: seat.nickname,
@@ -1533,7 +1768,7 @@ export class MultiplayerRoomManager {
         timedOut,
         salvageNote,
         rejectReason: null,
-        contender,
+        contender: wallContender,
         clash: null,
         incomingContender: null,
         directDamageToSeat: null,
@@ -1541,20 +1776,105 @@ export class MultiplayerRoomManager {
         directElement: null,
         directBoosted: false,
         directStunSec: 0,
-        backlashSeat: null,
-        backlashAmount: 0,
-        opensReactionWindow: true,
+        backlashSeat,
+        backlashAmount,
+        opensReactionWindow: false,
         previewLockMs: PREVIEW_LOCK_MS,
         snapshot: this.buildSnapshot(room, casterSeat),
-      });
-    } finally {
-      if (room.match) {
-        room.match.resolvingCast = false;
-      }
+      };
+
+      match.activePreview = {
+        seq,
+        casterSeat,
+        unlockAt: nowMs + PREVIEW_LOCK_MS,
+        lockTotalMs: PREVIEW_LOCK_MS,
+        safetyDeadline: nowMs + PREVIEW_SAFETY_MS,
+        lastBroadcastSec: Math.ceil(PREVIEW_LOCK_MS / 1000),
+        unlockedBroadcasted: false,
+        previewData: makePreviewData(wallContender, false),
+        revealEventBase: revealBase,
+      };
+
+      this.broadcastCastReveal(room, revealBase);
+      return;
     }
+
+    // ── BRANCH C: Primary Turn Cast — Projectile ──
+    casterFighter.wallStreak = 0;
+
+    // Projectile ALWAYS opens the Defender Reaction Window after 3D card flip & synchronized 10s preview!
+    match.pendingIncoming = {
+      attackerId: casterSeat,
+      contender,
+      castTimeSec: room.settings.castTimeSec,
+    };
+    const reactMs = room.settings.reactionWindowSec * 1000;
+    match.phase = 'reaction-window';
+    match.drawingSeat = null;
+    match.reactingSeat = oppSeat;
+    match.roundConcluded = null;
+    match.pendingDeduction = null;
+    match.timerTotalMs = reactMs;
+    match.timerRemainingMs = reactMs;
+    match.playbackHoldUntil = 0;
+    match.lastDraftRecognized = null;
+    match.phaseReadyGate = {
+      seat: oppSeat,
+      phase: 'reaction-window',
+      seq,
+      safetyDeadline: nowMs + PREVIEW_SAFETY_MS,
+    };
+
+    const revealBase: CastRevealEvent = {
+      seq,
+      casterSeat,
+      casterName: seat.nickname,
+      isCounter: false,
+      strokes,
+      movementMode,
+      spellTitle: contender.spellName,
+      element: contender.element,
+      firstForm: glyph.forms.first,
+      lastForm: glyph.forms.last,
+      stabilityPercent: requiredStability,
+      solid: true,
+      succeeded: true,
+      roll,
+      requiredStability,
+      timedOut,
+      salvageNote,
+      rejectReason: null,
+      contender,
+      clash: null,
+      incomingContender: null,
+      directDamageToSeat: null,
+      directDamageAmount: 0,
+      directElement: null,
+      directBoosted: false,
+      directStunSec: 0,
+      backlashSeat: null,
+      backlashAmount: 0,
+      opensReactionWindow: true,
+      previewLockMs: PREVIEW_LOCK_MS,
+      snapshot: this.buildSnapshot(room, casterSeat),
+    };
+
+    match.activePreview = {
+      seq,
+      casterSeat,
+      unlockAt: nowMs + PREVIEW_LOCK_MS,
+      lockTotalMs: PREVIEW_LOCK_MS,
+      safetyDeadline: nowMs + PREVIEW_SAFETY_MS,
+      lastBroadcastSec: Math.ceil(PREVIEW_LOCK_MS / 1000),
+      unlockedBroadcasted: false,
+      previewData: makePreviewData(contender, false),
+      revealEventBase: revealBase,
+    };
+
+    this.broadcastCastReveal(room, revealBase);
   }
 
-  private resolveTakeHit(room: InternalRoom): void {
+  private resolveTakeHit(room: InternalRoom, reasonNote?: string): void {
     const match = room.match;
     if (!match || !match.pendingIncoming) return;
     const incoming = match.pendingIncoming.contender;
@@ -1600,7 +1920,16 @@ export class MultiplayerRoomManager {
       if (stunSec > 0) defender.stunSec += stunSec;
     }
 
-    this.advanceTurn(room, defenderSeat, 3000);
+    const summaryTitle = blockedByWall ? 'WALL BLOCKED ATTACK!' : `${incoming.spellName.toUpperCase()} HIT!`;
+    const baseDetail = blockedByWall
+      ? `${defender.name}'s standing wall nullified ${incoming.spellName} and shattered.`
+      : `${defender.name} took ${damage} DMG${stunSec > 0 ? ` (-${stunSec}s Stun)` : ''}.`;
+    this.concludeRound(
+      room,
+      defenderSeat,
+      summaryTitle,
+      reasonNote ? `${reasonNote} ${baseDetail}` : baseDetail,
+    );
 
     for (const s of room.seats) {
       if (!s?.socket) continue;
@@ -1786,20 +2115,65 @@ export class MultiplayerRoomManager {
       if (room.status === 'in-match' && room.match && room.match.phase !== 'victory') {
         const match = room.match;
         if (match.resolvingCast) continue;
+
+        // 1) Synchronized 10-second Spell Card Preview lock tick
         if (match.activePreview) {
-          if (now < match.activePreview.safetyDeadline) continue;
-          // Anti-stall fallback if caster is completely AFK for 2 minutes
-          const expiredSeq = match.activePreview.seq;
-          match.activePreview = null;
-          for (const s of room.seats) {
-            if (!s?.socket) continue;
-            this.send(s.socket, { type: 'match:preview-released', seq: expiredSeq });
+          const preview = match.activePreview;
+          const remMs = Math.max(0, preview.unlockAt - now);
+          const remSec = Math.ceil(remMs / 1000);
+          const unlocked = remMs === 0;
+          if (remSec !== preview.lastBroadcastSec || (unlocked && !preview.unlockedBroadcasted)) {
+            preview.lastBroadcastSec = remSec;
+            if (unlocked) preview.unlockedBroadcasted = true;
+            for (const s of room.seats) {
+              if (!s?.socket) continue;
+              this.send(s.socket, {
+                type: 'match:preview-tick',
+                seq: preview.seq,
+                lockRemainingMs: remMs,
+                lockTotalMs: preview.lockTotalMs,
+                unlocked,
+              });
+            }
           }
-          if (match.phaseReadyGate) {
-            match.phaseReadyGate.safetyDeadline = now + 15_000;
+          if (now >= preview.safetyDeadline) {
+            // Anti-stall fallback if caster is completely AFK for 2 minutes
+            this.releaseActivePreview(room, now);
           }
           continue;
         }
+
+        // 2) Time's Up Invalid/Non-Solid Glyph Deduction pause (generous 30s auto-forfeit fallback)
+        if (match.phase === 'timeout-deduction' && match.pendingDeduction) {
+          const ded = match.pendingDeduction;
+          const remMs = Math.max(0, ded.autoResolveAt - now);
+          const remSec = Math.ceil(remMs / 1000);
+          if (remSec !== ded.lastBroadcastSec) {
+            ded.lastBroadcastSec = remSec;
+            for (const s of room.seats) {
+              if (!s?.socket) continue;
+              this.send(s.socket, {
+                type: 'match:deduction-tick',
+                seq: ded.seq,
+                autoResolveRemainingMs: remMs,
+                autoResolveTotalMs: ded.autoResolveTotalMs,
+              });
+            }
+          }
+          if (remMs === 0) {
+            const seatObj = room.seats[ded.seat];
+            if (seatObj) {
+              void this.resolveDeductionChoice(room, seatObj, 'pass');
+            }
+          }
+          continue;
+        }
+
+        // 3) Post-Round Concluded pause — waits for the next player's Proceed button press!
+        if (match.phase === 'round-concluded') {
+          continue;
+        }
+
         if (match.phaseReadyGate) {
           if (now < match.phaseReadyGate.safetyDeadline) continue;
           // Anti-stall fallback elapsed — release gate and start timer

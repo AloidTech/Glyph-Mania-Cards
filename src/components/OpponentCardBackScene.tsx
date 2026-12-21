@@ -20,6 +20,7 @@ interface OpponentCardBackSceneProps {
   isCounterDraft: boolean;
   timerRemainingMs: number;
   timerTotalMs: number;
+  timerPaused?: boolean;
   draft: OpponentDraftState;
   fighters: [OnlineFighterSnapshot, OnlineFighterSnapshot];
   revealEvent: CastRevealEvent | null;
@@ -69,6 +70,7 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
   isCounterDraft,
   timerRemainingMs,
   timerTotalMs,
+  timerPaused = false,
   draft,
   fighters,
   revealEvent,
@@ -137,10 +139,14 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
           {!flipped && (
             <div
               className={`font-px text-[12px] px-2.5 py-1 border-2 border-[#111] tabular-nums shrink-0 ${
-                secLeft <= 5 ? 'bg-[#d62828] text-white' : 'bg-[#fafafa] text-[#111]'
+                timerPaused
+                  ? 'bg-[#dcfce7] text-[#15803d]'
+                  : secLeft <= 5
+                    ? 'bg-[#d62828] text-white'
+                    : 'bg-[#fafafa] text-[#111]'
               }`}
             >
-              {secLeft}s
+              {timerPaused ? `${secLeft}s · SYNC` : `${secLeft}s`}
             </div>
           )}
         </div>

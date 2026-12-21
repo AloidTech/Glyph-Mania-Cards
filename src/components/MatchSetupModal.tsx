@@ -32,7 +32,7 @@ export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
 const CAST_TIME_OPTIONS = [15, 20, 30, 45, 60];
 const COUNTER_TIME_OPTIONS = [10, 15, 20, 30];
 const HP_OPTIONS = [60, 100, 150];
-const DEFEND_OPTIONS = [5, 10, 15];
+const DEFEND_OPTIONS = [10, 15, 20];
 
 interface MatchSetupModalProps {
   open: boolean;

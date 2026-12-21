@@ -394,7 +394,11 @@ export default function App() {
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [onlineNotice, setOnlineNotice] = useState<string | null>(null);
   const [latestCastReveal, setLatestCastReveal] = useState<CastRevealEvent | null>(null);
-  const [releasedPreviewSeq, setReleasedPreviewSeq] = useState(0);
+  const [latestPreviewRelease, setLatestPreviewRelease] = useState<{
+    seq: number;
+    event?: CastRevealEvent;
+  } | null>(null);
+  const [castRejectedSeq, setCastRejectedSeq] = useState(0);
   const [latestDirectHit, setLatestDirectHit] = useState<DirectHitEvent | null>(null);
   const [initialJoinCode, setInitialJoinCode] = useState<string>('');
   const recordedMatchKeyRef = useRef<string>('');
@@ -547,7 +551,7 @@ export default function App() {
     setRoomSnapshot(snap);
     if (snap.status === 'waiting') {
       setLatestCastReveal(null);
-      setReleasedPreviewSeq(0);
+      setLatestPreviewRelease(null);
       setLatestDirectHit(null);
       setScreen('online-lobby');
     } else {
@@ -591,8 +595,50 @@ export default function App() {
               setLatestCastReveal(msg.event);
               applyRoomSnapshot(msg.event.snapshot);
               break;
+            case 'match:cast-rejected':
+              setCastRejectedSeq((n) => n + 1);
+              setOnlineNotice(msg.message);
+              break;
+            case 'match:preview-tick':
+              setRoomSnapshot((prev) =>
+                prev && prev.match && prev.match.activePreview?.seq === msg.seq
+                  ? {
+                      ...prev,
+                      match: {
+                        ...prev.match,
+                        activePreview: {
+                          ...prev.match.activePreview,
+                          lockRemainingMs: msg.lockRemainingMs,
+                          lockTotalMs: msg.lockTotalMs,
+                          unlocked: msg.unlocked,
+                        },
+                      },
+                    }
+                  : prev,
+              );
+              break;
             case 'match:preview-released':
-              setReleasedPreviewSeq(msg.seq);
+              setLatestPreviewRelease({ seq: msg.seq, event: msg.event });
+              if (msg.snapshot) {
+                applyRoomSnapshot(msg.snapshot);
+              }
+              break;
+            case 'match:deduction-tick':
+              setRoomSnapshot((prev) =>
+                prev && prev.match && prev.match.pendingDeduction?.seq === msg.seq
+                  ? {
+                      ...prev,
+                      match: {
+                        ...prev.match,
+                        pendingDeduction: {
+                          ...prev.match.pendingDeduction,
+                          autoResolveRemainingMs: msg.autoResolveRemainingMs,
+                          autoResolveTotalMs: msg.autoResolveTotalMs,
+                        },
+                      },
+                    }
+                  : prev,
+              );
               break;
             case 'match:direct-hit':
               setLatestDirectHit(msg.event);
@@ -613,7 +659,7 @@ export default function App() {
               mpSocketRef.current?.disconnect();
               setRoomSnapshot(null);
               setLatestCastReveal(null);
-              setReleasedPreviewSeq(0);
+              setLatestPreviewRelease(null);
               setLatestDirectHit(null);
               setOnlineError(msg.reason);
               setScreen('online-hub');
@@ -706,7 +752,7 @@ export default function App() {
       setOnlineError(null);
       setOnlineNotice(null);
       setLatestCastReveal(null);
-      setReleasedPreviewSeq(0);
+      setLatestPreviewRelease(null);
       setLatestDirectHit(null);
       try {
         const res = await createOnlineRoom({
@@ -731,7 +777,7 @@ export default function App() {
       setOnlineError(null);
       setOnlineNotice(null);
       setLatestCastReveal(null);
-      setReleasedPreviewSeq(0);
+      setLatestPreviewRelease(null);
       setLatestDirectHit(null);
       try {
         const res = await joinOnlineRoom({
@@ -760,7 +806,7 @@ export default function App() {
     void leaveOnlineSessionHttp();
     setRoomSnapshot(null);
     setLatestCastReveal(null);
-    setReleasedPreviewSeq(0);
+    setLatestPreviewRelease(null);
     setLatestDirectHit(null);
     setOnlineNotice(null);
     setScreen('online-hub');
@@ -3240,7 +3286,8 @@ export default function App() {
           recognizerMode={recognizerMode}
           recognizerNote={recognizerNote}
           latestCastReveal={latestCastReveal}
-          releasedPreviewSeq={releasedPreviewSeq}
+          latestPreviewRelease={latestPreviewRelease}
+          castRejectedSeq={castRejectedSeq}
           latestDirectHit={latestDirectHit}
           noticeMessage={onlineNotice}
           muted={muted}

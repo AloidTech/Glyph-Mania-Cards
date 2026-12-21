@@ -342,7 +342,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
             <div className="space-y-1.5">
               <div className="font-px text-[7.5px] text-[#555]">REACTION</div>
               <div className="grid grid-cols-3 gap-1">
-                {([5, 10, 15] as const).map((sec) => (
+                {([10, 15, 20] as const).map((sec) => (
                   <button
                     key={sec}
                     type="button"

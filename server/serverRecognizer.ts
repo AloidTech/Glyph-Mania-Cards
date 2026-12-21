@@ -670,6 +670,10 @@ class ServerGlyphRecognizer {
     return this.initPromise;
   }
 
+  public isReady(): boolean {
+    return this.ready;
+  }
+
   private async loadModels(): Promise<void> {
     try {
       const tf = await import('@tensorflow/tfjs');

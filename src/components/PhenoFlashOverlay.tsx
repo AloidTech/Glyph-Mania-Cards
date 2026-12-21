@@ -38,8 +38,14 @@ interface PhenoFlashOverlayProps {
   maxDurationSec?: number;
   /** Whether the local player is allowed to swipe/click to dismiss. Opponent waits for caster in online duels. */
   canDismiss?: boolean;
-  /** Mandatory wait in seconds before swipe/click unlocks (e.g. 10s online caster wait). */
+  /** Mandatory wait in seconds before swipe/click unlocks (local fallback when externalLockSecondsLeft is unset). */
   unlockDelaySec?: number;
+  /** Server-authoritative remaining lock seconds (takes precedence over local timer when defined). */
+  externalLockSecondsLeft?: number;
+  /** Server-authoritative total lock seconds (e.g. 10) for progress bar calculation. */
+  externalLockTotalSec?: number;
+  /** When true (online mode), keep overlay visible in "Unleashing…" state until server clears `data`. */
+  deferHideUntilCleared?: boolean;
   /** Display name of the caster when waiting in read-only mode. */
   waitingForCasterName?: string;
   onDismiss: () => void;
@@ -53,14 +59,20 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
   maxDurationSec = 60,
   canDismiss = true,
   unlockDelaySec = 0,
+  externalLockSecondsLeft,
+  externalLockTotalSec,
+  deferHideUntilCleared = false,
   waitingForCasterName,
   onDismiss,
 }) => {
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [exitDir, setExitDir] = useState<null | -1 | 1>(null);
+  const [releasing, setReleasing] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(maxDurationSec);
-  const [lockSecondsLeft, setLockSecondsLeft] = useState(Math.max(0, Math.ceil(unlockDelaySec)));
+  const [localLockSecondsLeft, setLocalLockSecondsLeft] = useState(
+    Math.max(0, Math.ceil(unlockDelaySec)),
+  );
 
   const dragStartRef = useRef<{ x: number; time: number; pointerId: number } | null>(null);
   const openedAtRef = useRef<number>(0);
@@ -68,39 +80,77 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
+  const useExternalLock = externalLockSecondsLeft !== undefined;
+  const lockSecondsLeft = useExternalLock
+    ? Math.max(0, Math.ceil(externalLockSecondsLeft))
+    : localLockSecondsLeft;
+  const lockTotalSec = useExternalLock
+    ? Math.max(1, externalLockTotalSec ?? 10)
+    : Math.max(0, unlockDelaySec);
+
   const hasTimer = maxDurationSec > 0;
-  const isInteractiveNow = canDismiss && lockSecondsLeft <= 0;
+  const isInteractiveNow = canDismiss && lockSecondsLeft <= 0 && !releasing;
 
-  const triggerDismiss = useCallback((dir: -1 | 1 = 1) => {
-    if (dismissedRef.current) return;
-    dismissedRef.current = true;
-    setDragging(false);
-    setExitDir(dir);
-    window.setTimeout(() => {
-      onDismissRef.current();
-    }, 200);
-  }, []);
-
-  // Reset swipe state, optional caster unlock countdown, and optional max-duration countdown
+  // If server tells us the lock is still active after an optimistic release attempt, restore interactivity cleanly
   useEffect(() => {
-    if (!data) return;
+    if (useExternalLock && lockSecondsLeft > 0 && releasing) {
+      setReleasing(false);
+      dismissedRef.current = false;
+      setDragX(0);
+      setExitDir(null);
+    }
+  }, [useExternalLock, lockSecondsLeft, releasing]);
+
+  const triggerDismiss = useCallback(
+    (dir: -1 | 1 = 1) => {
+      if (dismissedRef.current) return;
+      dismissedRef.current = true;
+      setDragging(false);
+      if (deferHideUntilCleared) {
+        // Online mode: keep card centered in "Unleashing…" state until server broadcasts match:preview-released
+        setDragX(0);
+        setReleasing(true);
+        onDismissRef.current();
+        return;
+      }
+      setExitDir(dir);
+      window.setTimeout(() => {
+        onDismissRef.current();
+      }, 200);
+    },
+    [deferHideUntilCleared],
+  );
+
+  // Reset swipe state, optional local caster unlock countdown, and optional max-duration countdown
+  useEffect(() => {
+    if (!data) {
+      dismissedRef.current = false;
+      dragStartRef.current = null;
+      setDragX(0);
+      setDragging(false);
+      setExitDir(null);
+      setReleasing(false);
+      return;
+    }
     dismissedRef.current = false;
     dragStartRef.current = null;
     openedAtRef.current = performance.now();
     setDragX(0);
     setDragging(false);
     setExitDir(null);
+    setReleasing(false);
     setSecondsLeft(maxDurationSec);
-    setLockSecondsLeft(Math.max(0, Math.ceil(unlockDelaySec)));
+    setLocalLockSecondsLeft(Math.max(0, Math.ceil(unlockDelaySec)));
 
     const startMs = Date.now();
-    const needsTick = maxDurationSec > 0 || unlockDelaySec > 0;
+    const needsLocalLockTick = !useExternalLock && unlockDelaySec > 0;
+    const needsTick = maxDurationSec > 0 || needsLocalLockTick;
     if (!needsTick) return;
 
     const intervalId = window.setInterval(() => {
       const elapsedSec = (Date.now() - startMs) / 1000;
-      if (unlockDelaySec > 0) {
-        setLockSecondsLeft(Math.max(0, Math.ceil(unlockDelaySec - elapsedSec)));
+      if (needsLocalLockTick) {
+        setLocalLockSecondsLeft(Math.max(0, Math.ceil(unlockDelaySec - elapsedSec)));
       }
       if (maxDurationSec > 0) {
         const rem = Math.max(0, Math.ceil(maxDurationSec - elapsedSec));
@@ -109,13 +159,13 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
           window.clearInterval(intervalId);
           triggerDismiss(1);
         }
-      } else if (unlockDelaySec > 0 && elapsedSec >= unlockDelaySec) {
+      } else if (needsLocalLockTick && elapsedSec >= unlockDelaySec) {
         window.clearInterval(intervalId);
       }
     }, 150);
 
     return () => window.clearInterval(intervalId);
-  }, [data, maxDurationSec, unlockDelaySec, triggerDismiss]);
+  }, [data?.id, maxDurationSec, unlockDelaySec, useExternalLock, triggerDismiss]);
 
   // Allow keyboard swipe/dismiss ONLY when interactive & unlocked
   useEffect(() => {
@@ -144,8 +194,8 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
   const filledSegments = Math.max(1, Math.min(10, Math.round(data.requiredStability / 10)));
   const timeProgressPct = hasTimer
     ? Math.max(0, Math.min(100, (secondsLeft / maxDurationSec) * 100))
-    : unlockDelaySec > 0
-      ? Math.max(0, Math.min(100, ((unlockDelaySec - lockSecondsLeft) / unlockDelaySec) * 100))
+    : lockTotalSec > 0
+      ? Math.max(0, Math.min(100, ((lockTotalSec - lockSecondsLeft) / lockTotalSec) * 100))
       : 100;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -377,18 +427,28 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
             {!canDismiss ? (
               <>
                 <span className="truncate block">
-                  Read incoming spell stats — {waitingForCasterName ?? data.casterName} controls launch
+                  Study {data.isCounter ? 'counter' : 'incoming'} spell stats —{' '}
+                  {waitingForCasterName ?? data.casterName} controls launch
                 </span>
                 <span className="text-[14px] text-[#fde047] tabular-nums">
                   {lockSecondsLeft > 0
-                    ? `Unlocks for ${waitingForCasterName ?? data.casterName} in ${lockSecondsLeft}s · Timer paused`
-                    : `Waiting for ${waitingForCasterName ?? data.casterName} to swipe & unleash…`}
+                    ? `Reading lock: ${lockSecondsLeft}s remaining · Timer paused`
+                    : `Lock complete — waiting for ${waitingForCasterName ?? data.casterName} to swipe & unleash…`}
+                </span>
+              </>
+            ) : releasing ? (
+              <>
+                <span className="truncate block text-[#86efac]">
+                  Unleashing spell for both mages…
+                </span>
+                <span className="text-[14px] text-white/70">
+                  Syncing arena playback with server
                 </span>
               </>
             ) : lockSecondsLeft > 0 ? (
               <>
                 <span className="truncate block">
-                  Giving {data.opponentName ?? 'opponent'} time to read your spell…
+                  Reading lock — giving {data.opponentName ?? 'opponent'} time to inspect your spell…
                 </span>
                 <span className="text-[14px] text-[#fde047] tabular-nums">
                   Swipe unlocks in {lockSecondsLeft}s · Timer paused
@@ -396,7 +456,7 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
               </>
             ) : (
               <>
-                <span>Swipe card or click anywhere to unleash</span>
+                <span>Swipe card or click anywhere to unleash for both mages</span>
                 {hasTimer ? (
                   <span className="block text-[14px] text-white/60 tabular-nums">
                     Auto-closes in {secondsLeft}s
@@ -417,13 +477,17 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
               onClick={() => {
                 if (isInteractiveNow) triggerDismiss(1);
               }}
-              className={`pixel-btn text-[8.5px] min-h-[40px] px-3.5 whitespace-nowrap shrink-0 ${
+              className={`pixel-btn text-[8.5px] min-h-[40px] px-3.5 whitespace-nowrap shrink-0 tabular-nums ${
                 isInteractiveNow
                   ? 'bg-white text-[#111] hover:bg-[#f4f4f5] cursor-pointer'
-                  : 'bg-[#27272a] text-white/60 border-white/40 cursor-not-allowed'
+                  : 'bg-[#27272a] text-white/65 border-white/40 cursor-not-allowed'
               }`}
             >
-              {lockSecondsLeft > 0 ? `Wait ${lockSecondsLeft}s…` : 'Swipe / Unleash →'}
+              {releasing
+                ? 'Unleashing…'
+                : lockSecondsLeft > 0
+                  ? `Locked ${lockSecondsLeft}s…`
+                  : 'Swipe / Unleash →'}
             </button>
           ) : (
             <div className="font-px text-[8px] px-3 py-2.5 border-2 border-white/40 bg-white/10 text-white/90 whitespace-nowrap shrink-0 tabular-nums">
@@ -433,7 +497,7 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
         </div>
 
         {/* Bottom progress bar (for max-duration countdown OR 10s unlock progress) */}
-        {(hasTimer || (unlockDelaySec > 0 && lockSecondsLeft > 0)) && (
+        {(hasTimer || (lockTotalSec > 0 && lockSecondsLeft > 0)) && (
           <div className="absolute bottom-0 left-0 right-0 h-[4px] bg-white/15">
             <div
               className="h-full transition-[width] duration-150 ease-linear"

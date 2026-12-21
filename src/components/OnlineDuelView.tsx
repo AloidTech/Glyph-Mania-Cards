@@ -12,6 +12,7 @@ import type {
 import {
   ELEMENT_VISUALS,
   FORM_SPECS,
+  formatSecondsShort,
   ingestReading,
 } from '../engine/sigilRegistry';
 import type {
@@ -40,6 +41,11 @@ import { OpponentCardBackScene } from './OpponentCardBackScene';
 import { PhenoFlashOverlay, type PhenoFlashData } from './PhenoFlashOverlay';
 import { ConcordanceBookIcon, ElementPixelIcon, FullscreenPixelIcon } from './PixelIcons';
 import { type DrawTool, SpellCard } from './SpellCard';
+import {
+  StabilityDeductionOverlay,
+  type StabilityDeductionChoice,
+  type StabilityDeductionOverlayData,
+} from './StabilityDeductionOverlay';
 import { StabilityPreviewPanel } from './StabilityPreviewPanel';
 
 interface OnlineDuelViewProps {
@@ -50,7 +56,8 @@ interface OnlineDuelViewProps {
   recognizerMode: 'loading' | 'tfjs' | 'geometric-fallback';
   recognizerNote: string;
   latestCastReveal: CastRevealEvent | null;
-  releasedPreviewSeq: number;
+  latestPreviewRelease: { seq: number; event?: CastRevealEvent } | null;
+  castRejectedSeq: number;
   latestDirectHit: DirectHitEvent | null;
   noticeMessage: string | null;
   muted: boolean;
@@ -138,7 +145,8 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   recognizerMode,
   recognizerNote,
   latestCastReveal,
-  releasedPreviewSeq,
+  latestPreviewRelease,
+  castRejectedSeq,
   latestDirectHit,
   noticeMessage,
   muted,
@@ -186,15 +194,16 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   } | null>(null);
   const lastToastSigRef = useRef('');
   const [castSubmitting, setCastSubmitting] = useState(false);
+  const [deductionSubmitting, setDeductionSubmitting] = useState(false);
+  const [reactionSubmitting, setReactionSubmitting] = useState(false);
+  const [proceedSubmitting, setProceedSubmitting] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
 
-  // Opponent Card-Back 3D Flip Reveal -> Synchronized Caster-Controlled Preview (10s lock) -> Persistent Arena playback
+  // Opponent Card-Back 3D Flip Reveal -> Server-Synced 10s Preview -> Lockstep Arena Playback
   const [activeFlipEvent, setActiveFlipEvent] = useState<CastRevealEvent | null>(null);
-  const [pendingPreviewEvent, setPendingPreviewEvent] = useState<CastRevealEvent | null>(null);
-  const [previewUnlockAtMs, setPreviewUnlockAtMs] = useState(0);
-  const [previewUnlockDelaySec, setPreviewUnlockDelaySec] = useState(0);
-  const [phenoFlash, setPhenoFlash] = useState<PhenoFlashData | null>(null);
+  const [completedFlipSeq, setCompletedFlipSeq] = useState(0);
   const [arenaPlaybackActive, setArenaPlaybackActive] = useState(false);
+  const [arenaPerspectiveSeat, setArenaPerspectiveSeat] = useState<0 | 1 | null>(null);
   const [reactionControlsReady, setReactionControlsReady] = useState(false);
   const [frozenFighters, setFrozenFighters] = useState<[ArenaFighterState, ArenaFighterState] | null>(null);
   const [castingPlayer, setCastingPlayer] = useState<0 | 1 | null>(null);
@@ -211,6 +220,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     { kind: 'idle', intensity: 'normal', seq: 0 },
   ]);
 
+  const castEventsBySeqRef = useRef<Map<number, CastRevealEvent>>(new Map());
   const handledCastSeqRef = useRef(0);
   const handledReleaseSeqRef = useRef(0);
   const handledHitSeqRef = useRef(0);
@@ -229,22 +239,38 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
 
   useEffect(() => clearPlaybackTimers, [clearPlaybackTimers]);
 
+  // Unlock Play Card immediately if server rejects a cast (e.g. non-solid mismatch)
+  useEffect(() => {
+    if (castRejectedSeq > 0) {
+      setCastSubmitting(false);
+      retroAudio.playError();
+    }
+  }, [castRejectedSeq]);
+
+  // Reset per-phase submit flags cleanly whenever match phase/eventSeq advances
+  useEffect(() => {
+    if (match.phase !== 'timeout-deduction') setDeductionSubmitting(false);
+    if (match.phase !== 'reaction-window') setReactionSubmitting(false);
+    if (match.phase !== 'round-concluded') setProceedSubmitting(false);
+  }, [match.phase, match.eventSeq]);
+
   // Reset local drawing pad cleanly each time a new local drawing phase begins.
-  // CRITICAL: When entering counter-draw, immediately exit Arena playback so the Counter Drawing page mounts right away!
+  // Clear arena visuals when entering draw or counter-draw so the Drafting Table / Card Back mounts cleanly!
   const turnKey = `${match.turnNumber}:${match.phase}:${match.drawingSeat ?? 'none'}:${match.eventSeq}`;
   useEffect(() => {
     if (turnKey === lastTurnKeyRef.current) return;
     lastTurnKeyRef.current = turnKey;
-    if (match.phase === 'counter-draw') {
+    if (match.phase === 'draw' || match.phase === 'counter-draw') {
       clearPlaybackTimers();
       setActiveFlipEvent(null);
-      setPendingPreviewEvent(null);
-      setPhenoFlash(null);
       setArenaPlaybackActive(false);
+      setArenaPerspectiveSeat(null);
       setReactionControlsReady(false);
+      setFrozenFighters(null);
       setActionVisual(null);
       setClashVisual(null);
       setCastingPlayer(null);
+      setHitPlayer(null);
       setTransientCaption(null);
     }
     if (match.drawingSeat === mySeat && (match.phase === 'draw' || match.phase === 'counter-draw')) {
@@ -315,13 +341,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     }
   }, [glyph, reading, strokes.length, isMyDraw]);
 
-  // Step 3: Run Arena launch / clash / wall / misfire playback AFTER player swipes or clicks the preview banner
+  // Lockstep Arena launch / clash / wall / shatter playback triggered synchronously for BOTH clients
   const runArenaSequenceForCast = useCallback(
     (ev: CastRevealEvent) => {
       clearPlaybackTimers();
       setActiveFlipEvent(null);
-      setPendingPreviewEvent(null);
-      setPhenoFlash(null);
       setReactionControlsReady(false);
       setArenaPlaybackActive(true);
 
@@ -341,7 +365,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         setFloatingTexts((prev) => [...prev, { id, target, text: combined, color }]);
         schedule(() => {
           setFloatingTexts((prev) => prev.filter((f) => f.id !== id));
-        }, 2600);
+        }, 2800);
       };
 
       const triggerHitReaction = (
@@ -376,15 +400,23 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             next[targetIdx] = { kind: 'idle', intensity: 'normal', seq: Date.now() };
             return next;
           });
-        }, 1150);
+        }, 1200);
       };
 
       // Misfire / Shattered card (no preview banner)
       if (!ev.succeeded || !ev.contender) {
-        retroAudio.playError();
+        setFrozenFighters(null);
+        // Frame the struck player (or caster) cleanly on screen
+        if (ev.directDamageToSeat !== null) {
+          setArenaPerspectiveSeat(ev.directDamageToSeat === 0 ? 1 : 0);
+        } else {
+          setArenaPerspectiveSeat(ev.casterSeat === 0 ? 1 : 0);
+        }
+        retroAudio.playShatter();
+        setCameraShake({ id: Date.now(), intensity: 'normal' });
         setTransientCaption(
           ev.solid
-            ? `${ev.casterName}'s card shattered! (${ev.roll}% vs ${ev.requiredStability}%)`
+            ? `${ev.casterName}'s card shattered! (Rolled ${ev.roll.toFixed(1)}% > ${ev.requiredStability}%)`
             : `${ev.casterName}'s glyph fizzled!`,
         );
         if (ev.directDamageToSeat !== null && ev.directDamageAmount > 0) {
@@ -392,14 +424,14 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             ev.directDamageToSeat,
             `-${ev.directDamageAmount}`,
             '#d62828',
-            ev.directStunSec > 0 ? `-${ev.directStunSec}s STUN` : undefined,
+            ev.directStunSec > 0 ? `-${formatSecondsShort(ev.directStunSec)} STUN` : undefined,
           );
           triggerHitReaction(ev.directDamageToSeat, ev.directElement, false);
         }
         schedule(() => {
           setTransientCaption(null);
           setArenaPlaybackActive(false);
-        }, 1800);
+        }, 2100);
         return;
       }
 
@@ -407,13 +439,13 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       const targetSeat: 0 | 1 = ev.casterSeat === 0 ? 1 : 0;
 
       // Wait briefly for the 2-panel Arena pan to land cleanly before starting clash/launch timers
-      // so the Arena & Clash scene are 100% visible from Frame 0 (never skipped before render!)
       const startAfterPan = (fn: () => void) => {
         schedule(() => {
           window.requestAnimationFrame(() => fn());
         }, 320);
       };
 
+      // ── Counter Clash Sequence (mirrors local mode's character-free Clash Cinema!) ──
       if (ev.clash && ev.incomingContender) {
         const clash = ev.clash;
         const incoming = ev.incomingContender;
@@ -422,58 +454,91 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           clash.outcome === 'COUNTER_WALL_NULLIFY' ||
           clash.outcome === 'INCOMING_WALL_NULLIFY'
             ? 'resolve-nullify'
-            : clash.outcome === 'DUAL_WALL_STANDOFF'
+            : clash.outcome === 'DUAL_WALL_STANDOFF' || clash.outcome === 'DUAL_WALL_OVERLOAD'
               ? 'resolve-standoff'
               : clash.powerSurgeApplied
                 ? 'resolve-surge'
                 : 'resolve-breach';
 
+        // If someone takes damage after the clash, frame the winner's perspective so the struck wizard is visible!
+        const postClashPerspective: 0 | 1 =
+          ev.directDamageToSeat !== null
+            ? ev.directDamageToSeat === 0
+              ? 1
+              : 0
+            : ev.casterSeat;
+
         startAfterPan(() => {
           setCastingPlayer(ev.casterSeat);
-          retroAudio.playCast();
+          retroAudio.playConjure();
           setClashVisual({
             id: `clash-${ev.seq}`,
             incoming,
             counter: c,
             resolution: clash,
-            phase: 'incoming-approach',
+            phase: 'counter-manifest',
           });
+          schedule(() => {
+            retroAudio.playCast();
+            setClashVisual((prev) => (prev ? { ...prev, phase: 'incoming-approach' } : null));
+          }, 680);
           schedule(() => {
             retroAudio.playClashLock();
             setClashVisual((prev) => (prev ? { ...prev, phase: 'clash-lock' } : null));
             setCameraShake({ id: Date.now(), intensity: 'heavy' });
-          }, 680);
+          }, 1350);
           schedule(() => {
-            // Release pre-impact HP freeze RIGHT on clash impact frame!
-            setFrozenFighters(null);
             if (resolvePhase === 'resolve-nullify') retroAudio.playClashNullify();
             else if (resolvePhase === 'resolve-surge') retroAudio.playPowerSurge();
-            else retroAudio.playImpact();
+            else retroAudio.playShatter();
             setClashVisual((prev) => (prev ? { ...prev, phase: resolvePhase } : null));
+            setCameraShake({ id: Date.now(), intensity: 'heavy' });
+          }, 2400);
+          schedule(() => {
+            // Reveal struck wizard & drop HP bars right on post-clash impact!
+            setClashVisual(null);
+            setArenaPerspectiveSeat(postClashPerspective);
+            setFrozenFighters(null);
             if (ev.directDamageToSeat !== null && ev.directDamageAmount > 0) {
+              retroAudio.playImpact();
               pushFloat(
                 ev.directDamageToSeat,
                 `-${ev.directDamageAmount}`,
                 ev.directBoosted ? '#ea580c' : '#d62828',
-                ev.directBoosted ? 'POWER SURGE +35%' : undefined,
+                ev.directBoosted
+                  ? 'POWER SURGE +35%'
+                  : ev.directStunSec > 0
+                    ? `-${formatSecondsShort(ev.directStunSec)} STUN`
+                    : undefined,
               );
               triggerHitReaction(ev.directDamageToSeat, ev.directElement, ev.directBoosted);
+            } else if (ev.backlashSeat !== null && ev.backlashAmount > 0) {
+              retroAudio.playImpact();
+              if (ev.backlashSeat === 'both') {
+                pushFloat(0, `-${ev.backlashAmount}`, '#d62828', 'WALL SHOCK');
+                pushFloat(1, `-${ev.backlashAmount}`, '#d62828', 'WALL SHOCK');
+              } else {
+                pushFloat(ev.backlashSeat, `-${ev.backlashAmount}`, '#d62828', 'WALL SHOCK');
+                triggerHitReaction(ev.backlashSeat, c.element, false);
+              }
             } else {
               setTransientCaption(clash.headline ?? 'CLASH RESOLVED');
             }
-          }, 1450);
+          }, 3450);
           schedule(() => {
             setClashVisual(null);
             setCastingPlayer(null);
             setTransientCaption(null);
             setFrozenFighters(null);
             setArenaPlaybackActive(false);
-          }, 2900);
+          }, 4750);
         });
         return;
       }
 
+      // ── Primary Projectile Launch -> Hover -> Opens Reaction Window ──
       if (ev.opensReactionWindow) {
+        setArenaPerspectiveSeat(ev.casterSeat);
         startAfterPan(() => {
           setCastingPlayer(ev.casterSeat);
           retroAudio.playCast();
@@ -492,16 +557,15 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             setActionVisual((prev) => (prev ? { ...prev, phase: 'hover' } : null));
             setCastingPlayer(null);
             setFrozenFighters(null);
-            // Reveal Counter / Take Hit controls cleanly now that the Arena & projectile are visible!
             setReactionControlsReady(true);
-            // Hand off scene ownership to isReactionWindow so switching to counter-draw is instantaneous
             setArenaPlaybackActive(false);
-          }, 650);
+          }, 680);
         });
         return;
       }
 
-      // Stationary wall deployment
+      // ── Stationary Wall Deployment ──
+      setArenaPerspectiveSeat(ev.casterSeat === 0 ? 1 : 0);
       startAfterPan(() => {
         setCastingPlayer(ev.casterSeat);
         setFrozenFighters(null);
@@ -525,91 +589,52 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           setActionVisual(null);
           setCastingPlayer(null);
           setArenaPlaybackActive(false);
-        }, 1600);
+        }, 1650);
       });
     },
     [clearPlaybackTimers],
   );
 
-  // Step 2: Open synchronized Attack Preview Banner (Caster unlocks after 10s; Opponent is read-only & waits for Caster)
-  const openPreviewOrArena = useCallback(
-    (ev: CastRevealEvent, unlockAtMs: number) => {
-      clearPlaybackTimers();
-      setActiveFlipEvent(null);
-      setReactionControlsReady(false);
-
-      // Misfire / Shattered card skips preview banner and plays directly in Arena
-      if (!ev.succeeded || !ev.contender) {
-        setFrozenFighters(null);
-        runArenaSequenceForCast(ev);
-        return;
-      }
-
-      // If server already released this preview (e.g. reconnect / late flip), jump straight into Arena
-      if (handledReleaseSeqRef.current >= ev.seq) {
-        runArenaSequenceForCast(ev);
-        return;
-      }
-
-      const c = ev.contender;
-      const targetSeat: 0 | 1 = ev.casterSeat === 0 ? 1 : 0;
-      const oppFighterName =
-        ev.snapshot.match?.fighters[targetSeat]?.name ?? match.fighters[targetSeat].name;
-
-      retroAudio.playFlashWhoosh();
-      setPendingPreviewEvent(ev);
-      setPreviewUnlockDelaySec(Math.max(0, (unlockAtMs - Date.now()) / 1000));
-      setPhenoFlash({
-        id: `flash-${ev.seq}`,
-        casterName: ev.casterName,
-        opponentName: oppFighterName,
-        spellName: c.spellName,
-        element: c.element,
-        mode: c.mode,
-        isWall: c.mode === 'STATIONARY',
-        wallStrength: c.wallStrength,
-        clashPower: c.baseClashPower,
-        isCounter: Boolean(ev.clash),
-        stage1Form: c.stage1Form,
-        stage2Form: c.stage2Form,
-        totalDamage: c.hitDamage,
-        statusLabel: c.statusPayloads.map((s) => s.label).join(' · ') || 'Direct Impact',
-        penetration: c.penetration,
-        durationSec: c.durationSec,
-        roll: ev.roll,
-        requiredStability: ev.requiredStability,
-      });
-    },
-    [clearPlaybackTimers, match.fighters, runArenaSequenceForCast],
-  );
-
-  // Only the CASTER can dismiss the preview (after the 10s mandatory wait) -> tells server to unleash for BOTH players!
+  // Only the CASTER can release the preview (strictly after server 10s lock expires) -> unleashes for BOTH players!
   const handleCasterDismissPreview = useCallback(() => {
-    const ev = pendingPreviewEvent;
-    if (!ev || ev.casterSeat !== mySeat) return;
+    const preview = match.activePreview;
+    if (!preview || preview.casterSeat !== mySeat || !preview.unlocked) return;
     socket.send({
       type: 'match:release-preview',
-      seq: ev.seq,
+      seq: preview.seq,
     });
-  }, [pendingPreviewEvent, mySeat, socket]);
+  }, [match.activePreview, mySeat, socket]);
 
   const activeFlipEventRef = useRef<CastRevealEvent | null>(null);
   activeFlipEventRef.current = activeFlipEvent;
-  const previewUnlockAtRef = useRef<number>(0);
-  previewUnlockAtRef.current = previewUnlockAtMs;
 
   const handleCardFlipComplete = useCallback(() => {
     const current = activeFlipEventRef.current;
     setActiveFlipEvent(null);
-    if (current) {
-      openPreviewOrArena(current, previewUnlockAtRef.current);
+    if (!current) return;
+    setCompletedFlipSeq((prev) => Math.max(prev, current.seq));
+
+    // Shattered/misfired casts skip the preview banner and play shatter feedback in Arena
+    if (!current.succeeded || !current.contender) {
+      runArenaSequenceForCast(current);
+      return;
     }
-  }, [openPreviewOrArena]);
+
+    // If the server already released this preview while our 3D flip was finishing, jump straight into Arena!
+    if (handledReleaseSeqRef.current >= current.seq) {
+      runArenaSequenceForCast(current);
+      return;
+    }
+
+    // Otherwise, PhenoFlashOverlay now renders automatically from authoritative `match.activePreview`!
+    retroAudio.playFlashWhoosh();
+  }, [runArenaSequenceForCast]);
 
   // React to server CastRevealEvent
   useEffect(() => {
     if (!latestCastReveal || latestCastReveal.seq <= handledCastSeqRef.current) return;
     handledCastSeqRef.current = latestCastReveal.seq;
+    castEventsBySeqRef.current.set(latestCastReveal.seq, latestCastReveal);
     setCastSubmitting(false);
 
     // Freeze pre-impact fighter HP during clash reveal so HP bars drop right when spells collide!
@@ -620,49 +645,57 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       ]);
     }
 
-    const unlockAt = Date.now() + (latestCastReveal.previewLockMs ?? 10_000);
-    setPreviewUnlockAtMs(unlockAt);
-    previewUnlockAtRef.current = unlockAt;
-
-    // If OPPONENT cast, flip their Card Back 3D first so we see their exact drawn strokes!
+    // If OPPONENT cast, 3D-flip their Card Back first so we see their exact drawn strokes!
     if (latestCastReveal.casterSeat !== mySeat) {
       retroAudio.playCardShuffle();
       setActiveFlipEvent(latestCastReveal);
       return;
     }
 
-    // If WE cast, open the synchronized Attack Preview Banner immediately (with 10s wait before swipe!)
-    openPreviewOrArena(latestCastReveal, unlockAt);
-  }, [latestCastReveal, mySeat, openPreviewOrArena]);
+    // If WE cast:
+    if (!latestCastReveal.succeeded || !latestCastReveal.contender) {
+      // Shattered/misfired card plays immediately in Arena then waits on round-concluded
+      runArenaSequenceForCast(latestCastReveal);
+      return;
+    }
 
-  // React to synchronized server `match:preview-released` -> BOTH players enter the pre-mounted Arena together!
+    // Succeeded cast -> PhenoFlashOverlay mounts immediately from authoritative `match.activePreview`!
+    retroAudio.playFlashWhoosh();
+  }, [latestCastReveal, mySeat, runArenaSequenceForCast]);
+
+  // React to synchronized server `match:preview-released` -> BOTH players enter Arena playback in lockstep!
   useEffect(() => {
-    if (!releasedPreviewSeq || releasedPreviewSeq <= handledReleaseSeqRef.current) return;
-    handledReleaseSeqRef.current = releasedPreviewSeq;
+    if (!latestPreviewRelease || latestPreviewRelease.seq <= handledReleaseSeqRef.current) return;
+    handledReleaseSeqRef.current = latestPreviewRelease.seq;
+    setCompletedFlipSeq((prev) => Math.max(prev, latestPreviewRelease.seq));
 
     const ev =
-      (pendingPreviewEvent && pendingPreviewEvent.seq === releasedPreviewSeq
-        ? pendingPreviewEvent
-        : null) ??
-      (activeFlipEvent && activeFlipEvent.seq === releasedPreviewSeq ? activeFlipEvent : null);
+      latestPreviewRelease.event ??
+      castEventsBySeqRef.current.get(latestPreviewRelease.seq) ??
+      (activeFlipEventRef.current?.seq === latestPreviewRelease.seq
+        ? activeFlipEventRef.current
+        : null);
 
     if (ev) {
+      castEventsBySeqRef.current.set(ev.seq, ev);
       runArenaSequenceForCast(ev);
     }
-  }, [releasedPreviewSeq, pendingPreviewEvent, activeFlipEvent, runArenaSequenceForCast]);
+  }, [latestPreviewRelease, runArenaSequenceForCast]);
 
-  // React to server DirectHitEvent (Take Hit / Reaction Window expired)
+  // React to server DirectHitEvent (Take Hit / Reaction Window expired / Counter forfeited)
   useEffect(() => {
     if (!latestDirectHit || latestDirectHit.seq <= handledHitSeqRef.current) return;
     handledHitSeqRef.current = latestDirectHit.seq;
     clearPlaybackTimers();
     setActiveFlipEvent(null);
-    setPendingPreviewEvent(null);
-    setPhenoFlash(null);
     setReactionControlsReady(false);
+    setReactionSubmitting(false);
     setFrozenFighters(null);
     setArenaPlaybackActive(true);
     const ev = latestDirectHit;
+
+    // Frame from attacker's perspective so the struck defender wizard is visible on screen!
+    setArenaPerspectiveSeat(ev.attackerSeat);
 
     setActionVisual({
       id: `hit-${ev.seq}`,
@@ -683,7 +716,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       retroAudio.playImpact();
       const nowId = Date.now();
       const floatId = `hit-ft-${ev.seq}-${nowId}`;
-      const label = ev.stunSec > 0 ? `-${ev.damage} (-${ev.stunSec}s STUN)` : `-${ev.damage}`;
+      const label =
+        ev.stunSec > 0
+          ? `-${ev.damage} (-${formatSecondsShort(ev.stunSec)} STUN)`
+          : `-${ev.damage}`;
       setFloatingTexts((prev) => [
         ...prev,
         {
@@ -719,7 +755,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           next[ev.defenderSeat] = { kind: 'idle', intensity: 'normal', seq: Date.now() };
           return next;
         });
-      }, 1400);
+      }, 1450);
       playbackTimersRef.current.push(t1);
     }
 
@@ -727,7 +763,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       setActionVisual(null);
       setTransientCaption(null);
       setArenaPlaybackActive(false);
-    }, 1750);
+    }, 1850);
     playbackTimersRef.current.push(t2);
   }, [latestDirectHit, clearPlaybackTimers]);
 
@@ -762,6 +798,29 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     setModeSwapSeq((n) => n + 1);
   };
 
+  const handleResolveDeduction = (choice: StabilityDeductionChoice) => {
+    const ded = match.pendingDeduction;
+    if (!ded || ded.seat !== mySeat || deductionSubmitting) return;
+    setDeductionSubmitting(true);
+    retroAudio.playToggle();
+    socket.send({
+      type: 'match:deduction-choice',
+      seq: ded.seq,
+      choice,
+    });
+  };
+
+  const handleProceedNextTurn = () => {
+    const rc = match.roundConcluded;
+    if (!rc || rc.nextPlayerSeat !== mySeat || proceedSubmitting) return;
+    setProceedSubmitting(true);
+    retroAudio.playToggle();
+    socket.send({
+      type: 'match:proceed-next-turn',
+      seq: rc.seq,
+    });
+  };
+
   const highlightedSlots = useMemo<SlotKey[]>(() => {
     if (!activeIssueId) return [];
     const found = glyph.issues.find((i) => i.id === activeIssueId);
@@ -772,35 +831,102 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     () => [toArenaFighter(match.fighters[0]), toArenaFighter(match.fighters[1])],
     [match.fighters],
   );
-  // Keep latest live fighters in ref (when not mid-clash freeze) so upcoming clash captures pre-impact HP
   if (!frozenFighters) {
     liveArenaFightersRef.current = arenaFighters;
   }
   const displayedFighters = frozenFighters ?? arenaFighters;
 
+  // Eliminate any 1-frame flash of PhenoFlashOverlay before opponent's 3D Card Flip effect mounts
+  const pendingOpponentFlip =
+    latestCastReveal &&
+    latestCastReveal.casterSeat !== mySeat &&
+    latestCastReveal.seq > completedFlipSeq &&
+    handledReleaseSeqRef.current < latestCastReveal.seq
+      ? latestCastReveal
+      : null;
+  const effectiveFlipEvent = activeFlipEvent ?? pendingOpponentFlip;
+
+  // Authoritative server-driven preview card data
+  const activePreview = match.activePreview;
+  const isPreviewHolding = Boolean(activePreview && !effectiveFlipEvent);
+  const amIPreviewCaster = Boolean(activePreview && activePreview.casterSeat === mySeat);
+  const phenoFlashData: PhenoFlashData | null = useMemo(() => {
+    if (!activePreview || effectiveFlipEvent) return null;
+    return {
+      id: `flash-${activePreview.seq}`,
+      casterName: activePreview.casterName,
+      opponentName: activePreview.opponentName,
+      spellName: activePreview.spellName,
+      element: activePreview.element,
+      mode: activePreview.mode,
+      isWall: activePreview.isWall,
+      wallStrength: activePreview.wallStrength,
+      clashPower: activePreview.clashPower,
+      isCounter: activePreview.isCounter,
+      stage1Form: activePreview.stage1Form,
+      stage2Form: activePreview.stage2Form,
+      totalDamage: activePreview.totalDamage,
+      statusLabel: activePreview.statusLabel,
+      penetration: activePreview.penetration,
+      durationSec: activePreview.durationSec,
+      roll: activePreview.roll,
+      requiredStability: activePreview.requiredStability,
+    };
+  }, [activePreview, effectiveFlipEvent]);
+
+  // Authoritative server-driven Time's Up Invalid / Non-Solid Glyph Deduction popup
+  const pendingDeduction = match.phase === 'timeout-deduction' ? match.pendingDeduction : null;
+  const isDeductionHolding = Boolean(pendingDeduction);
+  const deductionOverlayData: StabilityDeductionOverlayData | null = useMemo(() => {
+    if (!pendingDeduction) return null;
+    return {
+      id: `online-deduct-${pendingDeduction.seq}`,
+      playerName: pendingDeduction.playerName,
+      opponentName: pendingDeduction.opponentName,
+      isCounterMode: pendingDeduction.isCounterMode,
+      incomingSpellName: pendingDeduction.incomingSpellName,
+      deductedSlots: pendingDeduction.deductedSlots,
+      lostStabilityPercent: pendingDeduction.lostStabilityPercent,
+      originalPotentialPercent: pendingDeduction.originalPotentialPercent,
+      finalStabilityPercent: pendingDeduction.finalStabilityPercent,
+      salvagedSolid: pendingDeduction.salvagedSolid,
+    };
+  }, [pendingDeduction]);
+
   const isReactionWindow = match.phase === 'reaction-window' && Boolean(match.pendingIncoming);
   const amIReacting = isReactionWindow && match.reactingSeat === mySeat;
-  const isPreviewHolding = Boolean(pendingPreviewEvent && phenoFlash);
-  const amIPreviewCaster = Boolean(pendingPreviewEvent && pendingPreviewEvent.casterSeat === mySeat);
+  const isRoundConcluded =
+    match.phase === 'round-concluded' &&
+    Boolean(match.roundConcluded) &&
+    !effectiveFlipEvent &&
+    !isPreviewHolding &&
+    !arenaPlaybackActive;
 
   // If a player reconnects straight into reaction-window (no active flip/preview), open controls right away
   useEffect(() => {
     if (
       isReactionWindow &&
-      !activeFlipEvent &&
+      !effectiveFlipEvent &&
       !isPreviewHolding &&
       !arenaPlaybackActive &&
       !reactionControlsReady
     ) {
       setReactionControlsReady(true);
     }
-  }, [isReactionWindow, activeFlipEvent, isPreviewHolding, arenaPlaybackActive, reactionControlsReady]);
+  }, [isReactionWindow, effectiveFlipEvent, isPreviewHolding, arenaPlaybackActive, reactionControlsReady]);
 
   const defenceState: ArenaDefenceState = useMemo(() => {
     const inc = match.pendingIncoming?.contender;
     const secLeft = Math.max(0, Math.ceil(match.timerRemainingMs / 1000));
     return {
-      open: Boolean(amIReacting && inc && !activeFlipEvent && !isPreviewHolding && reactionControlsReady),
+      open: Boolean(
+        amIReacting &&
+          inc &&
+          !effectiveFlipEvent &&
+          !isPreviewHolding &&
+          reactionControlsReady &&
+          !reactionSubmitting,
+      ),
       defenderName: match.fighters[mySeat].name,
       secondsLeft: secLeft,
       totalSeconds: snapshot.settings.reactionWindowSec,
@@ -816,37 +942,42 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     match,
     mySeat,
     snapshot.settings,
-    activeFlipEvent,
+    effectiveFlipEvent,
     isPreviewHolding,
     reactionControlsReady,
+    reactionSubmitting,
   ]);
 
   // Do not show Victory banner until any final 3D flip, preview, or clash animation finishes!
   const winnerFighter =
     match.phase === 'victory' &&
     match.winnerSeat !== null &&
-    !activeFlipEvent &&
+    !effectiveFlipEvent &&
     !isPreviewHolding &&
     !arenaPlaybackActive
       ? arenaFighters[match.winnerSeat]
       : null;
 
-  // Decide which scene is currently on screen:
-  // 1) Keep ArenaScene UNMOUNTED while 3D card flip or untimed Attack Preview is open (zero PixiJS mount freeze!)
-  // 2) Victory, active Arena Playback, or Reaction Window (after preview dismissed) -> ArenaScene
-  // 3) Opponent drawing OR opponent card 3D-flipping on cast -> OpponentCardBackScene
+  // Scene routing:
+  // 1) Keep Drafting / Card-Back visible during 3D flip, preview lock, or timeout-deduction modal
+  // 2) Victory, active Arena Playback, Round Concluded pause, or Reaction Window -> ArenaScene
+  // 3) Opponent drawing / 3D card flip -> OpponentCardBackScene
   // 4) Local player drawing -> Drafting Table
   const showArenaScene =
-    !activeFlipEvent &&
+    !effectiveFlipEvent &&
     !isPreviewHolding &&
+    !isDeductionHolding &&
     (match.phase === 'victory' ||
       arenaPlaybackActive ||
+      isRoundConcluded ||
       (isReactionWindow && reactionControlsReady));
   const showOpponentCardScene =
-    Boolean(activeFlipEvent) || (!showArenaScene && !isPreviewHolding && isOpponentDraw);
+    Boolean(effectiveFlipEvent) ||
+    (!showArenaScene &&
+      !isPreviewHolding &&
+      (isOpponentDraw || (isDeductionHolding && pendingDeduction?.seat === oppSeat)));
 
   // Signal server `match:phase-ready` ONLY AFTER the active player's interactive UI is painted on screen!
-  // This guarantees Reaction Window, Counter Draw, and Draw timers NEVER tick before the screen loads.
   useEffect(() => {
     if (snapshot.status !== 'in-match') return;
 
@@ -855,7 +986,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       match.reactingSeat === mySeat &&
       showArenaScene &&
       defenceState.open &&
-      !activeFlipEvent &&
+      !effectiveFlipEvent &&
       !isPreviewHolding;
 
     const readyForDrawing =
@@ -863,8 +994,9 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       match.drawingSeat === mySeat &&
       !showArenaScene &&
       !showOpponentCardScene &&
-      !activeFlipEvent &&
-      !isPreviewHolding;
+      !effectiveFlipEvent &&
+      !isPreviewHolding &&
+      !isDeductionHolding;
 
     if (!readyForReaction && !readyForDrawing) return;
 
@@ -898,8 +1030,9 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     showArenaScene,
     showOpponentCardScene,
     defenceState.open,
-    activeFlipEvent,
+    effectiveFlipEvent,
     isPreviewHolding,
+    isDeductionHolding,
     socket,
   ]);
 
@@ -909,6 +1042,60 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       ? Math.max(0, Math.min(100, (match.timerRemainingMs / match.timerTotalMs) * 100))
       : 0;
   const isCounterDraft = match.phase === 'counter-draw';
+
+  // Clear, unambiguous phase pill for header feedback under latency
+  const phaseBadge = useMemo(() => {
+    if (effectiveFlipEvent) return { label: 'REVEALING CARD', cls: 'bg-[#fef3c7] text-[#92400e]' };
+    if (isPreviewHolding) {
+      return amIPreviewCaster
+        ? {
+            label: activePreview?.unlocked ? 'SWIPE TO UNLEASH' : 'PREVIEW LOCKED',
+            cls: activePreview?.unlocked
+              ? 'bg-[#dcfce7] text-[#15803d]'
+              : 'bg-[#fef3c7] text-[#92400e]',
+          }
+        : { label: 'STUDYING SPELL', cls: 'bg-[#e0e7ff] text-[#1e3a8a]' };
+    }
+    if (isDeductionHolding) return { label: "TIME'S UP", cls: 'bg-[#fee2e2] text-[#991b1b]' };
+    if (match.phase === 'victory') return { label: 'DUEL OVER', cls: 'bg-[#111] text-white' };
+    if (isRoundConcluded) return { label: 'ROUND COMPLETE', cls: 'bg-[#dcfce7] text-[#15803d]' };
+    if (isReactionWindow) {
+      return amIReacting
+        ? { label: 'COUNTER WINDOW', cls: 'bg-[#fee2e2] text-[#991b1b]' }
+        : { label: 'OPP REACTING', cls: 'bg-[#fef3c7] text-[#92400e]' };
+    }
+    if (isMyDraw) {
+      return isCounterDraft
+        ? { label: 'YOUR COUNTER', cls: 'bg-[#d62828] text-white' }
+        : { label: 'YOUR TURN', cls: mySeat === 0 ? 'bg-[#d62828] text-white' : 'bg-[#1d4ed8] text-white' };
+    }
+    if (isOpponentDraw) {
+      return isCounterDraft
+        ? { label: 'OPP COUNTERING', cls: 'bg-[#fef3c7] text-[#92400e]' }
+        : { label: 'OPP DRAWING', cls: 'bg-[#f4f4f5] text-[#111]' };
+    }
+    return { label: 'IN DUEL', cls: 'bg-[#f4f4f5] text-[#111]' };
+  }, [
+    effectiveFlipEvent,
+    isPreviewHolding,
+    amIPreviewCaster,
+    activePreview?.unlocked,
+    isDeductionHolding,
+    match.phase,
+    isRoundConcluded,
+    isReactionWindow,
+    amIReacting,
+    isMyDraw,
+    isCounterDraft,
+    mySeat,
+    isOpponentDraw,
+  ]);
+
+  const effectiveArenaActivePlayer: 0 | 1 =
+    arenaPerspectiveSeat ??
+    (isReactionWindow && match.pendingIncoming
+      ? match.pendingIncoming.attackerId
+      : match.activePlayer);
 
   const requestLeave = () => {
     if (match.phase === 'victory') {
@@ -942,13 +1129,33 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         </div>
       )}
 
+      {/* Synchronized Server-Authoritative Spell Card Preview (10s lock, Caster-only swipe) */}
       <PhenoFlashOverlay
-        data={phenoFlash}
+        data={phenoFlashData}
         maxDurationSec={0}
         canDismiss={amIPreviewCaster}
-        unlockDelaySec={previewUnlockDelaySec}
-        waitingForCasterName={pendingPreviewEvent?.casterName}
+        externalLockSecondsLeft={
+          activePreview ? Math.ceil(activePreview.lockRemainingMs / 1000) : 0
+        }
+        externalLockTotalSec={
+          activePreview ? Math.ceil(activePreview.lockTotalMs / 1000) : 10
+        }
+        deferHideUntilCleared
+        waitingForCasterName={activePreview?.casterName}
         onDismiss={handleCasterDismissPreview}
+      />
+
+      {/* Restored Time's Up Invalid / Non-Solid Glyph Deduction & Forfeit Round Popup */}
+      <StabilityDeductionOverlay
+        data={deductionOverlayData}
+        readOnly={Boolean(pendingDeduction && pendingDeduction.seat !== mySeat)}
+        autoResolveSecondsLeft={
+          pendingDeduction
+            ? Math.max(0, Math.ceil(pendingDeduction.autoResolveRemainingMs / 1000))
+            : undefined
+        }
+        submitting={deductionSubmitting}
+        onResolve={handleResolveDeduction}
       />
 
       <ErrorToastPopup
@@ -1000,237 +1207,254 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               (match.drawingSeat ?? match.activePlayer) === 0 ? 'bg-[#fff8f8]' : 'bg-[#f4f8ff]'
             }`}
           >
-          <div
-            aria-hidden="true"
-            className="w-full h-1.5 shrink-0"
-            style={{
-              backgroundColor:
-                (match.drawingSeat ?? match.activePlayer) === 0 ? '#d62828' : '#1d4ed8',
-            }}
-          />
+            <div
+              aria-hidden="true"
+              className="w-full h-1.5 shrink-0"
+              style={{
+                backgroundColor:
+                  (match.drawingSeat ?? match.activePlayer) === 0 ? '#d62828' : '#1d4ed8',
+              }}
+            />
 
-          {/* Online Match Header */}
-          <header className="w-full border-b-[3px] border-[#111] bg-white px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={requestLeave}
-                className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#fef2f2] text-[#d62828] inline-flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Leave</span>
-              </button>
-              <span className="font-px text-[8px] px-1.5 py-1 border-2 border-[#111] bg-[#111] text-white shrink-0">
-                ROOM {snapshot.code}
-              </span>
-              <span className="text-[17px] text-[#333] tabular-nums truncate">
-                <strong className="text-[#d62828]">{match.fighters[0].name}</strong>{' '}
-                {match.fighters[0].hp} HP ·{' '}
-                <strong className="text-[#1d4ed8]">{match.fighters[1].name}</strong>{' '}
-                {match.fighters[1].hp} HP
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={onOpenConcordance}
-                title="Sigil Concordance"
-                className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] inline-flex items-center gap-1 cursor-pointer"
-              >
-                <ConcordanceBookIcon className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Book</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleMute}
-                className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] cursor-pointer"
-              >
-                {muted ? 'SFX Off' : 'SFX On'}
-              </button>
-              <button
-                type="button"
-                onClick={onToggleFullscreen}
-                className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] inline-flex items-center gap-1 cursor-pointer"
-              >
-                <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </header>
-
-          {showOpponentCardScene ? (
-            <main className="flex-1 flex items-center justify-center p-3 sm:p-5">
-              <OpponentCardBackScene
-                opponentSeat={oppSeat}
-                opponentName={oppName}
-                isCounterDraft={isCounterDraft}
-                timerRemainingMs={match.timerRemainingMs}
-                timerTotalMs={match.timerTotalMs}
-                draft={match.opponentDraft}
-                fighters={match.fighters}
-                revealEvent={activeFlipEvent}
-                onRevealComplete={handleCardFlipComplete}
-              />
-            </main>
-          ) : (
-            <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-3 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              <div className="lg:col-span-6 flex flex-col items-center gap-3">
-                {/* Counter Mode Intel */}
-                {isCounterDraft && match.pendingIncoming && (
-                  <div className="w-full max-w-[360px] border-[3px] border-[#d62828] bg-[#fef2f2] px-3 py-2 pixel-shadow-sm">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-px text-[8.5px] text-[#d62828]">COUNTER MODE</span>
-                      <span className="font-px text-[8px] text-[#111] tabular-nums">
-                        PWR {match.pendingIncoming.contender.baseClashPower}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex items-center gap-1.5 text-[17px] text-[#111] font-bold">
-                      <ElementPixelIcon
-                        element={match.pendingIncoming.contender.element}
-                        className="w-4 h-4 shrink-0"
-                      />
-                      <span className="truncate">{match.pendingIncoming.contender.spellName}</span>
-                    </div>
-                    <div className="text-[15px] text-[#444]">
-                      {ELEMENT_VISUALS[match.pendingIncoming.contender.element].name} ·{' '}
-                      {FORM_SPECS[match.pendingIncoming.contender.stage1Form].displayLabel}
-                    </div>
-                  </div>
-                )}
-
-                {/* Authoritative Cast Timer */}
-                <div className="w-full max-w-[360px] border-[3px] border-[#111] bg-white px-3 py-2 pixel-shadow-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`font-px text-[8.5px] ${
-                        mySeat === 0 ? 'text-[#d62828]' : 'text-[#1d4ed8]'
-                      }`}
-                    >
-                      {isCounterDraft ? 'COUNTER TIMER' : 'YOUR TURN TO DRAW'}
-                    </span>
-                    <span
-                      className={`font-px text-[12px] tabular-nums ${
-                        match.timerPaused
-                          ? 'text-[#15803d]'
-                          : secLeft <= 6
-                            ? 'text-[#d62828]'
-                            : 'text-[#111]'
-                      }`}
-                    >
-                      {match.timerPaused ? `${secLeft}s · READY` : `${secLeft}s`}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-2.5 w-full border-2 border-[#111] bg-[#f4f4f5] overflow-hidden">
-                    <div
-                      className="h-full transition-[width] duration-100"
-                      style={{
-                        width: `${timerPct}%`,
-                        backgroundColor:
-                          secLeft <= 6 ? '#d62828' : mySeat === 0 ? '#d62828' : '#1d4ed8',
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {/* Spell Card with Compact Single-Row Overlaid Toolbar inside Drawing Pad */}
-                <SpellCard
-                  activePlayer={mySeat}
-                  strokes={strokes}
-                  reading={reading}
-                  glyph={glyph}
-                  movementMode={movementMode}
-                  modeSwapSeq={modeSwapSeq}
-                  wallStreak={match.fighters[mySeat].wallStreak}
-                  drawTool={drawTool}
-                  showGuides={showGuides}
-                  highlightedSlots={highlightedSlots}
-                  disabled={!isMyDraw || castSubmitting}
-                  shaking={false}
-                  slamming={castSubmitting}
-                  breaking={false}
-                  breakReason={null}
-                  onStrokesChange={(next) => dispatchHistory({ type: 'COMMIT', next })}
-                  onToggleMode={handleToggleMode}
-                  onPadInteract={() => setActiveIssueId(null)}
-                  canvasRef={padCanvasRef}
-                  toolbarOverlay={
-                    <FloatingDrawToolbar
-                      minimized={toolbarMinimized}
-                      disabled={!isMyDraw || castSubmitting}
-                      drawTool={drawTool}
-                      canUndo={history.past.length > 0}
-                      canRedo={history.future.length > 0}
-                      hasStrokes={strokes.length > 0}
-                      showGuides={showGuides}
-                      onToggleMinimized={() => {
-                        retroAudio.playToggle();
-                        setToolbarMinimized((v) => !v);
-                      }}
-                      onUndo={() => dispatchHistory({ type: 'UNDO' })}
-                      onRedo={() => dispatchHistory({ type: 'REDO' })}
-                      onToggleErase={() => {
-                        retroAudio.playToggle();
-                        setDrawTool((t) => (t === 'erase' ? 'draw' : 'erase'));
-                      }}
-                      onClear={() => {
-                        dispatchHistory({ type: 'COMMIT', next: [] });
-                        setActiveIssueId(null);
-                      }}
-                      onToggleGuides={() => setShowGuides((v) => !v)}
-                    />
-                  }
-                />
-
-                {/* Play Card CTA */}
+            {/* Online Match Header */}
+            <header className="w-full border-b-[3px] border-[#111] bg-white px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
-                  disabled={!isMyDraw || castSubmitting}
-                  onClick={handleSubmitCast}
-                  className={`pixel-btn w-full max-w-[360px] min-h-[52px] text-[10.5px] px-4 cursor-pointer disabled:opacity-50 ${
-                    glyph.solid
-                      ? mySeat === 0
-                        ? 'bg-[#d62828] hover:bg-[#b91c1c] text-white'
-                        : 'bg-[#1d4ed8] hover:bg-[#1e40af] text-white'
-                      : 'bg-[#f4f4f5] text-[#555]'
-                  }`}
+                  onClick={requestLeave}
+                  className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#fef2f2] text-[#d62828] inline-flex items-center gap-1 cursor-pointer shrink-0"
                 >
-                  {castSubmitting
-                    ? 'VERIFYING & CASTING…'
-                    : glyph.solid
-                      ? isCounterDraft
-                        ? `Unleash Counter (${glyph.stability.totalPercent}% Stable)`
-                        : `Play Card (${glyph.stability.totalPercent}% Stable)`
-                      : 'Fix Blocking Issues to Play'}
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Leave</span>
+                </button>
+                <span className="font-px text-[8px] px-1.5 py-1 border-2 border-[#111] bg-[#111] text-white shrink-0">
+                  ROOM {snapshot.code}
+                </span>
+                <span
+                  className={`hidden md:inline-block font-px text-[7.5px] px-2 py-1 border-2 border-[#111] whitespace-nowrap shrink-0 ${phaseBadge.cls}`}
+                >
+                  {phaseBadge.label}
+                </span>
+                <span className="text-[17px] text-[#333] tabular-nums truncate">
+                  <strong className="text-[#d62828]">{match.fighters[0].name}</strong>{' '}
+                  {match.fighters[0].hp} HP ·{' '}
+                  <strong className="text-[#1d4ed8]">{match.fighters[1].name}</strong>{' '}
+                  {match.fighters[1].hp} HP
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={onOpenConcordance}
+                  title="Sigil Concordance"
+                  className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ConcordanceBookIcon className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Book</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] cursor-pointer"
+                >
+                  {muted ? 'SFX Off' : 'SFX On'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleFullscreen}
+                  className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5" />
                 </button>
               </div>
+            </header>
 
-              <div className="lg:col-span-6 flex flex-col gap-4 pb-6">
-                <StabilityPreviewPanel glyph={glyph} castTimeSec={snapshot.settings.castTimeSec} />
-                <DiagnosticsTabs
-                  glyph={glyph}
-                  reading={reading}
-                  recognizerMode={recognizerMode}
-                  recognizerNote={recognizerNote}
-                  activeIssueId={activeIssueId}
-                  focusUserTabSeq={focusUserTabSeq}
-                  onSelectIssue={(iss) => setActiveIssueId(iss ? iss.id : null)}
-                  onLoadModelWeights={async () => ({
-                    ok: false,
-                    message: 'Server-verified model active during online duels.',
-                  })}
+            {showOpponentCardScene ? (
+              <main className="flex-1 flex items-center justify-center p-3 sm:p-5">
+                <OpponentCardBackScene
+                  opponentSeat={oppSeat}
+                  opponentName={oppName}
+                  isCounterDraft={isCounterDraft}
+                  timerRemainingMs={match.timerRemainingMs}
+                  timerTotalMs={match.timerTotalMs}
+                  timerPaused={match.timerPaused}
+                  draft={match.opponentDraft}
+                  fighters={match.fighters}
+                  revealEvent={effectiveFlipEvent}
+                  onRevealComplete={handleCardFlipComplete}
                 />
-                {/* Note: QuickStampBar is intentionally disabled in Online Duels (anti-cheat) */}
-              </div>
-            </main>
-          )}
+              </main>
+            ) : (
+              <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-3 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <div className="lg:col-span-6 flex flex-col items-center gap-3">
+                  {/* Counter Mode Intel */}
+                  {isCounterDraft && match.pendingIncoming && (
+                    <div className="w-full max-w-[360px] border-[3px] border-[#d62828] bg-[#fef2f2] px-3 py-2 pixel-shadow-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-px text-[8.5px] text-[#d62828]">COUNTER MODE</span>
+                        <span className="font-px text-[8px] text-[#111] tabular-nums">
+                          PWR {match.pendingIncoming.contender.baseClashPower}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center gap-1.5 text-[17px] text-[#111] font-bold">
+                        <ElementPixelIcon
+                          element={match.pendingIncoming.contender.element}
+                          className="w-4 h-4 shrink-0"
+                        />
+                        <span className="truncate">{match.pendingIncoming.contender.spellName}</span>
+                      </div>
+                      <div className="text-[15px] text-[#444]">
+                        {ELEMENT_VISUALS[match.pendingIncoming.contender.element].name} ·{' '}
+                        {FORM_SPECS[match.pendingIncoming.contender.stage1Form].displayLabel}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Authoritative Cast Timer */}
+                  <div className="w-full max-w-[360px] border-[3px] border-[#111] bg-white px-3 py-2 pixel-shadow-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`font-px text-[8.5px] whitespace-nowrap ${
+                            mySeat === 0 ? 'text-[#d62828]' : 'text-[#1d4ed8]'
+                          }`}
+                        >
+                          {isCounterDraft ? 'COUNTER TIMER' : 'YOUR TURN TO DRAW'}
+                        </span>
+                        {!isCounterDraft && match.lastStunAppliedSec > 0 && (
+                          <span className="font-px text-[7.5px] px-1.5 py-0.5 border border-[#d62828] bg-[#fef2f2] text-[#d62828] whitespace-nowrap">
+                            -{formatSecondsShort(match.lastStunAppliedSec)} STUN
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`font-px text-[12px] tabular-nums whitespace-nowrap shrink-0 ${
+                          match.timerPaused
+                            ? 'text-[#15803d]'
+                            : secLeft <= 6
+                              ? 'text-[#d62828]'
+                              : 'text-[#111]'
+                        }`}
+                      >
+                        {match.timerPaused ? `${secLeft}s · READY` : `${secLeft}s`}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-2.5 w-full border-2 border-[#111] bg-[#f4f4f5] overflow-hidden">
+                      <div
+                        className="h-full transition-[width] duration-100"
+                        style={{
+                          width: `${timerPct}%`,
+                          backgroundColor:
+                            secLeft <= 6 ? '#d62828' : mySeat === 0 ? '#d62828' : '#1d4ed8',
+                        }}
+                      />
+                    </div>
+                    {castSubmitting && (
+                      <div className="mt-1.5 font-px text-[8px] text-[#1d4ed8]">
+                        VERIFYING GLYPH &amp; ROLLING STABILITY ON SERVER…
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Spell Card with Compact Single-Row Overlaid Toolbar inside Drawing Pad */}
+                  <SpellCard
+                    activePlayer={mySeat}
+                    strokes={strokes}
+                    reading={reading}
+                    glyph={glyph}
+                    movementMode={movementMode}
+                    modeSwapSeq={modeSwapSeq}
+                    wallStreak={match.fighters[mySeat].wallStreak}
+                    drawTool={drawTool}
+                    showGuides={showGuides}
+                    highlightedSlots={highlightedSlots}
+                    disabled={!isMyDraw || castSubmitting}
+                    shaking={false}
+                    slamming={castSubmitting}
+                    breaking={false}
+                    breakReason={null}
+                    onStrokesChange={(next) => dispatchHistory({ type: 'COMMIT', next })}
+                    onToggleMode={handleToggleMode}
+                    onPadInteract={() => setActiveIssueId(null)}
+                    canvasRef={padCanvasRef}
+                    toolbarOverlay={
+                      <FloatingDrawToolbar
+                        minimized={toolbarMinimized}
+                        disabled={!isMyDraw || castSubmitting}
+                        drawTool={drawTool}
+                        canUndo={history.past.length > 0}
+                        canRedo={history.future.length > 0}
+                        hasStrokes={strokes.length > 0}
+                        showGuides={showGuides}
+                        onToggleMinimized={() => {
+                          retroAudio.playToggle();
+                          setToolbarMinimized((v) => !v);
+                        }}
+                        onUndo={() => dispatchHistory({ type: 'UNDO' })}
+                        onRedo={() => dispatchHistory({ type: 'REDO' })}
+                        onToggleErase={() => {
+                          retroAudio.playToggle();
+                          setDrawTool((t) => (t === 'erase' ? 'draw' : 'erase'));
+                        }}
+                        onClear={() => {
+                          dispatchHistory({ type: 'COMMIT', next: [] });
+                          setActiveIssueId(null);
+                        }}
+                        onToggleGuides={() => setShowGuides((v) => !v)}
+                      />
+                    }
+                  />
+
+                  {/* Play Card CTA */}
+                  <button
+                    type="button"
+                    disabled={!isMyDraw || castSubmitting}
+                    onClick={handleSubmitCast}
+                    className={`pixel-btn w-full max-w-[360px] min-h-[52px] text-[10.5px] px-4 cursor-pointer disabled:opacity-50 ${
+                      glyph.solid
+                        ? mySeat === 0
+                          ? 'bg-[#d62828] hover:bg-[#b91c1c] text-white'
+                          : 'bg-[#1d4ed8] hover:bg-[#1e40af] text-white'
+                        : 'bg-[#f4f4f5] text-[#555]'
+                    }`}
+                  >
+                    {castSubmitting
+                      ? 'VERIFYING & CASTING…'
+                      : glyph.solid
+                        ? isCounterDraft
+                          ? `Unleash Counter (${glyph.stability.totalPercent}% Stable)`
+                          : `Play Card (${glyph.stability.totalPercent}% Stable)`
+                        : 'Fix Blocking Issues to Play'}
+                  </button>
+                </div>
+
+                <div className="lg:col-span-6 flex flex-col gap-4 pb-6">
+                  <StabilityPreviewPanel glyph={glyph} castTimeSec={snapshot.settings.castTimeSec} />
+                  <DiagnosticsTabs
+                    glyph={glyph}
+                    reading={reading}
+                    recognizerMode={recognizerMode}
+                    recognizerNote={recognizerNote}
+                    activeIssueId={activeIssueId}
+                    focusUserTabSeq={focusUserTabSeq}
+                    onSelectIssue={(iss) => setActiveIssueId(iss ? iss.id : null)}
+                    onLoadModelWeights={async () => ({
+                      ok: false,
+                      message: 'Server-verified model active during online duels.',
+                    })}
+                  />
+                </div>
+              </main>
+            )}
           </section>
 
-          {/* PANEL 2 (RIGHT): PRE-MOUNTED PERSISTENT ARENA SCENE (REACTION / CLASH / VICTORY) */}
+          {/* PANEL 2 (RIGHT): PRE-MOUNTED PERSISTENT ARENA SCENE (REACTION / CLASH / ROUND COMPLETE / VICTORY) */}
           <div className="flex-none w-screen h-full relative">
             <ArenaScene
               active={showArenaScene}
               fighters={displayedFighters}
-              activePlayer={match.activePlayer}
+              activePlayer={effectiveArenaActivePlayer}
               castingPlayer={castingPlayer}
               hitPlayer={hitPlayer}
               hitSeq={hitSeq}
@@ -1238,24 +1462,28 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               flashArena={flashArena}
               cameraShake={cameraShake}
               sceneCut={null}
-              transientCaption={
-                transientCaption ??
-                (isReactionWindow && !amIReacting
-                  ? match.timerPaused
-                    ? `Waiting for ${oppName} to react…`
-                    : `Waiting for ${oppName} to react (${secLeft}s)…`
-                  : null)
-              }
+              transientCaption={transientCaption}
               actionVisual={actionVisual}
               clashVisual={clashVisual}
-              hideCharacters={false}
+              hideCharacters={Boolean(clashVisual)}
               floatingTexts={floatingTexts}
               defenceState={defenceState}
-              nextTurnPrompt={{ open: false, nextPlayerId: 0, nextPlayerName: '' }}
+              nextTurnPrompt={{
+                open: Boolean(
+                  isRoundConcluded &&
+                    match.roundConcluded &&
+                    match.roundConcluded.nextPlayerSeat === mySeat &&
+                    !proceedSubmitting,
+                ),
+                nextPlayerId: match.roundConcluded?.nextPlayerSeat ?? 0,
+                nextPlayerName: match.roundConcluded?.nextPlayerName ?? 'Next Player',
+              }}
               winner={winnerFighter}
               isFullscreen={isFullscreen}
               onToggleFullscreen={onToggleFullscreen}
               onCounterCast={() => {
+                if (reactionSubmitting) return;
+                setReactionSubmitting(true);
                 clearPlaybackTimers();
                 setArenaPlaybackActive(false);
                 setReactionControlsReady(false);
@@ -1263,13 +1491,88 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 socket.send({ type: 'match:reaction-choice', choice: 'counter' });
               }}
               onTakeHit={() => {
+                if (reactionSubmitting) return;
+                setReactionSubmitting(true);
                 setReactionControlsReady(false);
                 socket.send({ type: 'match:reaction-choice', choice: 'take-hit' });
               }}
-              onProceedNextTurn={() => {}}
+              onProceedNextTurn={handleProceedNextTurn}
               onRestart={() => socket.send({ type: 'match:rematch' })}
               onGoHome={requestLeave}
             />
+
+            {/* Arena Round Summary Banner during Post-Round Pause (never overlaps Clash or Preview) */}
+            {showArenaScene &&
+              isRoundConcluded &&
+              match.roundConcluded &&
+              !clashVisual &&
+              !winnerFighter && (
+                <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,520px)]">
+                  <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3 pixel-shadow text-center">
+                    <div className="font-px text-[10px] sm:text-[11px] text-[#111]">
+                      {match.roundConcluded.summaryTitle}
+                    </div>
+                    <p className="mt-1 text-[17px] text-[#333] leading-snug">
+                      {match.roundConcluded.summaryDetail}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+            {/* Waiting Player Bottom Status Plate during Post-Round Pause (or while Proceed is syncing) */}
+            {showArenaScene &&
+              isRoundConcluded &&
+              match.roundConcluded &&
+              !winnerFighter &&
+              (match.roundConcluded.nextPlayerSeat !== mySeat || proceedSubmitting) && (
+                <div className="absolute left-1/2 bottom-6 -translate-x-1/2 z-30 w-[min(92vw,440px)]">
+                  <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3.5 pixel-shadow text-center">
+                    <div className="font-px text-[9px] text-[#111]">
+                      {proceedSubmitting
+                        ? 'STARTING NEXT TURN…'
+                        : `WAITING FOR ${match.roundConcluded.nextPlayerName.toUpperCase()}…`}
+                    </div>
+                    <div className="text-[16px] text-[#555] mt-1">
+                      {proceedSubmitting
+                        ? 'Syncing drafting table with server'
+                        : `Round paused until ${match.roundConcluded.nextPlayerName} clicks Proceed`}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+            {/* Clear Bottom Status Plate for Attacker Waiting on Defender's Reaction Window (or while Defender choice sends) */}
+            {showArenaScene &&
+              isReactionWindow &&
+              reactionControlsReady &&
+              !winnerFighter &&
+              (!amIReacting || reactionSubmitting) && (
+                <div className="absolute left-1/2 bottom-6 -translate-x-1/2 z-30 w-[min(92vw,440px)]">
+                  <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3 pixel-shadow space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-px text-[9px] text-[#111] truncate">
+                        {reactionSubmitting
+                          ? 'SENDING REACTION…'
+                          : `WAITING FOR ${oppName.toUpperCase()} TO REACT`}
+                      </span>
+                      <span className="font-px text-[10px] text-[#d62828] tabular-nums shrink-0">
+                        {match.timerPaused ? `${secLeft}s · SYNC` : `${secLeft}s`}
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full border-2 border-[#111] bg-[#f4f4f5] overflow-hidden">
+                      <div
+                        className="h-full bg-[#111] transition-[width] duration-150"
+                        style={{ width: `${timerPct}%` }}
+                      />
+                    </div>
+                    <div className="text-[15px] text-[#555]">
+                      {reactionSubmitting
+                        ? 'Syncing with server…'
+                        : `${oppName} is deciding whether to Counter Cast or Take Hit`}
+                    </div>
+                  </div>
+                </div>
+              )}
           </div>
         </div>
       </div>

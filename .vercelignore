@@ -1,0 +1,9 @@
+server.ts
+server.js
+server/
+deploy/
+.aistudio/
+firebase.json
+firebase-blueprint.json
+firestore.rules
+firestore.rules.test.ts

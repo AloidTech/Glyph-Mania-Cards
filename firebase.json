@@ -1,0 +1,8 @@
+{
+  "firestore": {
+    "databaseId": "ai-studio-blueprint-cf6df2ef-50f7-4b43-9fa3-51dc9e0739fa",
+    "rules": "firestore.rules",
+    "edition": "ENTERPRISE",
+    "dataAccessMode": "FIRESTORE_NATIVE"
+  }
+}

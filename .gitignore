@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+!**/.env*.example
+.vercel/
+server.js
+.aistudio/
+.agents/
+.antigravity/
+.vscode/

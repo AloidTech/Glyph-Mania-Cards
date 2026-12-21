@@ -1,3 +1,4 @@
+import type { DeductedSigilInfo } from './glyphResolver';
 import type {
   ClashContender,
   ClashResolution,
@@ -15,6 +16,8 @@ export type OnlineMatchPhase =
   | 'draw'
   | 'reaction-window'
   | 'counter-draw'
+  | 'timeout-deduction'
+  | 'round-concluded'
   | 'victory';
 
 export interface LobbySettings {
@@ -22,7 +25,7 @@ export interface LobbySettings {
   maxHp: 60 | 100 | 150;
   castTimeSec: 15 | 20 | 30 | 45 | 60;
   counterTimeSec: 10 | 15 | 20 | 30;
-  reactionWindowSec: 5 | 10 | 15;
+  reactionWindowSec: 10 | 15 | 20;
 }
 
 export const DEFAULT_LOBBY_SETTINGS: LobbySettings = {
@@ -97,6 +100,55 @@ export interface DisconnectPauseState {
   waitingExtended: boolean;
 }
 
+export interface OnlineActivePreviewState {
+  seq: number;
+  casterSeat: 0 | 1;
+  casterName: string;
+  opponentName: string;
+  isCounter: boolean;
+  lockRemainingMs: number;
+  lockTotalMs: number;
+  unlocked: boolean;
+  spellName: string;
+  element: ElementId;
+  mode: MovementMode;
+  isWall: boolean;
+  wallStrength: number;
+  clashPower: number;
+  stage1Form: FormKey | 'base';
+  stage2Form: FormKey | null;
+  totalDamage: number;
+  statusLabel: string;
+  penetration: number;
+  durationSec: number;
+  roll: number;
+  requiredStability: number;
+}
+
+export interface OnlineTimeoutDeductionState {
+  seq: number;
+  seat: 0 | 1;
+  playerName: string;
+  opponentName: string;
+  isCounterMode: boolean;
+  incomingSpellName?: string;
+  deductedSlots: DeductedSigilInfo[];
+  lostStabilityPercent: number;
+  originalPotentialPercent: number;
+  finalStabilityPercent: number;
+  salvagedSolid: boolean;
+  autoResolveRemainingMs: number;
+  autoResolveTotalMs: number;
+}
+
+export interface OnlineRoundConcludedState {
+  seq: number;
+  nextPlayerSeat: 0 | 1;
+  nextPlayerName: string;
+  summaryTitle: string;
+  summaryDetail: string;
+}
+
 export interface OnlineMatchSnapshot {
   phase: OnlineMatchPhase;
   turnNumber: number;
@@ -111,9 +163,17 @@ export interface OnlineMatchSnapshot {
   timerPaused: boolean;
   /** Monotonic server event sequence number for synchronizing phase-ready handshakes. */
   eventSeq: number;
+  /** Stun penalty (seconds) deducted at the start of the current turn, if any. */
+  lastStunAppliedSec: number;
   fighters: [OnlineFighterSnapshot, OnlineFighterSnapshot];
   pendingIncoming: OnlinePendingIncoming | null;
   opponentDraft: OpponentDraftState;
+  /** Server-authoritative synchronized Spell Card Preview state (10s lock, caster-only swipe). */
+  activePreview: OnlineActivePreviewState | null;
+  /** Server-authoritative Time's Up Invalid/Non-Solid Glyph Deduction popup state. */
+  pendingDeduction: OnlineTimeoutDeductionState | null;
+  /** Server-authoritative post-round pause waiting for the next player's button press. */
+  roundConcluded: OnlineRoundConcludedState | null;
   winnerSeat: 0 | 1 | null;
   winReason: 'ko' | 'forfeit' | null;
 }
@@ -202,7 +262,21 @@ export type ServerWsMessage =
       timerPaused?: boolean;
     }
   | { type: 'match:cast-reveal'; event: CastRevealEvent }
-  | { type: 'match:preview-released'; seq: number }
+  | { type: 'match:cast-rejected'; message: string }
+  | {
+      type: 'match:preview-tick';
+      seq: number;
+      lockRemainingMs: number;
+      lockTotalMs: number;
+      unlocked: boolean;
+    }
+  | { type: 'match:preview-released'; seq: number; event?: CastRevealEvent; snapshot: RoomSnapshot }
+  | {
+      type: 'match:deduction-tick';
+      seq: number;
+      autoResolveRemainingMs: number;
+      autoResolveTotalMs: number;
+    }
   | { type: 'match:direct-hit'; event: DirectHitEvent }
   | { type: 'room:disconnect-pause'; pause: DisconnectPauseState; snapshot: RoomSnapshot }
   | { type: 'room:reconnected'; reconnectedSeat: 0 | 1; reconnectedName: string; snapshot: RoomSnapshot }
@@ -221,6 +295,8 @@ export type ClientWsMessage =
   | { type: 'match:draft-progress'; strokes: Stroke[]; movementMode: MovementMode }
   | { type: 'match:submit-cast'; strokes: Stroke[]; movementMode: MovementMode }
   | { type: 'match:release-preview'; seq: number }
+  | { type: 'match:deduction-choice'; seq: number; choice: 'cast' | 'pass' }
+  | { type: 'match:proceed-next-turn'; seq: number }
   | { type: 'match:reaction-choice'; choice: 'take-hit' | 'counter' }
   | { type: 'match:phase-ready'; phase: OnlineMatchPhase; seq: number }
   | { type: 'match:keep-waiting' }

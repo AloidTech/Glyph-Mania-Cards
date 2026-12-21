@@ -9,15 +9,74 @@ import type {
 export interface SessionJoinResponse {
   snapshot: RoomSnapshot;
   wsTicket: string;
+  sessionToken?: string;
 }
+
+const SESSION_TOKEN_STORAGE_KEY = 'glyph_mania_mp_session';
 
 const COMMON_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json',
   'X-Requested-With': 'GlyphMania',
 };
 
+function loadStoredSessionToken(): string | null {
+  try {
+    const token = window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+    return token && token.trim().length > 0 ? token.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredSessionToken(token: string): void {
+  try {
+    window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearStoredSessionToken(): void {
+  try {
+    window.sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function getApiBaseUrl(): string {
+  const raw = import.meta.env.VITE_API_BASE_URL as string | undefined;
+  return raw ? raw.trim().replace(/\/+$/, '') : '';
+}
+
+function getWsUrl(wsTicket: string): string {
+  const explicitWs = import.meta.env.VITE_WS_BASE_URL as string | undefined;
+  let base = explicitWs ? explicitWs.trim().replace(/\/+$/, '') : '';
+  if (!base) {
+    const apiBase = getApiBaseUrl();
+    if (apiBase) {
+      base = apiBase.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+    } else {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      base = `${proto}//${window.location.host}`;
+    }
+  }
+  return `${base}/ws/multiplayer?ticket=${encodeURIComponent(wsTicket)}`;
+}
+
+function buildHeaders(includeSession = true): Record<string, string> {
+  const headers: Record<string, string> = { ...COMMON_HEADERS };
+  if (includeSession) {
+    const token = loadStoredSessionToken();
+    if (token) {
+      headers['X-Session-Token'] = token;
+    }
+  }
+  return headers;
+}
+
 export async function fetchPublicRooms(): Promise<PublicRoomListing[]> {
-  const res = await fetch('/api/multiplayer/rooms', { credentials: 'include' });
+  const res = await fetch(`${getApiBaseUrl()}/api/multiplayer/rooms`, { credentials: 'include' });
   if (!res.ok) throw new Error('Could not load public matches.');
   const data = (await res.json()) as { rooms?: PublicRoomListing[] };
   return Array.isArray(data.rooms) ? data.rooms : [];
@@ -28,15 +87,18 @@ export async function createOnlineRoom(params: {
   uid: string | null;
   settings?: Partial<LobbySettings>;
 }): Promise<SessionJoinResponse> {
-  const res = await fetch('/api/multiplayer/create', {
+  const res = await fetch(`${getApiBaseUrl()}/api/multiplayer/create`, {
     method: 'POST',
     credentials: 'include',
-    headers: COMMON_HEADERS,
+    headers: buildHeaders(false),
     body: JSON.stringify(params),
   });
   const data = (await res.json()) as SessionJoinResponse & { error?: string };
   if (!res.ok) {
     throw new Error(data.error || 'Could not create match.');
+  }
+  if (data.sessionToken) {
+    saveStoredSessionToken(data.sessionToken);
   }
   return data;
 }
@@ -46,38 +108,46 @@ export async function joinOnlineRoom(params: {
   nickname: string;
   uid: string | null;
 }): Promise<SessionJoinResponse> {
-  const res = await fetch('/api/multiplayer/join', {
+  const res = await fetch(`${getApiBaseUrl()}/api/multiplayer/join`, {
     method: 'POST',
     credentials: 'include',
-    headers: COMMON_HEADERS,
+    headers: buildHeaders(true),
     body: JSON.stringify(params),
   });
   const data = (await res.json()) as SessionJoinResponse & { error?: string };
   if (!res.ok) {
     throw new Error(data.error || 'Could not join room.');
   }
+  if (data.sessionToken) {
+    saveStoredSessionToken(data.sessionToken);
+  }
   return data;
 }
 
 export async function resumeOnlineSession(): Promise<SessionJoinResponse | null> {
-  const res = await fetch('/api/multiplayer/resume', {
+  const res = await fetch(`${getApiBaseUrl()}/api/multiplayer/resume`, {
     method: 'POST',
     credentials: 'include',
-    headers: COMMON_HEADERS,
+    headers: buildHeaders(true),
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    clearStoredSessionToken();
+    return null;
+  }
   return (await res.json()) as SessionJoinResponse;
 }
 
 export async function leaveOnlineSessionHttp(): Promise<void> {
   try {
-    await fetch('/api/multiplayer/leave', {
+    await fetch(`${getApiBaseUrl()}/api/multiplayer/leave`, {
       method: 'POST',
       credentials: 'include',
-      headers: COMMON_HEADERS,
+      headers: buildHeaders(true),
     });
   } catch {
     // Ignore network errors when leaving
+  } finally {
+    clearStoredSessionToken();
   }
 }
 
@@ -112,8 +182,7 @@ export class MultiplayerSocketClient {
 
   private openSocket(wsTicket: string, initialStatus: ConnectionState): void {
     this.onStatusCb?.(initialStatus);
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/ws/multiplayer?ticket=${encodeURIComponent(wsTicket)}`;
+    const url = getWsUrl(wsTicket);
     const ws = new WebSocket(url);
     this.ws = ws;
 

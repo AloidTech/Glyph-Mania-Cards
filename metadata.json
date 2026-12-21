@@ -1,6 +1,1 @@
-{
-  "name": "Glyph Mania",
-  "description": "Draw spell glyphs on retro paper cards to assemble two-stage elemental phenomena and battle in a 2D pixel-art wizard arena.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
+{"name":"Blueprint","description":"Draw spell glyphs on retro paper cards to assemble two-stage elemental phenomena and battle in a 2D pixel-art wizard arena.","requestFramePermissions":[],"majorCapabilities":["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]}

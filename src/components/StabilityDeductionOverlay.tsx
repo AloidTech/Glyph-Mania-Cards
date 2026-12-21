@@ -18,6 +18,12 @@ export interface StabilityDeductionOverlayData {
 
 interface StabilityDeductionOverlayProps {
   data: StabilityDeductionOverlayData | null;
+  /** True when viewing the opponent's timeout deduction (read-only status modal). */
+  readOnly?: boolean;
+  /** Optional server auto-forfeit countdown seconds (online anti-AFK protection). */
+  autoResolveSecondsLeft?: number;
+  /** Disables buttons while sending choice to server. */
+  submitting?: boolean;
   onResolve: (choice: StabilityDeductionChoice) => void;
 }
 
@@ -25,6 +31,9 @@ const fmtPct = (v: number) => (Number.isInteger(v) ? `${v}%` : `${v.toFixed(1)}%
 
 export const StabilityDeductionOverlay: React.FC<StabilityDeductionOverlayProps> = ({
   data,
+  readOnly = false,
+  autoResolveSecondsLeft,
+  submitting = false,
   onResolve,
 }) => {
   if (!data) return null;
@@ -120,40 +129,76 @@ export const StabilityDeductionOverlay: React.FC<StabilityDeductionOverlayProps>
         {/* Outcome Notice + Interactive Action Choices (stays open until user clicks) */}
         <div className="px-4 py-3.5 border-t-[3px] border-[#111] bg-[#fafafa] space-y-3">
           <p className="text-[17px] text-[#333] leading-snug">
-            {data.salvagedSolid
-              ? `After pruning invalid slots, your remaining glyph is solid at ${fmtPct(data.finalStabilityPercent)} stability. Choose whether to cast it or forfeit.`
-              : data.isCounterMode
-                ? `No valid Element core remained to counter. ${data.incomingSpellName ?? 'The incoming spell'} will resolve unopposed.`
-                : `No valid Element core remained on the card. Turn will pass to ${data.opponentName}.`}
+            {readOnly
+              ? data.salvagedSolid
+                ? `${data.playerName}'s time expired with an unsolid glyph. Invalid sigils were pruned to ${fmtPct(data.finalStabilityPercent)} stability — waiting for ${data.playerName} to Cast Salvaged or Forfeit.`
+                : data.isCounterMode
+                  ? `${data.playerName}'s counter timer expired with no valid Element core. ${data.incomingSpellName ?? 'Your spell'} will resolve unopposed once they confirm.`
+                  : `${data.playerName}'s timer expired with no valid Element core — round forfeited. Waiting for ${data.playerName} to confirm.`
+              : data.salvagedSolid
+                ? `After pruning invalid slots, your remaining glyph is solid at ${fmtPct(data.finalStabilityPercent)} stability. Choose whether to cast it or forfeit.`
+                : data.isCounterMode
+                  ? `No valid Element core remained to counter. ${data.incomingSpellName ?? 'The incoming spell'} will resolve unopposed.`
+                  : `No valid Element core remained on the card. Round forfeited — turn will pass to ${data.opponentName}.`}
           </p>
 
-          {data.salvagedSolid ? (
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => onResolve('cast')}
-                className="pixel-btn flex-1 bg-[#111] text-white hover:bg-[#27272a] text-[9px] min-h-[46px] px-3 whitespace-nowrap cursor-pointer"
-              >
-                Cast Salvaged ({fmtPct(data.finalStabilityPercent)})
-              </button>
-              <button
-                type="button"
-                onClick={() => onResolve('pass')}
-                className="pixel-btn bg-white text-[#111] hover:bg-[#f4f4f5] text-[9px] min-h-[46px] px-3 whitespace-nowrap cursor-pointer"
-              >
-                {data.isCounterMode ? 'Yield Counter' : 'Forfeit Turn'}
-              </button>
+          {readOnly ? (
+            <div className="w-full border-[3px] border-[#111] bg-white px-3.5 py-2.5 flex items-center justify-between gap-2 tabular-nums">
+              <span className="font-px text-[8.5px] text-[#111] truncate">
+                WAITING FOR {data.playerName.toUpperCase()}…
+              </span>
+              {autoResolveSecondsLeft !== undefined && (
+                <span className="font-px text-[8px] text-[#555] whitespace-nowrap shrink-0">
+                  Auto-continue {autoResolveSecondsLeft}s
+                </span>
+              )}
+            </div>
+          ) : data.salvagedSolid ? (
+            <div className="space-y-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => onResolve('cast')}
+                  className="pixel-btn flex-1 bg-[#111] text-white hover:bg-[#27272a] text-[9px] min-h-[46px] px-3 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                >
+                  {submitting ? 'Sending…' : `Cast Salvaged (${fmtPct(data.finalStabilityPercent)})`}
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => onResolve('pass')}
+                  className="pixel-btn bg-white text-[#111] hover:bg-[#f4f4f5] text-[9px] min-h-[46px] px-3 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                >
+                  {data.isCounterMode ? 'Yield Counter' : 'Forfeit Round'}
+                </button>
+              </div>
+              {autoResolveSecondsLeft !== undefined && (
+                <div className="text-right text-[14px] text-[#666] tabular-nums">
+                  Auto-forfeits in {autoResolveSecondsLeft}s if no choice is made
+                </div>
+              )}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => onResolve('pass')}
-              className="pixel-btn w-full bg-[#111] text-white hover:bg-[#27272a] text-[9.5px] min-h-[46px] px-4 whitespace-nowrap cursor-pointer"
-            >
-              {data.isCounterMode
-                ? 'Continue to Arena →'
-                : `Pass Turn to ${data.opponentName} →`}
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => onResolve('pass')}
+                className="pixel-btn w-full bg-[#111] text-white hover:bg-[#27272a] text-[9.5px] min-h-[46px] px-4 whitespace-nowrap cursor-pointer disabled:opacity-50"
+              >
+                {submitting
+                  ? 'Sending…'
+                  : data.isCounterMode
+                    ? 'Forfeit Counter & Continue to Arena →'
+                    : `Forfeit Round & Pass to ${data.opponentName} →`}
+              </button>
+              {autoResolveSecondsLeft !== undefined && (
+                <div className="text-right text-[14px] text-[#666] tabular-nums">
+                  Auto-continues in {autoResolveSecondsLeft}s
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>
