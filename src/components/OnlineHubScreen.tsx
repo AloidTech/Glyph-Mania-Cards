@@ -11,6 +11,7 @@ interface OnlineHubScreenProps {
   playerProfile: PlayerProfile | null;
   authBusy: boolean;
   initialJoinCode?: string;
+  reconnectRoomCode?: string | null;
   busyAction: string | null;
   errorMessage: string | null;
   onChangeNickname: (next: string) => void;
@@ -18,6 +19,8 @@ interface OnlineHubScreenProps {
   onGoogleSignOut: () => void;
   onCreateRoom: (settings: Partial<LobbySettings>) => void;
   onJoinRoom: (code: string) => void;
+  onReconnectRoom?: () => void;
+  onDismissReconnect?: () => void;
   onBackHome: () => void;
   onClearError: () => void;
 }
@@ -30,6 +33,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
   playerProfile,
   authBusy,
   initialJoinCode = '',
+  reconnectRoomCode = null,
   busyAction,
   errorMessage,
   onChangeNickname,
@@ -37,6 +41,8 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
   onGoogleSignOut,
   onCreateRoom,
   onJoinRoom,
+  onReconnectRoom,
+  onDismissReconnect,
   onBackHome,
   onClearError,
 }) => {
@@ -177,6 +183,40 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-[1040px] mx-auto px-3 sm:px-5 py-4 flex flex-col gap-4">
+        {reconnectRoomCode && onReconnectRoom && (
+          <div className="border-[3px] border-[#15803d] bg-[#f0fdf4] px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 pixel-shadow-sm">
+            <div className="min-w-0">
+              <div className="font-px text-[9.5px] text-[#15803d]">
+                ACTIVE SESSION · ROOM {reconnectRoomCode}
+              </div>
+              <p className="text-[17px] text-[#14532d] leading-snug mt-0.5">
+                Disconnected mid-match? Jump right back into your seat.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={Boolean(busyAction)}
+                onClick={onReconnectRoom}
+                className="pixel-btn text-[8.5px] px-3 py-2 bg-[#15803d] hover:bg-[#166534] text-white cursor-pointer disabled:opacity-50"
+              >
+                {busyAction === 'resume' ? 'Reconnecting…' : 'Reconnect'}
+              </button>
+              {onDismissReconnect && (
+                <button
+                  type="button"
+                  disabled={Boolean(busyAction)}
+                  onClick={onDismissReconnect}
+                  title="Dismiss saved session"
+                  className="font-px text-[8px] px-2 py-2 border-2 border-[#15803d] bg-white text-[#15803d] cursor-pointer disabled:opacity-50"
+                >
+                  X
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {errorMessage && (
           <div className="border-[3px] border-[#d62828] bg-[#fef2f2] px-3.5 py-2.5 flex items-center justify-between gap-3 pixel-shadow-red">
             <span className="text-[18px] text-[#991b1b]">{errorMessage}</span>

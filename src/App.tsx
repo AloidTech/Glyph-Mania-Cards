@@ -66,8 +66,10 @@ import {
   updatePlayerNickname,
 } from './services/firebase';
 import {
+  clearSavedSession,
   type ConnectionState,
   createOnlineRoom,
+  getSavedReconnectRoomCode,
   joinOnlineRoom,
   leaveOnlineSessionHttp,
   MultiplayerSocketClient,
@@ -389,6 +391,9 @@ export default function App() {
     mpSocketRef.current = new MultiplayerSocketClient();
   }
   const [roomSnapshot, setRoomSnapshot] = useState<RoomSnapshot | null>(null);
+  const [savedReconnectRoomCode, setSavedReconnectRoomCode] = useState<string | null>(() =>
+    getSavedReconnectRoomCode(),
+  );
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
   const [onlineBusy, setOnlineBusy] = useState<string | null>(null);
   const [onlineError, setOnlineError] = useState<string | null>(null);
@@ -549,6 +554,7 @@ export default function App() {
 
   const applyRoomSnapshot = useCallback((snap: RoomSnapshot) => {
     setRoomSnapshot(snap);
+    setSavedReconnectRoomCode(snap.code);
     if (snap.status === 'waiting') {
       setLatestCastReveal(null);
       setLatestPreviewRelease(null);
@@ -657,6 +663,8 @@ export default function App() {
             case 'room:kicked':
             case 'room:closed':
               mpSocketRef.current?.disconnect();
+              clearSavedSession();
+              setSavedReconnectRoomCode(null);
               setRoomSnapshot(null);
               setLatestCastReveal(null);
               setLatestPreviewRelease(null);
@@ -668,9 +676,15 @@ export default function App() {
               break;
           }
         },
-        onReconnectFailed: () => {
+        onReconnectFailed: (reason) => {
+          const saved = getSavedReconnectRoomCode();
+          setSavedReconnectRoomCode(saved);
           setRoomSnapshot(null);
-          setOnlineError('Connection to room expired.');
+          setOnlineError(
+            reason === 'network'
+              ? 'Lost connection to server — tap Reconnect below once back online.'
+              : 'Connection to room expired.',
+          );
           setScreen('online-hub');
         },
       });
@@ -804,6 +818,7 @@ export default function App() {
     mpSocketRef.current?.send({ type: 'lobby:leave' });
     mpSocketRef.current?.disconnect();
     void leaveOnlineSessionHttp();
+    setSavedReconnectRoomCode(null);
     setRoomSnapshot(null);
     setLatestCastReveal(null);
     setLatestPreviewRelease(null);
@@ -812,6 +827,28 @@ export default function App() {
     setScreen('online-hub');
     retroAudio.playToggle();
   }, []);
+
+  const handleResumeOnlineRoom = useCallback(async () => {
+    setOnlineBusy('resume');
+    setOnlineError(null);
+    setOnlineNotice(null);
+    try {
+      const resumed = await resumeOnlineSession();
+      if (!resumed) {
+        setSavedReconnectRoomCode(null);
+        setOnlineError('That room is no longer active.');
+        return;
+      }
+      applyRoomSnapshot(resumed.snapshot);
+      connectMultiplayerSocket(resumed.wsTicket);
+    } catch (err) {
+      setOnlineError(
+        err instanceof Error ? err.message : 'Could not reach multiplayer server.',
+      );
+    } finally {
+      setOnlineBusy(null);
+    }
+  }, [applyRoomSnapshot, connectMultiplayerSocket]);
 
   const glyph = useMemo(() => resolveGlyph(reading, movementMode), [reading, movementMode]);
 
@@ -3251,6 +3288,7 @@ export default function App() {
           playerProfile={playerProfile}
           authBusy={authBusy}
           initialJoinCode={initialJoinCode}
+          reconnectRoomCode={savedReconnectRoomCode}
           busyAction={onlineBusy}
           errorMessage={onlineError}
           onChangeNickname={handleChangeNickname}
@@ -3258,6 +3296,11 @@ export default function App() {
           onGoogleSignOut={() => void handleGoogleSignOut()}
           onCreateRoom={(settings) => void handleCreateOnlineRoom(settings)}
           onJoinRoom={(code) => void handleJoinOnlineRoom(code)}
+          onReconnectRoom={() => void handleResumeOnlineRoom()}
+          onDismissReconnect={() => {
+            clearSavedSession();
+            setSavedReconnectRoomCode(null);
+          }}
           onBackHome={() => {
             retroAudio.playToggle();
             setScreen('home');

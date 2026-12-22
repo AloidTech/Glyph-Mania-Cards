@@ -13,35 +13,82 @@ export interface SessionJoinResponse {
 }
 
 const SESSION_TOKEN_STORAGE_KEY = 'glyph_mania_mp_session';
+const LAST_ROOM_CODE_STORAGE_KEY = 'glyph_mania_mp_last_room';
 
 const COMMON_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json',
   'X-Requested-With': 'GlyphMania',
 };
 
-function loadStoredSessionToken(): string | null {
+function readStorage(key: string): string | null {
   try {
-    const token = window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
-    return token && token.trim().length > 0 ? token.trim() : null;
+    const localVal = window.localStorage.getItem(key);
+    if (localVal && localVal.trim().length > 0) return localVal.trim();
   } catch {
-    return null;
+    // Fallback to sessionStorage
   }
+  try {
+    const sessionVal = window.sessionStorage.getItem(key);
+    if (sessionVal && sessionVal.trim().length > 0) return sessionVal.trim();
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+    return;
+  } catch {
+    // Fallback to sessionStorage
+  }
+  try {
+    window.sessionStorage.setItem(key, value);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function removeStorage(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadStoredSessionToken(): string | null {
+  return readStorage(SESSION_TOKEN_STORAGE_KEY);
 }
 
 function saveStoredSessionToken(token: string): void {
-  try {
-    window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
-  } catch {
-    // Ignore storage errors
+  writeStorage(SESSION_TOKEN_STORAGE_KEY, token);
+}
+
+function saveLastRoomCode(code: string): void {
+  const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (clean.length === 6) {
+    writeStorage(LAST_ROOM_CODE_STORAGE_KEY, clean);
   }
 }
 
-function clearStoredSessionToken(): void {
-  try {
-    window.sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
-  } catch {
-    // Ignore storage errors
-  }
+export function getSavedReconnectRoomCode(): string | null {
+  if (!loadStoredSessionToken()) return null;
+  const code = readStorage(LAST_ROOM_CODE_STORAGE_KEY);
+  if (!code) return null;
+  const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  return clean.length === 6 ? clean : null;
+}
+
+export function clearSavedSession(): void {
+  removeStorage(SESSION_TOKEN_STORAGE_KEY);
+  removeStorage(LAST_ROOM_CODE_STORAGE_KEY);
 }
 
 function getApiBaseUrl(): string {
@@ -100,6 +147,9 @@ export async function createOnlineRoom(params: {
   if (data.sessionToken) {
     saveStoredSessionToken(data.sessionToken);
   }
+  if (data.snapshot?.code) {
+    saveLastRoomCode(data.snapshot.code);
+  }
   return data;
 }
 
@@ -121,6 +171,9 @@ export async function joinOnlineRoom(params: {
   if (data.sessionToken) {
     saveStoredSessionToken(data.sessionToken);
   }
+  if (data.snapshot?.code) {
+    saveLastRoomCode(data.snapshot.code);
+  }
   return data;
 }
 
@@ -130,11 +183,18 @@ export async function resumeOnlineSession(): Promise<SessionJoinResponse | null>
     credentials: 'include',
     headers: buildHeaders(true),
   });
-  if (!res.ok) {
-    clearStoredSessionToken();
+  if (res.status === 404) {
+    clearSavedSession();
     return null;
   }
-  return (await res.json()) as SessionJoinResponse;
+  if (!res.ok) {
+    throw new Error('Could not reach multiplayer server.');
+  }
+  const data = (await res.json()) as SessionJoinResponse;
+  if (data.snapshot?.code) {
+    saveLastRoomCode(data.snapshot.code);
+  }
+  return data;
 }
 
 export async function leaveOnlineSessionHttp(): Promise<void> {
@@ -147,11 +207,12 @@ export async function leaveOnlineSessionHttp(): Promise<void> {
   } catch {
     // Ignore network errors when leaving
   } finally {
-    clearStoredSessionToken();
+    clearSavedSession();
   }
 }
 
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
+export type ReconnectFailureReason = 'expired' | 'network';
 
 export class MultiplayerSocketClient {
   private ws: WebSocket | null = null;
@@ -159,21 +220,51 @@ export class MultiplayerSocketClient {
   private reconnectTimer: number | null = null;
   private reconnectAttempt = 0;
   private intentionalClose = false;
+  private activeTicket: string | null = null;
   private onMessageCb: ((msg: ServerWsMessage) => void) | null = null;
   private onStatusCb: ((status: ConnectionState) => void) | null = null;
-  private onReconnectFailedCb: (() => void) | null = null;
+  private onReconnectFailedCb: ((reason: ReconnectFailureReason) => void) | null = null;
+  private listenersAttached = false;
+
+  private readonly handleVisibilityOrOnline = () => {
+    if (this.intentionalClose) return;
+    if (document.hidden) return;
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) return;
+    if (this.ws && this.ws.readyState === WebSocket.CONNECTING) return;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnectAttempt = 0;
+    void this.attemptResume();
+  };
+
+  private attachReconnectListeners(): void {
+    if (this.listenersAttached) return;
+    this.listenersAttached = true;
+    window.addEventListener('online', this.handleVisibilityOrOnline);
+    document.addEventListener('visibilitychange', this.handleVisibilityOrOnline);
+  }
+
+  private detachReconnectListeners(): void {
+    if (!this.listenersAttached) return;
+    this.listenersAttached = false;
+    window.removeEventListener('online', this.handleVisibilityOrOnline);
+    document.removeEventListener('visibilitychange', this.handleVisibilityOrOnline);
+  }
 
   public connect(
     wsTicket: string,
     handlers: {
       onMessage: (msg: ServerWsMessage) => void;
       onStatus: (status: ConnectionState) => void;
-      onReconnectFailed?: () => void;
+      onReconnectFailed?: (reason: ReconnectFailureReason) => void;
     },
   ): void {
     this.disconnect(true);
     this.intentionalClose = false;
     this.reconnectAttempt = 0;
+    this.activeTicket = wsTicket;
     this.onMessageCb = handlers.onMessage;
     this.onStatusCb = handlers.onStatus;
     this.onReconnectFailedCb = handlers.onReconnectFailed ?? null;
@@ -181,6 +272,7 @@ export class MultiplayerSocketClient {
   }
 
   private openSocket(wsTicket: string, initialStatus: ConnectionState): void {
+    this.activeTicket = wsTicket;
     this.onStatusCb?.(initialStatus);
     const url = getWsUrl(wsTicket);
     const ws = new WebSocket(url);
@@ -189,6 +281,7 @@ export class MultiplayerSocketClient {
     ws.onopen = () => {
       if (this.ws !== ws) return;
       this.reconnectAttempt = 0;
+      this.detachReconnectListeners();
       this.onStatusCb?.('connected');
       this.startHeartbeat();
     };
@@ -233,30 +326,41 @@ export class MultiplayerSocketClient {
     }
   }
 
+  private async attemptResume(): Promise<void> {
+    if (this.intentionalClose) return;
+    try {
+      const resumed = await resumeOnlineSession();
+      if (!resumed) {
+        this.detachReconnectListeners();
+        this.onStatusCb?.('disconnected');
+        this.onReconnectFailedCb?.('expired');
+        return;
+      }
+      this.openSocket(resumed.wsTicket, 'reconnecting');
+    } catch {
+      if (this.reconnectAttempt < 16) {
+        this.scheduleReconnect();
+      } else {
+        this.detachReconnectListeners();
+        this.onStatusCb?.('disconnected');
+        this.onReconnectFailedCb?.('network');
+      }
+    }
+  }
+
   private scheduleReconnect(): void {
     if (this.intentionalClose) return;
+    this.attachReconnectListeners();
     this.onStatusCb?.('reconnecting');
-    const delay = Math.min(8000, 600 * Math.pow(1.6, this.reconnectAttempt));
+    const delay =
+      this.reconnectAttempt === 0
+        ? 300
+        : Math.min(5000, 500 * Math.pow(1.5, this.reconnectAttempt));
     this.reconnectAttempt += 1;
 
-    this.reconnectTimer = window.setTimeout(async () => {
-      if (this.intentionalClose) return;
-      try {
-        const resumed = await resumeOnlineSession();
-        if (!resumed) {
-          this.onStatusCb?.('disconnected');
-          this.onReconnectFailedCb?.();
-          return;
-        }
-        this.openSocket(resumed.wsTicket, 'reconnecting');
-      } catch {
-        if (this.reconnectAttempt < 12) {
-          this.scheduleReconnect();
-        } else {
-          this.onStatusCb?.('disconnected');
-          this.onReconnectFailedCb?.();
-        }
-      }
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.attemptResume();
     }, delay);
   }
 
@@ -271,6 +375,8 @@ export class MultiplayerSocketClient {
 
   public disconnect(silent = false): void {
     this.intentionalClose = true;
+    this.activeTicket = null;
+    this.detachReconnectListeners();
     this.stopHeartbeat();
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);

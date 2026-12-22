@@ -35,6 +35,9 @@ function buildUpstreamHeaders(request: Request, isPost: boolean): Headers {
   const cookie = request.headers.get('cookie');
   if (cookie) headers.set('cookie', cookie);
 
+  const sessionToken = request.headers.get('x-session-token');
+  if (sessionToken) headers.set('x-session-token', sessionToken);
+
   const forwardedFor = request.headers.get('x-forwarded-for');
   if (forwardedFor) headers.set('x-forwarded-for', forwardedFor);
 
@@ -51,13 +54,21 @@ function buildProxyResponse(upstreamRes: Response, bodyText: string): Response {
   responseHeaders.set('content-type', upstreamRes.headers.get('content-type') || 'application/json');
   responseHeaders.set('cache-control', 'no-store');
 
-  const setCookie = upstreamRes.headers.get('set-cookie');
-  if (setCookie) {
+  const rawCookies =
+    typeof upstreamRes.headers.getSetCookie === 'function'
+      ? upstreamRes.headers.getSetCookie()
+      : (() => {
+          const single = upstreamRes.headers.get('set-cookie');
+          return single ? [single] : [];
+        })();
+  for (const rawCookie of rawCookies) {
+    // Only forward the app session cookie (skip Cloud Run's internal GAESA cookie)
+    if (!rawCookie.trim().startsWith('gm_mp_session=')) continue;
     // Convert cross-site AI Studio cookie flags into a first-party Vercel cookie
-    const rewritten = setCookie
+    const rewritten = rawCookie
       .replace(/;\s*SameSite=None/gi, '; SameSite=Lax')
       .replace(/;\s*Partitioned/gi, '');
-    responseHeaders.set('set-cookie', rewritten);
+    responseHeaders.append('set-cookie', rewritten);
   }
 
   return new Response(bodyText, {
