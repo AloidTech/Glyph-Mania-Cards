@@ -49,6 +49,10 @@ function parseAllowedOrigins(raw: string | undefined): OriginRule[] {
 
 const ALLOWED_ORIGIN_RULES = parseAllowedOrigins(process.env.ALLOWED_ORIGINS);
 
+// Built-in allowlist for this project's Vercel frontend deployments when hosting on
+// AI Studio Cloud Run (which does not inject custom user env vars like ALLOWED_ORIGINS).
+const DEFAULT_VERCEL_HOST_RE = /^glyph-mania-cards(?:-[a-z0-9-]+)?\.vercel\.app$/;
+
 function isOriginAllowed(origin: string | undefined, host: string | undefined): boolean {
   if (!origin) return true;
   let parsed: URL;
@@ -60,6 +64,9 @@ function isOriginAllowed(origin: string | undefined, host: string | undefined): 
   const protocol = parsed.protocol.toLowerCase();
   const originHost = parsed.host.toLowerCase();
   if (host && originHost === host.toLowerCase()) {
+    return true;
+  }
+  if (protocol === 'https:' && DEFAULT_VERCEL_HOST_RE.test(originHost)) {
     return true;
   }
   for (const rule of ALLOWED_ORIGIN_RULES) {
