@@ -106,30 +106,58 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
       </div>
 
       {/* Header Bar */}
-      <header className="w-full border-b-[3px] border-[#111] bg-white px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onBackHome}
-            className="font-px text-[8px] px-2.5 py-2 border-[3px] border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] pixel-shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Home className="w-3.5 h-3.5" />
-            <span>Home</span>
-          </button>
-          <div>
-            <h1 className="font-px text-[12px] sm:text-[14px] text-[#111] leading-none">
-              ONLINE DUEL LOBBY
-            </h1>
-            <p className="text-[16px] text-[#555] leading-none mt-1">
-              Host public or private matches, or jump into an open duel
-            </p>
+      <header className="w-full border-b-[3px] border-[#111] bg-white px-3 sm:px-5 py-2 sm:py-2.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-3">
+        <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="font-px text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-[3px] border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] pixel-shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Home className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Home</span>
+            </button>
+            <div className="min-w-0">
+              <h1 className="font-px text-[11px] sm:text-[14px] text-[#111] leading-none truncate">
+                ONLINE DUEL<span className="hidden sm:inline"> LOBBY</span>
+              </h1>
+              <p className="hidden sm:block text-[16px] text-[#555] leading-none mt-1">
+                Host public or private matches, or jump into an open duel
+              </p>
+            </div>
+          </div>
+
+          {/* Mobile Sign-In / Status button pinned to Row 1 right */}
+          <div className="sm:hidden shrink-0">
+            {signedInUser ? (
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={onGoogleSignOut}
+                title="Sign out"
+                className="font-px text-[7.5px] px-2 py-1.5 border-[3px] border-[#111] bg-[#eff6ff] text-[#1d4ed8] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                <span>{playerProfile ? `${playerProfile.wins}W` : 'Out'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={onGoogleSignIn}
+                className="font-px text-[7.5px] px-2 py-1.5 border-[3px] border-[#111] bg-white text-[#1d4ed8] pixel-shadow-sm inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-50"
+              >
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <span>{authBusy ? '…' : 'Sign In'}</span>
+              </button>
+            )}
           </div>
         </div>
 
         {/* Player Identity Bar */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center border-[3px] border-[#111] bg-[#fafafa] px-2 py-1 gap-1.5">
-            <span className="font-px text-[7px] text-[#555]">NAME</span>
+        <div className="flex items-center gap-2">
+          <div className="flex-1 sm:flex-none flex items-center border-[3px] border-[#111] bg-[#fafafa] px-2 py-1 gap-1.5 min-w-0">
+            <span className="font-px text-[7px] text-[#555] shrink-0">NAME</span>
             <input
               type="text"
               value={nameDraft}
@@ -143,41 +171,43 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                 }
               }}
               aria-label="Player nickname"
-              className="w-[110px] sm:w-[130px] bg-transparent font-px text-[9px] text-[#111] focus:outline-none"
+              className="w-full sm:w-[130px] min-w-0 bg-transparent font-px text-[9px] text-[#111] focus:outline-none"
             />
           </div>
 
-          {signedInUser ? (
-            <div className="flex items-center gap-2 border-[3px] border-[#111] bg-[#eff6ff] px-2.5 py-1">
-              <div className="text-right leading-tight">
-                <div className="font-px text-[7.5px] text-[#1d4ed8]">GOOGLE LINKED</div>
-                {playerProfile && (
-                  <div className="text-[15px] text-[#111] tabular-nums">
-                    {playerProfile.wins}W · {playerProfile.losses}L
-                  </div>
-                )}
+          <div className="hidden sm:flex items-center gap-2 shrink-0">
+            {signedInUser ? (
+              <div className="flex items-center gap-2 border-[3px] border-[#111] bg-[#eff6ff] px-2.5 py-1">
+                <div className="text-right leading-tight">
+                  <div className="font-px text-[7.5px] text-[#1d4ed8]">GOOGLE LINKED</div>
+                  {playerProfile && (
+                    <div className="text-[15px] text-[#111] tabular-nums">
+                      {playerProfile.wins}W · {playerProfile.losses}L
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={onGoogleSignOut}
+                  title="Sign out"
+                  className="p-1.5 border-2 border-[#111] bg-white hover:bg-[#fef2f2] text-[#111] cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
               </div>
+            ) : (
               <button
                 type="button"
                 disabled={authBusy}
-                onClick={onGoogleSignOut}
-                title="Sign out"
-                className="p-1.5 border-2 border-[#111] bg-white hover:bg-[#fef2f2] text-[#111] cursor-pointer"
+                onClick={onGoogleSignIn}
+                className="font-px text-[8px] px-2.5 py-2 border-[3px] border-[#111] bg-white hover:bg-[#eff6ff] text-[#1d4ed8] pixel-shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogIn className="w-3.5 h-3.5" />
+                <span>{authBusy ? 'Signing In…' : 'Google Sign-In'}</span>
               </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={onGoogleSignIn}
-              className="font-px text-[8px] px-2.5 py-2 border-[3px] border-[#111] bg-white hover:bg-[#eff6ff] text-[#1d4ed8] pixel-shadow-sm inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>{authBusy ? 'Signing In…' : 'Google Sign-In'}</span>
-            </button>
-          )}
+            )}
+          </div>
         </div>
       </header>
 
@@ -272,16 +302,16 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
               </div>
 
               {/* HP & Cast Time Quick Pickers */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-px text-[8px] text-[#444]">STARTING HP</span>
-                  <div className="flex gap-1">
+              <div className="space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+                  <span className="font-px text-[8px] text-[#444] whitespace-nowrap">STARTING HP</span>
+                  <div className="grid grid-cols-3 sm:flex gap-1">
                     {([60, 100, 150] as const).map((hp) => (
                       <button
                         key={hp}
                         type="button"
                         onClick={() => setHostHp(hp)}
-                        className={`font-px text-[8px] px-2 py-1 border-2 border-[#111] cursor-pointer ${
+                        className={`font-px text-[8px] px-2 py-1.5 sm:py-1 border-2 border-[#111] cursor-pointer ${
                           hostHp === hp ? 'bg-[#d62828] text-white' : 'bg-white text-[#111]'
                         }`}
                       >
@@ -291,17 +321,17 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <span className="font-px text-[8px] text-[#444]">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+                  <span className="font-px text-[8px] text-[#444] whitespace-nowrap">
                     CAST ({getTimeBracketStunMultiplier(hostCastTime)}× Stun)
                   </span>
-                  <div className="flex gap-1">
+                  <div className="grid grid-cols-5 sm:flex gap-1">
                     {([15, 20, 30, 45, 60] as const).map((sec) => (
                       <button
                         key={sec}
                         type="button"
                         onClick={() => setHostCastTime(sec)}
-                        className={`font-px text-[8px] px-1.5 py-1 border-2 border-[#111] cursor-pointer ${
+                        className={`font-px text-[8px] px-1.5 py-1.5 sm:py-1 border-2 border-[#111] cursor-pointer whitespace-nowrap ${
                           hostCastTime === sec ? 'bg-[#1d4ed8] text-white' : 'bg-white text-[#111]'
                         }`}
                       >

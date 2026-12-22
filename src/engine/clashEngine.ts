@@ -1,4 +1,5 @@
 import type { AssemblyResult } from './phenomenonEngine';
+import { getTimeBracketStunMultiplier } from './sigilRegistry.ts';
 import type {
   ClashContender,
   ClashResolution,
@@ -6,6 +7,7 @@ import type {
   ElementInteraction,
   FormInteraction,
   FormKey,
+  MovementMode,
   ResolvedGlyph,
 } from './types';
 
@@ -635,5 +637,88 @@ export function resolvePhenomenonClash(
     survivingCounterWallHp: 0,
     headline: 'COUNTER SURGE +35%!',
     detailLine: `${counter.spellName} overpowers ${incoming.spellName} (${dominantInteraction.reactionTitle})!`,
+  };
+}
+
+export interface WallStreakPolicyResult {
+  nextWallStreak: number;
+  nextGlobalWallCasts: number;
+  wallFatigueApplied: boolean;
+  wallOverloadTriggered: boolean;
+  overloadDamage: number;
+  overloadStunSec: number;
+  adjustedContender: ClashContender;
+}
+
+/**
+ * Shared Anti-Stall Wall Fatigue & Wall Overload Policy (used by BOTH Local and Online):
+ * - Projectile resets both personal wallStreak and match-wide consecutive wall counter.
+ * - 2nd consecutive personal wall applies Wall Fatigue (-25% to BOTH baseClashPower and wallStrength).
+ * - 3rd consecutive personal wall (or 4th consecutive match-wide wall) triggers Wall Overload
+ *   (shatters all standing walls, deals 10 piercing DMG + bracket-scaled Stun, resets counters).
+ */
+export function evaluateWallStreakPolicy(params: {
+  movementMode: MovementMode;
+  currentWallStreak: number;
+  currentGlobalWallCasts: number;
+  contender: ClashContender;
+  castTimeSec: number;
+}): WallStreakPolicyResult {
+  const {
+    movementMode,
+    currentWallStreak,
+    currentGlobalWallCasts,
+    contender,
+    castTimeSec,
+  } = params;
+
+  if (movementMode === 'PROJECTILE') {
+    return {
+      nextWallStreak: 0,
+      nextGlobalWallCasts: 0,
+      wallFatigueApplied: false,
+      wallOverloadTriggered: false,
+      overloadDamage: 0,
+      overloadStunSec: 0,
+      adjustedContender: contender,
+    };
+  }
+
+  const nextStreak = currentWallStreak + 1;
+  const nextGlobal = currentGlobalWallCasts + 1;
+  const wallFatigueApplied = nextStreak >= 2;
+  const adjustedContender: ClashContender = wallFatigueApplied
+    ? {
+        ...contender,
+        baseClashPower: Math.max(14, Math.round(contender.baseClashPower * 0.75)),
+        wallStrength: Math.max(10, Math.round(contender.wallStrength * 0.75)),
+      }
+    : contender;
+  const wallOverloadTriggered = nextStreak >= 3 || nextGlobal >= 4;
+
+  if (wallOverloadTriggered) {
+    const overloadStunSec = Math.max(
+      1,
+      Math.round(2 * getTimeBracketStunMultiplier(castTimeSec) * 2) / 2,
+    );
+    return {
+      nextWallStreak: 0,
+      nextGlobalWallCasts: 0,
+      wallFatigueApplied,
+      wallOverloadTriggered: true,
+      overloadDamage: 10,
+      overloadStunSec,
+      adjustedContender,
+    };
+  }
+
+  return {
+    nextWallStreak: nextStreak,
+    nextGlobalWallCasts: nextGlobal,
+    wallFatigueApplied,
+    wallOverloadTriggered: false,
+    overloadDamage: 0,
+    overloadStunSec: 0,
+    adjustedContender,
   };
 }

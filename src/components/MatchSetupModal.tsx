@@ -101,10 +101,10 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-[480px] bg-white border-[4px] border-[#111] pixel-shadow text-[#111] my-auto overflow-hidden"
+        className="w-full max-w-[480px] max-h-[calc(100dvh-24px)] flex flex-col bg-white border-[4px] border-[#111] pixel-shadow text-[#111] my-auto overflow-hidden"
       >
         {/* Header */}
-        <div className="px-4 py-3 sm:px-5 sm:py-4 bg-[#111] text-white flex items-center justify-between gap-3">
+        <div className="shrink-0 px-4 py-3 sm:px-5 sm:py-4 bg-[#111] text-white flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="font-px text-[12px] md:text-[14px] leading-snug">
@@ -114,10 +114,10 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 {step + 1} / 2
               </span>
             </div>
-            <p className="text-[16px] sm:text-[18px] text-white/80 mt-0.5 truncate">
+            <p className="text-[15px] sm:text-[17px] text-white/80 mt-0.5 leading-snug">
               {step === 0
                 ? 'Name both wizards entering the arena.'
-                : 'Set turn timers, counter time, health, and reaction window.'}
+                : 'Configure timers, health, and reaction window.'}
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -143,13 +143,17 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
         </div>
 
         {/* Two-Slide Horizontal Track */}
-        <div className="overflow-hidden">
+        <div className="overflow-y-auto overflow-x-hidden flex-1 min-h-0">
           <div
-            className="flex w-[200%] transition-transform duration-300 ease-out"
+            className="flex w-[200%] items-start transition-transform duration-300 ease-out"
             style={{ transform: step === 0 ? 'translateX(0%)' : 'translateX(-50%)' }}
           >
             {/* ── SLIDE 1: PLAYER NAMES ── */}
-            <div className="w-1/2 shrink-0 p-4 sm:p-5 flex flex-col justify-between gap-4">
+            <div
+              className={`w-1/2 shrink-0 px-4 sm:px-5 flex flex-col gap-4 ${
+                step === 0 ? 'py-4 sm:py-5 h-auto' : 'h-0 overflow-hidden py-0'
+              }`}
+            >
               <div className="space-y-4">
                 <div className="border-[3px] border-[#111] bg-[#fafafa] p-3 flex items-center gap-3">
                   <WizardSprite playerIndex={0} className="w-10 h-14 shrink-0" />
@@ -194,7 +198,11 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
             </div>
 
             {/* ── SLIDE 2: MATCH SETTINGS ── */}
-            <div className="w-1/2 shrink-0 p-4 sm:p-5 space-y-3.5">
+            <div
+              className={`w-1/2 shrink-0 px-4 sm:px-5 space-y-3.5 ${
+                step === 1 ? 'pt-4 sm:pt-5 pb-3 h-auto' : 'h-0 overflow-hidden py-0'
+              }`}
+            >
               {/* Turn Cast Timer Setting */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -275,7 +283,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
               {/* Starting HP & Reaction Window */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
-                  <span className="flex items-center gap-2 font-px text-[8.5px] text-[#111]">
+                  <span className="flex items-center gap-2 min-h-[18px] font-px text-[8.5px] text-[#111]">
                     <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0" />
                     <span>Starting Health</span>
                   </span>
@@ -302,7 +310,10 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <span className="font-px text-[8.5px] text-[#111] block">Reaction Window</span>
+                  <span className="flex items-center gap-2 min-h-[18px] font-px text-[8.5px] text-[#111]">
+                    <DurationPixelIcon className="w-4 h-4 shrink-0" />
+                    <span>Reaction Window</span>
+                  </span>
                   <div className="grid grid-cols-3 gap-1.5">
                     {DEFEND_OPTIONS.map((sec) => {
                       const active = defendWindowSec === sec;
@@ -372,8 +383,8 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 </div>
               </button>
 
-              {/* Back + Start Match CTA Row */}
-              <div className="flex items-center gap-2.5">
+              {/* Back + Start Match CTA Row (sticky when rules expand on short mobile screens) */}
+              <div className="sticky bottom-0 bg-white pt-2.5 pb-1 -mx-4 px-4 sm:-mx-5 sm:px-5 border-t-2 border-[#e5e5e5] flex items-center gap-2.5">
                 <button
                   type="button"
                   disabled={step !== 1}

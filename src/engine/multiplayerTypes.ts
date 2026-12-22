@@ -13,12 +13,19 @@ export type RoomPrivacy = 'public' | 'private';
 export type RoomStatus = 'waiting' | 'in-match' | 'paused-disconnect' | 'finished';
 
 export type OnlineMatchPhase =
+  | 'intro'
   | 'draw'
   | 'reaction-window'
   | 'counter-draw'
   | 'timeout-deduction'
   | 'round-concluded'
   | 'victory';
+
+export interface OnlineIntroState {
+  elapsedMs: number;
+  totalMs: number;
+  skippedSeats: Array<0 | 1>;
+}
 
 export interface LobbySettings {
   privacy: RoomPrivacy;
@@ -175,6 +182,8 @@ export interface OnlineMatchSnapshot {
   pendingDeduction: OnlineTimeoutDeductionState | null;
   /** Server-authoritative post-round pause waiting for the next player's button press. */
   roundConcluded: OnlineRoundConcludedState | null;
+  /** Server-authoritative pre-duel Duelist Showcase & 3-2-1-DRAW intro state. */
+  intro: OnlineIntroState | null;
   winnerSeat: 0 | 1 | null;
   winReason: 'ko' | 'forfeit' | null;
 }
@@ -301,6 +310,7 @@ export type ClientWsMessage =
   | { type: 'match:proceed-next-turn'; seq: number }
   | { type: 'match:reaction-choice'; choice: 'take-hit' | 'counter' }
   | { type: 'match:phase-ready'; phase: OnlineMatchPhase; seq: number }
+  | { type: 'match:skip-intro' }
   | { type: 'match:keep-waiting' }
   | { type: 'match:forfeit-claim' }
   | { type: 'match:rematch' };

@@ -323,7 +323,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
     selfFighter.activeWall?.contender?.baseClashPower ?? selfFighter.wardShield;
 
   return (
-    <section className="relative flex-none w-screen h-full overflow-hidden bg-white select-none">
+    <section className="relative w-full h-full overflow-clip bg-white select-none">
       {/* Camera Shake Layer: wraps sky, castle, ground, wizards, PixiJS WebGL FX, and crimson impact flash */}
       <div ref={cameraLayerRef} className="absolute inset-0 will-change-transform">
         {flashArena && (
@@ -376,9 +376,9 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
 
         {/* Minimized Active Player Health Bar (Hidden in character-free Clash Cinema) */}
         {!hideCharacters && (
-          <div className={`absolute top-4 z-20 ${activePlayer === 0 ? 'left-4' : 'right-4'}`}>
+          <div className={`absolute top-3 sm:top-4 z-20 ${activePlayer === 0 ? 'left-3 sm:left-4' : 'right-3 sm:right-4'}`}>
             <div
-              className={`w-[202px] border-[3px] bg-white/95 px-2.5 py-1.5 ${
+              className={`w-[min(56vw,202px)] border-[3px] bg-white/95 px-2.5 py-1.5 ${
                 activePlayer === 0
                   ? 'border-[#d62828] pixel-shadow-red'
                   : 'border-[#1d4ed8] pixel-shadow-blue'
@@ -435,8 +435,8 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
 
         {/* Arena Corner Controls: Home + Enter / Exit Fullscreen */}
         <div
-          className={`absolute top-4 z-30 flex items-center gap-2 ${
-            activePlayer === 0 ? 'right-4' : 'left-4'
+          className={`absolute top-3 sm:top-4 z-30 flex items-center gap-2 ${
+            activePlayer === 0 ? 'right-3 sm:right-4' : 'left-3 sm:left-4'
           }`}
         >
           {onGoHome && (
@@ -472,7 +472,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             clashVisual.phase === 'resolve-breach' ||
             clashVisual.phase === 'resolve-surge' ||
             clashVisual.phase === 'resolve-standoff') && (
-            <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,580px)]">
+            <div className="pointer-events-none absolute inset-x-3 top-3 sm:top-4 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(94%,580px)]">
               <div
                 className="border-[4px] border-[#111] bg-white/95 px-4 py-3 pixel-shadow text-[#111]"
                 style={{
@@ -537,10 +537,10 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             </div>
           )}
 
-        {/* Minimal Transient Caption */}
+        {/* Minimal Transient Caption (dropped below corner HUD on mobile to prevent overlap) */}
         {transientCaption && !clashVisual && (
-          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-20">
-            <div className="border-2 border-[#111] bg-[#111]/85 text-white font-px text-[8.5px] px-3 py-1.5 whitespace-nowrap">
+          <div className="pointer-events-none absolute top-[72px] sm:top-4 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-24px)]">
+            <div className="border-2 border-[#111] bg-[#111]/85 text-white font-px text-[8px] sm:text-[8.5px] px-2.5 sm:px-3 py-1 sm:py-1.5 whitespace-nowrap truncate">
               {transientCaption}
             </div>
           </div>
@@ -747,10 +747,10 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
       {defenceState.open && (
         <div
           role="status"
-          className="absolute left-1/2 bottom-6 -translate-x-1/2 z-30 w-[min(94vw,470px)] bg-white border-[4px] border-[#111] pixel-shadow p-3.5"
+          className="absolute inset-x-3 bottom-4 sm:bottom-6 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(94%,470px)] z-30 bg-white border-[4px] border-[#111] pixel-shadow p-3 sm:p-3.5"
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="font-px text-[9.5px] sm:text-[10px] leading-relaxed text-[#111] truncate">
+            <div className="font-px text-[9px] sm:text-[10px] leading-relaxed text-[#111] truncate">
               {defenceState.defenderName}: Counter or Yield
             </div>
             <span className="font-px text-[8px] text-[#555] tabular-nums whitespace-nowrap shrink-0">
@@ -759,9 +759,9 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             </span>
           </div>
 
-          <div className="mt-1 flex items-center gap-2 text-[17px] text-[#333]">
-            <ElementPixelIcon element={defenceState.incomingElement} className="w-4 h-4 shrink-0" />
-            <span className="truncate">
+          <div className="mt-1 flex items-start gap-2 text-[15px] sm:text-[17px] leading-snug text-[#333]">
+            <ElementPixelIcon element={defenceState.incomingElement} className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="min-w-0">
               <strong className="text-[#111]">{defenceState.incomingSpellName}</strong> ·{' '}
               {ELEMENT_VISUALS[defenceState.incomingElement].name}{' '}
               {FORM_SPECS[defenceState.incomingForm].displayLabel}{' '}
@@ -769,32 +769,32 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             </span>
           </div>
 
-          <div className="flex gap-1 my-2.5">
+          <div className="flex gap-1 my-2 sm:my-2.5">
             {pips.map((i) => (
               <span
                 key={i}
-                className={`flex-1 h-3.5 border-2 border-[#111] ${
+                className={`flex-1 h-3 sm:h-3.5 border-2 border-[#111] ${
                   i < defenceState.secondsLeft ? 'bg-[#111]' : 'bg-white'
                 }`}
               />
             ))}
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <span className="font-px text-[15px] min-w-[34px] tabular-nums text-[#111]">
+          <div className="grid grid-cols-[auto_1fr_1fr] items-center gap-2 sm:gap-2.5">
+            <span className="font-px text-[13px] sm:text-[15px] min-w-[26px] sm:min-w-[34px] text-center tabular-nums text-[#111]">
               {defenceState.secondsLeft}
             </span>
             <button
               type="button"
               onClick={onCounterCast}
-              className="pixel-btn flex-1 bg-[#d62828] hover:bg-[#b91c1c] text-white text-[8.5px] sm:text-[9px] min-h-[44px] px-2.5 whitespace-nowrap"
+              className="pixel-btn w-full bg-[#d62828] hover:bg-[#b91c1c] text-white text-[7.5px] sm:text-[9px] leading-snug min-h-[44px] px-2 sm:px-2.5 py-1.5 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer"
             >
               Counter Cast ({defenceState.counterDrawSec}s)
             </button>
             <button
               type="button"
               onClick={onTakeHit}
-              className="pixel-btn flex-1 bg-white hover:bg-[#f4f4f5] text-[#111] text-[8.5px] sm:text-[9px] min-h-[44px] px-2.5 whitespace-nowrap"
+              className="pixel-btn w-full bg-white hover:bg-[#f4f4f5] text-[#111] text-[7.5px] sm:text-[9px] leading-snug min-h-[44px] px-2 sm:px-2.5 py-1.5 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer"
             >
               {defenceState.incomingMode === 'STATIONARY' ? 'Let Guard Stand' : 'Take Hit'}
             </button>
@@ -804,11 +804,11 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
 
       {/* Manual Proceed Button — color-coded for upcoming player */}
       {nextTurnPrompt.open && !defenceState.open && !winner && (
-        <div className="absolute left-1/2 bottom-6 -translate-x-1/2 z-30 w-[min(92vw,380px)]">
+        <div className="absolute inset-x-3 bottom-4 sm:bottom-6 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(92%,400px)] z-30">
           <button
             type="button"
             onClick={onProceedNextTurn}
-            className={`pixel-btn w-full text-white text-[10px] min-h-[52px] px-4 whitespace-nowrap ${
+            className={`pixel-btn w-full text-white text-[8.5px] sm:text-[10px] leading-snug min-h-[48px] sm:min-h-[52px] px-3 sm:px-4 py-2 text-center whitespace-normal cursor-pointer ${
               nextTurnPrompt.nextPlayerId === 0
                 ? 'bg-[#d62828] hover:bg-[#b91c1c]'
                 : 'bg-[#1d4ed8] hover:bg-[#1e40af]'

@@ -1425,30 +1425,41 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
       aria-modal="true"
       aria-label="Sigil Concordance"
       aria-hidden={!open}
-      className={`fixed inset-0 z-50 flex flex-col bg-white text-[#111] transition-transform duration-300 ease-out ${
-        open ? 'translate-x-0' : 'translate-x-full pointer-events-none'
+      className={`fixed inset-0 z-50 flex flex-col bg-white text-[#111] transition-[transform,visibility] duration-300 ease-out ${
+        open ? 'translate-x-0 visible' : 'translate-x-full invisible pointer-events-none'
       }`}
     >
       {/* Top Bar */}
       <header className="shrink-0 border-b-[4px] border-[#111] bg-[#fafafa]">
-        <div className="max-w-6xl mx-auto px-4 md:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-baseline gap-3 min-w-0">
-            <h1 className="font-px text-[13px] md:text-[15px] text-[#111] whitespace-nowrap shrink-0">
-              Sigil Concordance
-            </h1>
-            <span className="hidden sm:inline text-[18px] text-[#555] whitespace-nowrap tabular-nums">
-              {CONCORDANCE_ENTRIES.length} Indexed Sigils
-            </span>
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 md:px-8 py-3 flex flex-col gap-2.5">
+          {/* Row 1: Title + Close always pinned top-right */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-baseline gap-3 min-w-0">
+              <h1 className="font-px text-[12px] sm:text-[14px] md:text-[15px] text-[#111] whitespace-nowrap shrink-0">
+                Sigil Concordance
+              </h1>
+              <span className="hidden sm:inline text-[18px] text-[#555] whitespace-nowrap tabular-nums">
+                {CONCORDANCE_ENTRIES.length} Indexed Sigils
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="pixel-btn bg-[#111] text-white hover:bg-[#27272a] text-[9px] px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Close
+            </button>
           </div>
 
-          {/* Interactive Category Filter Tabs */}
-          <div className="flex items-center gap-1 p-1 border-2 border-[#111] bg-white overflow-x-auto max-w-full">
+          {/* Row 2: Interactive Category Filter Tabs (wrap cleanly, zero clipped scrollbar) */}
+          <div className="flex flex-wrap items-center gap-1 p-1 border-2 border-[#111] bg-white w-full sm:w-fit">
             {(
               [
                 { id: 'all', label: 'All (11)' },
                 { id: 'effector', label: 'Effectors (4)' },
                 { id: 'form', label: 'Forms (4)' },
-                { id: 'position', label: 'Position & Modes (3)' },
+                { id: 'position', label: 'Modes (3)' },
                 { id: 'clash', label: 'Clash Matrix' },
                 { id: 'tutorial', label: 'How to Play' },
               ] as const
@@ -1467,14 +1478,6 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
               </button>
             ))}
           </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="pixel-btn bg-[#111] text-white hover:bg-[#27272a] text-[9px] px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Close
-          </button>
         </div>
       </header>
 
@@ -1683,7 +1686,7 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                           >
                             {entry.name}
                           </div>
-                          <p className="mt-1 text-[17px] text-[#444] leading-snug line-clamp-2">
+                          <p className="mt-1 text-[17px] text-[#444] leading-snug line-clamp-3">
                             {entry.description}
                           </p>
                         </div>

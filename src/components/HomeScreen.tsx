@@ -111,7 +111,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </svg>
 
         {/* Pixel Ground Plane */}
-        <div className="absolute left-0 right-0 top-[70%] bottom-0 bg-[#e9e9e9]">
+        <div className="absolute left-0 right-0 top-[83%] sm:top-[70%] bottom-0 bg-[#e9e9e9]">
           <svg className="w-full h-full" preserveAspectRatio="none">
             <defs>
               <pattern
@@ -127,24 +127,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <rect width="100%" height="100%" fill="url(#title-arena-dots)" />
           </svg>
         </div>
-        <div className="absolute left-0 right-0 top-[70%] h-[4px] bg-[#111]" />
+        <div className="absolute left-0 right-0 top-[83%] sm:top-[70%] h-[4px] bg-[#111]" />
 
         {/* Player 1 Wizard Standing on Left Horizon */}
-        <div className="absolute left-[4%] sm:left-[10%] lg:left-[15%] bottom-[30%] flex flex-col items-center">
+        <div className="absolute left-[2%] sm:left-[10%] lg:left-[15%] bottom-[17%] sm:bottom-[30%] flex flex-col items-center">
           <div className="animate-mage-idle-bob">
             <WizardSprite
               playerIndex={0}
-              className="w-[62px] h-[90px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
+              className="w-[42px] h-[60px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
             />
           </div>
         </div>
 
         {/* Player 2 Wizard Standing on Right Horizon */}
-        <div className="absolute right-[4%] sm:right-[10%] lg:right-[15%] bottom-[30%] flex flex-col items-center">
+        <div className="absolute right-[2%] sm:right-[10%] lg:right-[15%] bottom-[17%] sm:bottom-[30%] flex flex-col items-center">
           <div className="animate-mage-idle-bob" style={{ animationDelay: '320ms' }}>
             <WizardSprite
               playerIndex={1}
-              className="w-[62px] h-[90px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
+              className="w-[42px] h-[60px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
             />
           </div>
         </div>
@@ -224,7 +224,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       </div>
 
       {/* Centered Game Title Emblem + Arcade Menu Stack */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 pb-6 gap-4 sm:gap-5">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-start pt-5 sm:justify-center sm:pt-0 px-4 pb-20 sm:pb-6 gap-3.5 sm:gap-5">
         {/* Game Logo Lockup */}
         <div className="flex flex-col items-center text-center gap-2.5">
           {/* 4 Elemental Sigil Crest Row */}
@@ -262,9 +262,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             GLYPH MANIA
           </h1>
 
-          <p className="text-[18px] sm:text-[20px] text-[#333] bg-white/90 border-2 border-[#111] px-3 py-0.5 tabular-nums">
-            2-Player Spell-Drawing Duel · {matchSettings.castTimeSec}s Cast ·{' '}
-            {matchSettings.startingHp} HP
+          <p className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[15px] sm:text-[19px] leading-snug text-[#333] bg-white/90 border-2 border-[#111] px-2.5 sm:px-3 py-1 tabular-nums">
+            <span className="whitespace-nowrap">2-Player Spell Duel</span>
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">
+              {matchSettings.castTimeSec}s Cast · {matchSettings.startingHp} HP
+            </span>
           </p>
         </div>
 

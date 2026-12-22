@@ -46,7 +46,11 @@ import { StabilityPreviewPanel } from './components/StabilityPreviewPanel';
 import { TUTORIAL_STEPS, TutorialOverlay } from './components/TutorialOverlay';
 import { WaitingLobbyScreen } from './components/WaitingLobbyScreen';
 import { retroAudio } from './engine/audio';
-import { buildClashContender, resolvePhenomenonClash } from './engine/clashEngine';
+import {
+  buildClashContender,
+  evaluateWallStreakPolicy,
+  resolvePhenomenonClash,
+} from './engine/clashEngine';
 import type {
   CastRevealEvent,
   DirectHitEvent,
@@ -2490,53 +2494,27 @@ export default function App() {
         : null;
     let contender = buildClashContender(me, fightersRef.current[me].name, resolved, assembly);
 
-    // Track Stationary Wall streaks for Anti-Stall Wall Fatigue (-25% on 2nd wall) & Overload Backlash (3rd wall or 4 consecutive walls across match)
-    let wallOverloadTriggered = false;
-    if (resolved.movementMode === 'PROJECTILE') {
-      consecutiveWallCastsRef.current = 0;
-      setFighters((prev) => {
-        const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
-        next[me] = { ...next[me], wallStreak: 0 };
-        return next;
-      });
-    } else {
-      const nextStreak = fightersRef.current[me].wallStreak + 1;
-      const nextGlobalWalls = consecutiveWallCastsRef.current + 1;
-      consecutiveWallCastsRef.current = nextGlobalWalls;
-
-      if (nextStreak >= 2) {
-        // Back-to-back walls suffer Wall Fatigue (-25% Clash Power & Wall Strength)
-        contender = {
-          ...contender,
-          baseClashPower: Math.max(14, Math.round(contender.baseClashPower * 0.75)),
-          wallStrength: Math.max(10, Math.round(contender.wallStrength * 0.75)),
-        };
-      }
-
-      if (nextStreak >= 3 || nextGlobalWalls >= 4) {
-        wallOverloadTriggered = true;
-        consecutiveWallCastsRef.current = 0;
-        setFighters((prev) => {
-          const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
-          next[me] = { ...next[me], wallStreak: 0 };
-          return next;
-        });
-      } else {
-        setFighters((prev) => {
-          const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
-          next[me] = { ...next[me], wallStreak: nextStreak };
-          return next;
-        });
-      }
-    }
+    // Shared Anti-Stall Wall Fatigue (-25% on 2nd wall) & Overload Backlash (3rd wall or 4 consecutive walls across match)
+    const wallPolicy = evaluateWallStreakPolicy({
+      movementMode: resolved.movementMode,
+      currentWallStreak: fightersRef.current[me].wallStreak,
+      currentGlobalWallCasts: consecutiveWallCastsRef.current,
+      contender,
+      castTimeSec: matchSettingsRef.current.castTimeSec,
+    });
+    contender = wallPolicy.adjustedContender;
+    consecutiveWallCastsRef.current = wallPolicy.nextGlobalWallCasts;
+    setFighters((prev) => {
+      const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
+      next[me] = { ...next[me], wallStreak: wallPolicy.nextWallStreak };
+      return next;
+    });
 
     // Anti-Stall Overload Backlash: spamming 3+ walls in a row (or 4 walls match-wide without any projectile)
-    // shatters ALL standing barriers, deals 10 piercing Overload DMG + bracket-scaled Stun, and forces combat back into motion!
-    if (wallOverloadTriggered && !activeCounter) {
-      const overloadStun = Math.max(
-        1,
-        Math.round(2 * getTimeBracketStunMultiplier(matchSettingsRef.current.castTimeSec) * 2) / 2,
-      );
+    // shatters ALL standing barriers, deals piercing Overload DMG + bracket-scaled Stun, and forces combat back into motion!
+    if (wallPolicy.wallOverloadTriggered && !activeCounter) {
+      const overloadDmg = wallPolicy.overloadDamage;
+      const overloadStun = wallPolicy.overloadStunSec;
       setHideCharacters(false);
       setPhase('resolving');
       setAtArena(true);
@@ -2549,16 +2527,16 @@ export default function App() {
         next[1] = { ...next[1], activeWall: null, wardShield: 0, wallStreak: 0 };
         next[me] = {
           ...next[me],
-          hp: Math.max(0, next[me].hp - 10),
+          hp: Math.max(0, next[me].hp - overloadDmg),
           pendingStunSec: next[me].pendingStunSec + overloadStun,
         };
         return next;
       });
       showTransientCaption(
-        `WALL OVERLOAD! All barriers shatter (-10 HP · -${formatSecondsShort(overloadStun)} Stun)`,
+        `WALL OVERLOAD! All barriers shatter (-${overloadDmg} HP · -${formatSecondsShort(overloadStun)} Stun)`,
         1800,
       );
-      pushFloatingText(me, '-10 OVERLOAD!', '#d62828');
+      pushFloatingText(me, `-${overloadDmg} OVERLOAD!`, '#d62828');
       await sleep(1650);
       finishTurnOrGameOver(foe);
       return;
@@ -3112,7 +3090,7 @@ export default function App() {
       className={
         screen === 'home' || screen === 'online-hub' || screen === 'online-lobby'
           ? 'min-h-[100dvh] w-full bg-white text-[#111]'
-          : 'h-[100dvh] w-screen overflow-hidden bg-white text-[#111]'
+          : 'h-[100dvh] w-full overflow-clip bg-white text-[#111]'
       }
     >
       {/* Start Match Settings Modal */}
@@ -3339,16 +3317,17 @@ export default function App() {
         />
       ) : (
       <div
-        className={`scene-pan flex w-[200vw] h-full ${
-          atArena ? '-translate-x-[100vw]' : 'translate-x-0'
+        className={`scene-pan flex w-[200%] h-full ${
+          atArena ? '-translate-x-1/2' : 'translate-x-0'
         }`}
       >
         {/* ══════════════ SCENE 1: DRAFTING TABLE ══════════════ */}
         <section
           ref={draftingScrollRef}
-          className={`flex-none w-screen h-full flex flex-col overflow-y-auto transition-colors duration-200 ${
-            activePlayer === 0 ? 'bg-[#fff8f8]' : 'bg-[#f4f8ff]'
-          }`}
+          aria-hidden={atArena}
+          className={`flex-none w-1/2 h-full flex flex-col overflow-y-auto overflow-x-clip overscroll-contain transition-colors duration-200 ${
+            atArena ? 'pointer-events-none ' : ''
+          }${activePlayer === 0 ? 'bg-[#fff8f8]' : 'bg-[#f4f8ff]'}`}
         >
           {/* Full-width Active Player Signature Color Bar (P1 Crimson / P2 Cobalt) */}
           <div
@@ -3375,7 +3354,7 @@ export default function App() {
                   <HomePixelIcon className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden sm:inline">Home</span>
                 </button>
-                <span className="font-px text-[9.5px] sm:text-[14px] text-[#111] truncate">
+                <span className="font-px text-[9.5px] sm:text-[13px] text-[#111] whitespace-nowrap shrink-0">
                   Glyph Mania
                 </span>
                 <span
@@ -3386,7 +3365,7 @@ export default function App() {
                   {tutorialActive ? 'TUTORIAL' : `P${activePlayer + 1} TURN`}
                 </span>
                 <span
-                  className={`hidden lg:inline text-[17px] font-bold truncate ${
+                  className={`hidden xl:inline text-[17px] font-bold truncate ${
                     activePlayer === 0 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
                   }`}
                 >
@@ -3446,12 +3425,12 @@ export default function App() {
           </header>
 
           <main
-            className={`flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-3 sm:py-4 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start ${
+            className={`flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-3 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start ${
               tutorialActive ? 'pb-60 sm:pb-52' : ''
             }`}
           >
-            <div className="lg:col-span-6 flex flex-col items-center gap-2.5 sm:gap-3.5">
-              <div className="w-full max-w-[360px] flex sm:hidden items-center justify-between gap-2">
+            <div className="lg:col-span-6 flex flex-col items-center gap-2 sm:gap-3">
+              <div className="w-full max-w-[316px] sm:max-w-[348px] flex sm:hidden items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className={`font-px text-[8px] px-1.5 py-0.5 text-white border-2 border-[#111] shrink-0 ${
@@ -3477,7 +3456,7 @@ export default function App() {
 
               {/* Counter Mode Intel Banner: shows incoming phenomenon stats while Defender drafts counter */}
               {counterContext && (
-                <div className="w-full max-w-[360px] border-[3px] border-[#d62828] bg-[#fef2f2] px-3 py-2 pixel-shadow-sm">
+                <div className="w-full max-w-[316px] sm:max-w-[348px] border-[3px] border-[#d62828] bg-[#fef2f2] px-3 py-2 pixel-shadow-sm">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-px text-[8.5px] text-[#d62828] whitespace-nowrap">
                       COUNTER MODE
@@ -3507,9 +3486,9 @@ export default function App() {
               )}
 
               {/* Per-Turn / Counter Cast Timer & Stun Deduction Banner */}
-              <div className="w-full max-w-[360px]">
+              <div className="w-full max-w-[316px] sm:max-w-[348px]">
                 <div
-                  className={`relative w-full border-[3px] px-3 py-2 transition-colors ${
+                  className={`relative w-full border-[3px] px-2.5 py-1.5 sm:px-3 sm:py-2 transition-colors ${
                     stunNotice
                       ? 'border-[#d62828] bg-[#fef2f2] animate-stun-timer-hit'
                       : counterContext || timerUrgent
@@ -3600,13 +3579,13 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Drawing Pad Wrapper with Compact Single-Row Toolbar Overlaid Inside the Pad */}
+              {/* Drawing Pad Wrapper with Compact Single-Row Toolbar Docked Above the Pad */}
               <div
                 ref={drawPadWrapperRef}
-                className="relative w-full max-w-[360px] flex flex-col items-center scroll-mt-3"
+                className="relative w-full max-w-[316px] sm:max-w-[348px] flex flex-col items-center scroll-mt-3"
               >
                 <div
-                  className={`relative w-full flex justify-center py-1 ${
+                  className={`relative w-full flex justify-center py-0.5 sm:py-1 ${
                     rippleActive ? 'animate-hand-thud' : ''
                   }`}
                 >
@@ -3675,7 +3654,7 @@ export default function App() {
               </div>
 
               <div
-                className={`w-full max-w-[360px] flex flex-col gap-2.5 transition-opacity ${
+                className={`w-full max-w-[316px] sm:max-w-[348px] flex flex-col gap-2 transition-opacity ${
                   dockLocked ? 'opacity-40 pointer-events-none' : ''
                 }`}
               >
@@ -3684,7 +3663,7 @@ export default function App() {
                   type="button"
                   onClick={() => void handlePlayCard()}
                   disabled={dockLocked}
-                  className={`pixel-btn w-full min-h-[52px] text-[11px] px-4 whitespace-nowrap ${
+                  className={`pixel-btn w-full min-h-[46px] sm:min-h-[50px] text-[10px] sm:text-[11px] px-4 whitespace-nowrap ${
                     glyph.solid
                       ? activePlayer === 0
                         ? 'bg-[#d62828] text-white hover:bg-[#b91c1c]'
@@ -3731,38 +3710,45 @@ export default function App() {
         </section>
 
         {/* ══════════════ SCENE 2: SIDE-VIEW ARENA ══════════════ */}
-        <ArenaScene
-          active={screen === 'match' && atArena}
-          fighters={fighters}
-          activePlayer={activePlayer}
-          castingPlayer={castingPlayer}
-          hitPlayer={hitPlayer}
-          hitSeq={hitSeq}
-          wizardReactions={wizardReactions}
-          flashArena={flashArena}
-          cameraShake={cameraShake}
-          sceneCut={sceneCut}
-          transientCaption={transientCaption}
-          actionVisual={actionVisual}
-          clashVisual={clashVisual}
-          hideCharacters={hideCharacters}
-          floatingTexts={floatingTexts}
-          defenceState={defenceState}
-          nextTurnPrompt={{
-            open: phase === 'awaiting-next' && pendingNextPlayer !== null,
-            nextPlayerId: pendingNextPlayer ?? 0,
-            nextPlayerName:
-              pendingNextPlayer !== null ? fighters[pendingNextPlayer].name : 'Next Player',
-          }}
-          winner={winner}
-          isFullscreen={isFullscreen}
-          onToggleFullscreen={handleToggleFullscreen}
-          onCounterCast={() => defenceResolveRef.current?.('counter')}
-          onTakeHit={() => defenceResolveRef.current?.('yield')}
-          onProceedNextTurn={handleProceedNextTurn}
-          onRestart={requestLocalRestart}
-          onGoHome={requestLocalGoHome}
-        />
+        <div
+          aria-hidden={!atArena}
+          className={`flex-none w-1/2 h-full relative overflow-clip${
+            !atArena ? ' pointer-events-none' : ''
+          }`}
+        >
+          <ArenaScene
+            active={screen === 'match' && atArena}
+            fighters={fighters}
+            activePlayer={activePlayer}
+            castingPlayer={castingPlayer}
+            hitPlayer={hitPlayer}
+            hitSeq={hitSeq}
+            wizardReactions={wizardReactions}
+            flashArena={flashArena}
+            cameraShake={cameraShake}
+            sceneCut={sceneCut}
+            transientCaption={transientCaption}
+            actionVisual={actionVisual}
+            clashVisual={clashVisual}
+            hideCharacters={hideCharacters}
+            floatingTexts={floatingTexts}
+            defenceState={defenceState}
+            nextTurnPrompt={{
+              open: phase === 'awaiting-next' && pendingNextPlayer !== null,
+              nextPlayerId: pendingNextPlayer ?? 0,
+              nextPlayerName:
+                pendingNextPlayer !== null ? fighters[pendingNextPlayer].name : 'Next Player',
+            }}
+            winner={winner}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={handleToggleFullscreen}
+            onCounterCast={() => defenceResolveRef.current?.('counter')}
+            onTakeHit={() => defenceResolveRef.current?.('yield')}
+            onProceedNextTurn={handleProceedNextTurn}
+            onRestart={requestLocalRestart}
+            onGoHome={requestLocalGoHome}
+          />
+        </div>
       </div>
       )}
     </div>

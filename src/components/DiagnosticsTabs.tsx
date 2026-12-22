@@ -230,8 +230,8 @@ export const DiagnosticsTabs: React.FC<DiagnosticsTabsProps> = ({
                       <span className="text-[#d62828]">slots=[{issue.slots.join(',')}]</span>
                     </div>
                     <div className="mt-0.5 text-[#27272a] break-words">{issue.devMessage}</div>
-                    <div className="mt-1 text-[11px] text-[#52525b] break-all">
-                      meta: {JSON.stringify(issue.devMeta)}
+                    <div className="mt-1 text-[11px] text-[#52525b] break-words whitespace-pre-wrap">
+                      meta: {JSON.stringify(issue.devMeta)?.replace(/,/g, ', ')}
                     </div>
                   </button>
                 );

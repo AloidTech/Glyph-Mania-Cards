@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { WebSocket } from 'ws';
 import {
   buildClashContender,
+  evaluateWallStreakPolicy,
   resolvePhenomenonClash,
 } from '../src/engine/clashEngine.ts';
 import {
@@ -18,6 +19,7 @@ import {
   type LobbySettings,
   type OnlineActivePreviewState,
   type OnlineFighterSnapshot,
+  type OnlineIntroState,
   type OnlineMatchSnapshot,
   type OnlinePendingIncoming,
   type OnlineRoundConcludedState,
@@ -64,6 +66,7 @@ const PREVIEW_LOCK_MS = 6_000;
 const PREVIEW_SAFETY_MS = 120_000;
 const DEDUCTION_AUTO_RESOLVE_MS = 30_000;
 const MIN_STUNNED_TURN_SEC = 6;
+const MATCH_INTRO_DURATION_MS = 6_250;
 
 const SESSION_SECRET =
   process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
@@ -140,6 +143,13 @@ interface InternalPendingDeduction {
   lastBroadcastSec: number;
 }
 
+interface InternalIntroState {
+  startedAt: number;
+  totalMs: number;
+  pausedElapsedMs: number | null;
+  skippedSeats: Set<0 | 1>;
+}
+
 interface InternalMatch {
   phase: OnlineMatchSnapshot['phase'];
   turnNumber: number;
@@ -153,6 +163,8 @@ interface InternalMatch {
   activePreview: ActivePreviewGate | null;
   pendingDeduction: InternalPendingDeduction | null;
   roundConcluded: OnlineRoundConcludedState | null;
+  introState: InternalIntroState | null;
+  consecutiveWallCasts: number;
   lastStunAppliedSec: number;
   fighters: [OnlineFighterSnapshot, OnlineFighterSnapshot];
   pendingIncoming: OnlinePendingIncoming | null;
@@ -638,6 +650,10 @@ export class MultiplayerRoomManager {
       room.disconnectPause = null;
       if (room.match) {
         room.match.playbackHoldUntil = Date.now() + 900;
+        if (room.match.introState && room.match.introState.pausedElapsedMs !== null) {
+          room.match.introState.startedAt = Date.now() - room.match.introState.pausedElapsedMs;
+          room.match.introState.pausedElapsedMs = null;
+        }
       }
       for (const s of room.seats) {
         if (!s || !s.socket) continue;
@@ -733,6 +749,19 @@ export class MultiplayerRoomManager {
         })()
       : null;
 
+    const introSnap: OnlineIntroState | null = room.match?.introState
+      ? (() => {
+          const intro = room.match.introState;
+          const rawElapsed =
+            intro.pausedElapsedMs !== null ? intro.pausedElapsedMs : now - intro.startedAt;
+          return {
+            elapsedMs: Math.min(intro.totalMs, Math.max(0, Math.round(rawElapsed))),
+            totalMs: intro.totalMs,
+            skippedSeats: Array.from(intro.skippedSeats),
+          };
+        })()
+      : null;
+
     const matchSnap: OnlineMatchSnapshot | null = room.match
       ? {
           phase: room.match.phase,
@@ -745,6 +774,7 @@ export class MultiplayerRoomManager {
           timerPaused: Boolean(
             room.match.resolvingCast ||
               room.match.activePreview ||
+              room.match.phase === 'intro' ||
               room.match.phase === 'timeout-deduction' ||
               room.match.phase === 'round-concluded' ||
               (room.match.phaseReadyGate && now < room.match.phaseReadyGate.safetyDeadline) ||
@@ -761,6 +791,7 @@ export class MultiplayerRoomManager {
           activePreview: activePreviewSnap,
           pendingDeduction: pendingDeductionSnap,
           roundConcluded: room.match.roundConcluded ? { ...room.match.roundConcluded } : null,
+          intro: introSnap,
           winnerSeat: room.match.winnerSeat,
           winReason: room.match.winReason,
         }
@@ -784,6 +815,12 @@ export class MultiplayerRoomManager {
 
     if (room.status === 'in-match' && room.match && room.match.phase !== 'victory') {
       const otherSeat = room.seats[seat.seat === 0 ? 1 : 0];
+      if (room.match.introState && room.match.introState.pausedElapsedMs === null) {
+        room.match.introState.pausedElapsedMs = Math.min(
+          room.match.introState.totalMs,
+          Math.max(0, Date.now() - room.match.introState.startedAt),
+        );
+      }
       room.status = 'paused-disconnect';
       room.disconnectPause = {
         disconnectedSeat: seat.seat,
@@ -835,6 +872,7 @@ export class MultiplayerRoomManager {
       room.match.activePreview = null;
       room.match.pendingDeduction = null;
       room.match.roundConcluded = null;
+      room.match.introState = null;
       room.status = 'finished';
       room.disconnectPause = null;
       if (other?.socket) {
@@ -1000,6 +1038,7 @@ export class MultiplayerRoomManager {
         room.match.activePreview = null;
         room.match.pendingDeduction = null;
         room.match.roundConcluded = null;
+        room.match.introState = null;
         room.status = 'finished';
         room.disconnectPause = null;
         this.broadcastRoomState(room);
@@ -1009,6 +1048,17 @@ export class MultiplayerRoomManager {
 
     if (!room.match || room.status !== 'in-match') return;
     const match = room.match;
+
+    if (msg.type === 'match:skip-intro') {
+      if (match.phase !== 'intro' || !match.introState) return;
+      match.introState.skippedSeats.add(seat.seat);
+      if (match.introState.skippedSeats.size >= 2) {
+        this.finishIntroAndBeginTurn1(room);
+      } else {
+        this.broadcastRoomState(room);
+      }
+      return;
+    }
 
     if (msg.type === 'match:draft-progress') {
       if (match.drawingSeat !== seat.seat) return;
@@ -1183,23 +1233,25 @@ export class MultiplayerRoomManager {
     room.status = 'in-match';
     room.disconnectPause = null;
     room.match = {
-      phase: 'draw',
+      phase: 'intro',
       turnNumber: 1,
       activePlayer: 0,
-      drawingSeat: 0,
+      drawingSeat: null,
       reactingSeat: null,
       timerRemainingMs: totalMs,
       timerTotalMs: totalMs,
       playbackHoldUntil: 0,
-      phaseReadyGate: {
-        seat: 0,
-        phase: 'draw',
-        seq: 0,
-        safetyDeadline: Date.now() + 8_000,
-      },
+      phaseReadyGate: null,
       activePreview: null,
       pendingDeduction: null,
       roundConcluded: null,
+      introState: {
+        startedAt: Date.now(),
+        totalMs: MATCH_INTRO_DURATION_MS,
+        pausedElapsedMs: null,
+        skippedSeats: new Set(),
+      },
+      consecutiveWallCasts: 0,
       lastStunAppliedSec: 0,
       fighters: [
         makeFighter(0, p0.nickname, room.settings.maxHp),
@@ -1222,6 +1274,23 @@ export class MultiplayerRoomManager {
       resolvingCast: false,
     };
 
+    this.broadcastRoomState(room);
+  }
+
+  private finishIntroAndBeginTurn1(room: InternalRoom): void {
+    const match = room.match;
+    if (!match || match.phase !== 'intro') return;
+    match.introState = null;
+    match.phase = 'draw';
+    match.drawingSeat = 0;
+    match.reactingSeat = null;
+    match.eventSeq += 1;
+    match.phaseReadyGate = {
+      seat: 0,
+      phase: 'draw',
+      seq: match.eventSeq,
+      safetyDeadline: Date.now() + 8_000,
+    };
     this.broadcastRoomState(room);
   }
 
@@ -1554,49 +1623,71 @@ export class MultiplayerRoomManager {
 
       if (isCounter && match.pendingIncoming) {
         const inc = match.pendingIncoming.contender;
-        const defender = match.fighters[casterSeat];
-        let dmg = 0;
-        let stun = 0;
-        let blockedByWall = false;
-        let clash: ClashResolution | null = null;
-        if (defender.standingWall) {
-          clash = resolvePhenomenonClash(inc, defender.standingWall.contender, {
-            standingWallSingleBlock: true,
-          });
-          defender.standingWall = null;
-          if (clash.outcome === 'COUNTER_WALL_NULLIFY') {
-            blockedByWall = true;
+        if (inc.mode === 'STATIONARY') {
+          match.fighters[inc.casterId].standingWall = {
+            element: inc.element,
+            form: inc.stage1Form,
+            spellName: inc.spellName,
+            hp: inc.wallStrength,
+            maxHp: inc.wallStrength,
+            turnsLeft: 2,
+            contender: inc,
+          };
+          directDamageToSeat = null;
+          directDamageAmount = 0;
+          directElement = null;
+          directStunSec = 0;
+          this.concludeRound(
+            room,
+            casterSeat,
+            'COUNTER SHATTERED · GUARD STOOD!',
+            `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), so ${inc.spellName} stood unopposed!`,
+          );
+        } else {
+          const defender = match.fighters[casterSeat];
+          let dmg = 0;
+          let stun = 0;
+          let blockedByWall = false;
+          let clash: ClashResolution | null = null;
+          if (defender.standingWall) {
+            clash = resolvePhenomenonClash(inc, defender.standingWall.contender, {
+              standingWallSingleBlock: true,
+            });
+            defender.standingWall = null;
+            if (clash.outcome === 'COUNTER_WALL_NULLIFY') {
+              blockedByWall = true;
+            } else {
+              dmg = Math.max(1, Math.round(inc.hitDamage * clash.damageMultiplier));
+              defender.hp = Math.max(0, defender.hp - dmg);
+              stun = computeElementStunPenaltySec(inc.element, inc.stage1Blueprint.lifetimeTicks, {
+                boosted: clash.powerSurgeApplied,
+                castTimeSec: room.settings.castTimeSec,
+              });
+              if (stun > 0) defender.stunSec += stun;
+            }
           } else {
-            dmg = Math.max(1, Math.round(inc.hitDamage * clash.damageMultiplier));
+            dmg = Math.max(1, Math.round(inc.hitDamage));
             defender.hp = Math.max(0, defender.hp - dmg);
             stun = computeElementStunPenaltySec(inc.element, inc.stage1Blueprint.lifetimeTicks, {
-              boosted: clash.powerSurgeApplied,
               castTimeSec: room.settings.castTimeSec,
             });
             if (stun > 0) defender.stunSec += stun;
           }
-        } else {
-          dmg = Math.max(1, Math.round(inc.hitDamage));
-          defender.hp = Math.max(0, defender.hp - dmg);
-          stun = computeElementStunPenaltySec(inc.element, inc.stage1Blueprint.lifetimeTicks, {
-            castTimeSec: room.settings.castTimeSec,
-          });
-          if (stun > 0) defender.stunSec += stun;
+          directDamageToSeat = blockedByWall ? null : casterSeat;
+          directDamageAmount = dmg;
+          directElement = blockedByWall ? null : inc.element;
+          directStunSec = stun;
+          this.concludeRound(
+            room,
+            casterSeat,
+            blockedByWall ? 'COUNTER SHATTERED · WALL HELD!' : 'COUNTER SHATTERED!',
+            blockedByWall
+              ? `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), but their standing wall blocked ${inc.spellName} and shattered.`
+              : clash
+                ? `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), ${inc.spellName} breached their standing wall and dealt ${dmg} DMG!`
+                : `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%) and ${inc.spellName} dealt ${dmg} DMG!`,
+          );
         }
-        directDamageToSeat = blockedByWall ? null : casterSeat;
-        directDamageAmount = dmg;
-        directElement = blockedByWall ? null : inc.element;
-        directStunSec = stun;
-        this.concludeRound(
-          room,
-          casterSeat,
-          blockedByWall ? 'COUNTER SHATTERED · WALL HELD!' : 'COUNTER SHATTERED!',
-          blockedByWall
-            ? `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), but their standing wall blocked ${inc.spellName} and shattered.`
-            : clash
-              ? `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), ${inc.spellName} breached their standing wall and dealt ${dmg} DMG!`
-              : `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%) and ${inc.spellName} dealt ${dmg} DMG!`,
-        );
       } else {
         this.concludeRound(
           room,
@@ -1739,43 +1830,91 @@ export class MultiplayerRoomManager {
 
     // ── BRANCH B: Primary Turn Cast — Stationary Wall ──
     if (contender.mode === 'STATIONARY') {
-      let backlashSeat: 0 | 1 | 'both' | null = null;
-      let backlashAmount = 0;
+      const wallPolicy = evaluateWallStreakPolicy({
+        movementMode: 'STATIONARY',
+        currentWallStreak: casterFighter.wallStreak,
+        currentGlobalWallCasts: match.consecutiveWallCasts,
+        contender,
+        castTimeSec: room.settings.castTimeSec,
+      });
+      match.consecutiveWallCasts = wallPolicy.nextGlobalWallCasts;
 
-      casterFighter.wallStreak += 1;
-      let effWallStrength = contender.wallStrength;
-      if (casterFighter.wallStreak === 2) {
-        effWallStrength = Math.max(10, Math.round(effWallStrength * 0.75));
-      } else if (casterFighter.wallStreak >= 3) {
-        // Wall Overload backlash (10 HP)
-        backlashSeat = casterSeat;
-        backlashAmount = 10;
-        casterFighter.hp = Math.max(0, casterFighter.hp - 10);
-        casterFighter.wallStreak = 0;
+      // Anti-Stall Overload Backlash: 3rd personal wall or 4th match-wide wall shatters ALL barriers & skips reaction window
+      if (wallPolicy.wallOverloadTriggered) {
+        match.fighters[0].standingWall = null;
+        match.fighters[0].wallStreak = 0;
+        match.fighters[1].standingWall = null;
+        match.fighters[1].wallStreak = 0;
+        casterFighter.hp = Math.max(0, casterFighter.hp - wallPolicy.overloadDamage);
+        casterFighter.stunSec += wallPolicy.overloadStunSec;
+
+        this.concludeRound(
+          room,
+          oppSeat,
+          'WALL OVERLOAD!',
+          `${seat.nickname}'s wall streak overloaded! All barriers shatter (-${wallPolicy.overloadDamage} HP · -${wallPolicy.overloadStunSec}s Stun).`,
+        );
+
+        this.broadcastCastReveal(room, {
+          seq,
+          casterSeat,
+          casterName: seat.nickname,
+          isCounter: false,
+          strokes,
+          movementMode,
+          spellTitle: wallPolicy.adjustedContender.spellName,
+          element: wallPolicy.adjustedContender.element,
+          firstForm: glyph.forms.first,
+          lastForm: glyph.forms.last,
+          stabilityPercent: requiredStability,
+          solid: true,
+          succeeded: true,
+          roll,
+          requiredStability,
+          timedOut,
+          salvageNote,
+          rejectReason: null,
+          contender: wallPolicy.adjustedContender,
+          clash: null,
+          incomingContender: null,
+          directDamageToSeat: null,
+          directDamageAmount: 0,
+          directElement: null,
+          directBoosted: false,
+          directStunSec: wallPolicy.overloadStunSec,
+          backlashSeat: casterSeat,
+          backlashAmount: wallPolicy.overloadDamage,
+          opensReactionWindow: false,
+          snapshot: this.buildSnapshot(room, casterSeat),
+        });
+        return;
       }
 
-      const wallContender: ClashContender = {
-        ...contender,
-        wallStrength: effWallStrength,
-      };
-      casterFighter.standingWall = {
-        element: contender.element,
-        form: contender.stage1Form,
-        spellName: contender.spellName,
-        hp: effWallStrength,
-        maxHp: effWallStrength,
-        turnsLeft: 2,
-        contender: wallContender,
-      };
+      // Normal Stationary Wall: update streak & open Defender Reaction Window BEFORE erecting standing wall!
+      casterFighter.wallStreak = wallPolicy.nextWallStreak;
+      const wallContender = wallPolicy.adjustedContender;
 
-      this.concludeRound(
-        room,
-        oppSeat,
-        backlashAmount > 0 ? 'WALL OVERLOAD!' : `${contender.spellName.toUpperCase()} ERECTED`,
-        backlashAmount > 0
-          ? `${seat.nickname} suffered -${backlashAmount} HP Wall Overload recoil while raising ${contender.spellName}.`
-          : `${seat.nickname} raised a standing Stationary Guard (PWR ${wallContender.baseClashPower} ×1.35).`,
-      );
+      match.pendingIncoming = {
+        attackerId: casterSeat,
+        contender: wallContender,
+        castTimeSec: room.settings.castTimeSec,
+      };
+      const reactMs = room.settings.reactionWindowSec * 1000;
+      match.phase = 'reaction-window';
+      match.drawingSeat = null;
+      match.reactingSeat = oppSeat;
+      match.roundConcluded = null;
+      match.pendingDeduction = null;
+      match.timerTotalMs = reactMs;
+      match.timerRemainingMs = reactMs;
+      match.playbackHoldUntil = 0;
+      match.lastDraftRecognized = null;
+      match.phaseReadyGate = {
+        seat: oppSeat,
+        phase: 'reaction-window',
+        seq,
+        safetyDeadline: nowMs + PREVIEW_SAFETY_MS,
+      };
 
       const revealBase: CastRevealEvent = {
         seq,
@@ -1784,8 +1923,8 @@ export class MultiplayerRoomManager {
         isCounter: false,
         strokes,
         movementMode,
-        spellTitle: contender.spellName,
-        element: contender.element,
+        spellTitle: wallContender.spellName,
+        element: wallContender.element,
         firstForm: glyph.forms.first,
         lastForm: glyph.forms.last,
         stabilityPercent: requiredStability,
@@ -1804,9 +1943,9 @@ export class MultiplayerRoomManager {
         directElement: null,
         directBoosted: false,
         directStunSec: 0,
-        backlashSeat,
-        backlashAmount,
-        opensReactionWindow: false,
+        backlashSeat: null,
+        backlashAmount: 0,
+        opensReactionWindow: true,
         previewLockMs: PREVIEW_LOCK_MS,
         snapshot: this.buildSnapshot(room, casterSeat),
       };
@@ -1829,6 +1968,7 @@ export class MultiplayerRoomManager {
 
     // ── BRANCH C: Primary Turn Cast — Projectile ──
     casterFighter.wallStreak = 0;
+    match.consecutiveWallCasts = 0;
 
     // Projectile ALWAYS opens the Defender Reaction Window after 3D card flip & synchronized 10s preview!
     match.pendingIncoming = {
@@ -1912,6 +2052,44 @@ export class MultiplayerRoomManager {
 
     match.eventSeq += 1;
     const seq = match.eventSeq;
+
+    // Stationary Wall unopposed ("Let Guard Stand" or reaction timer expired) -> erect standing wall!
+    if (incoming.mode === 'STATIONARY') {
+      match.fighters[attackerSeat].standingWall = {
+        element: incoming.element,
+        form: incoming.stage1Form,
+        spellName: incoming.spellName,
+        hp: incoming.wallStrength,
+        maxHp: incoming.wallStrength,
+        turnsLeft: 2,
+        contender: incoming,
+      };
+      const summaryTitle = `${incoming.spellName.toUpperCase()} ERECTED`;
+      const baseDetail = `${match.fighters[attackerSeat].name} raised a standing Stationary Guard (PWR ${incoming.baseClashPower} ×1.35).`;
+      this.concludeRound(
+        room,
+        defenderSeat,
+        summaryTitle,
+        reasonNote ? `${reasonNote} ${baseDetail}` : baseDetail,
+      );
+      for (const s of room.seats) {
+        if (!s?.socket) continue;
+        const ev: DirectHitEvent = {
+          seq,
+          attackerSeat,
+          defenderSeat,
+          contender: incoming,
+          damage: 0,
+          stunSec: 0,
+          blockedByWall: false,
+          clash: null,
+          wallContender: null,
+          snapshot: this.buildSnapshot(room, s.seat),
+        };
+        this.send(s.socket, { type: 'match:direct-hit', event: ev });
+      }
+      return;
+    }
 
     let damage = 0;
     let stunSec = 0;
@@ -2022,6 +2200,9 @@ export class MultiplayerRoomManager {
     } else if (clash.outcome === 'COUNTER_OVERPOWER' || clash.outcome === 'COUNTER_BREACH') {
       const dmg = Math.max(1, Math.round(counter.hitDamage * clash.damageMultiplier));
       match.fighters[incSeat].hp = Math.max(0, match.fighters[incSeat].hp - dmg);
+      if (clash.outcome === 'COUNTER_BREACH') {
+        match.fighters[incSeat].standingWall = null;
+      }
       const stun = computeElementStunPenaltySec(
         counter.element,
         counter.stage1Blueprint.lifetimeTicks,
@@ -2034,6 +2215,12 @@ export class MultiplayerRoomManager {
       directBoosted = clash.powerSurgeApplied;
       directStunSec = stun;
     } else if (clash.outcome === 'DUAL_WALL_OVERLOAD' && clash.wallRecoilDamage) {
+      if (clash.survivingIncomingWallHp <= 0) {
+        match.fighters[incSeat].standingWall = null;
+      }
+      if (clash.survivingCounterWallHp <= 0) {
+        match.fighters[ctrSeat].standingWall = null;
+      }
       backlashAmount = clash.wallRecoilDamage;
       if (clash.wallRecoilTarget === 'both') {
         backlashSeat = 'both';
@@ -2136,6 +2323,14 @@ export class MultiplayerRoomManager {
       if (room.status === 'in-match' && room.match && room.match.phase !== 'victory') {
         const match = room.match;
         if (match.resolvingCast) continue;
+
+        // 0) Synchronized Pre-Duel Match Intro (Duelist showcase + 3-2-1-DRAW countdown)
+        if (match.phase === 'intro' && match.introState) {
+          if (now - match.introState.startedAt >= match.introState.totalMs) {
+            this.finishIntroAndBeginTurn1(room);
+          }
+          continue;
+        }
 
         // 1) Synchronized 10-second Spell Card Preview lock tick
         if (match.activePreview) {

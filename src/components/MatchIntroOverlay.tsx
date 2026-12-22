@@ -8,10 +8,34 @@ interface MatchIntroOverlayProps {
   p2Name: string;
   startingHp: number;
   castTimeSec: number;
+  initialElapsedMs?: number;
+  onlineSkipState?: {
+    mySkipped: boolean;
+    opponentName: string;
+    onRequestSkip: () => void;
+  };
   onComplete: () => void;
 }
 
 type IntroStep = 'p1' | 'p2' | 'count-3' | 'count-2' | 'count-1' | 'go';
+
+const INTRO_TIMELINE: Array<{ atMs: number; step: IntroStep; sfx?: 'toggle' | 'tick' | 'go' }> = [
+  { atMs: 0, step: 'p1', sfx: 'toggle' },
+  { atMs: 1450, step: 'p2', sfx: 'toggle' },
+  { atMs: 2900, step: 'count-3', sfx: 'tick' },
+  { atMs: 3800, step: 'count-2', sfx: 'tick' },
+  { atMs: 4700, step: 'count-1', sfx: 'tick' },
+  { atMs: 5600, step: 'go', sfx: 'go' },
+];
+const INTRO_TOTAL_MS = 6250;
+
+function getStepAtElapsed(elapsedMs: number): IntroStep {
+  let current: IntroStep = 'p1';
+  for (const item of INTRO_TIMELINE) {
+    if (elapsedMs >= item.atMs) current = item.step;
+  }
+  return current;
+}
 
 export const MatchIntroOverlay: React.FC<MatchIntroOverlayProps> = ({
   open,
@@ -19,50 +43,51 @@ export const MatchIntroOverlay: React.FC<MatchIntroOverlayProps> = ({
   p2Name,
   startingHp,
   castTimeSec,
+  initialElapsedMs = 0,
+  onlineSkipState,
   onComplete,
 }) => {
-  const [step, setStep] = useState<IntroStep>('p1');
+  const [step, setStep] = useState<IntroStep>(() => getStepAtElapsed(initialElapsedMs));
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const hasOnlineSkip = Boolean(onlineSkipState);
 
   useEffect(() => {
     if (!open) return;
-    setStep('p1');
-    retroAudio.playToggle();
+    const clampedElapsed = Math.max(0, Math.min(INTRO_TOTAL_MS, initialElapsedMs));
+    const initialStep = getStepAtElapsed(clampedElapsed);
+    setStep(initialStep);
+
+    const initialMeta = INTRO_TIMELINE.find((t) => t.step === initialStep);
+    if (initialMeta?.sfx === 'toggle') retroAudio.playToggle();
+    else if (initialMeta?.sfx === 'tick') retroAudio.playCountdownTick(false);
+    else if (initialMeta?.sfx === 'go') retroAudio.playCountdownTick(true);
 
     const timers: number[] = [];
     const schedule = (ms: number, fn: () => void) => {
       timers.push(window.setTimeout(fn, ms));
     };
 
-    schedule(1450, () => {
-      setStep('p2');
-      retroAudio.playToggle();
-    });
-    schedule(2900, () => {
-      setStep('count-3');
-      retroAudio.playCountdownTick(false);
-    });
-    schedule(3800, () => {
-      setStep('count-2');
-      retroAudio.playCountdownTick(false);
-    });
-    schedule(4700, () => {
-      setStep('count-1');
-      retroAudio.playCountdownTick(false);
-    });
-    schedule(5600, () => {
-      setStep('go');
-      retroAudio.playCountdownTick(true);
-    });
-    schedule(6250, () => {
-      onCompleteRef.current();
-    });
+    for (const item of INTRO_TIMELINE) {
+      if (item.atMs <= clampedElapsed) continue;
+      schedule(item.atMs - clampedElapsed, () => {
+        setStep(item.step);
+        if (item.sfx === 'toggle') retroAudio.playToggle();
+        else if (item.sfx === 'tick') retroAudio.playCountdownTick(false);
+        else if (item.sfx === 'go') retroAudio.playCountdownTick(true);
+      });
+    }
+
+    if (!hasOnlineSkip && clampedElapsed < INTRO_TOTAL_MS) {
+      schedule(INTRO_TOTAL_MS - clampedElapsed, () => {
+        onCompleteRef.current();
+      });
+    }
 
     return () => {
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [open]);
+  }, [open, hasOnlineSkip]);
 
   if (!open) return null;
 
@@ -87,10 +112,23 @@ export const MatchIntroOverlay: React.FC<MatchIntroOverlayProps> = ({
       {/* Top-Right Skip Intro Control */}
       <button
         type="button"
-        onClick={onComplete}
-        className="pixel-btn absolute top-4 right-4 bg-white text-[#111] hover:bg-[#f4f4f5] text-[8.5px] min-h-[40px] px-3 whitespace-nowrap cursor-pointer"
+        disabled={Boolean(onlineSkipState?.mySkipped)}
+        onClick={() => {
+          if (onlineSkipState) {
+            onlineSkipState.onRequestSkip();
+          } else {
+            onComplete();
+          }
+        }}
+        className={`pixel-btn absolute top-4 right-4 text-[8.5px] min-h-[40px] px-3 whitespace-nowrap ${
+          onlineSkipState?.mySkipped
+            ? 'bg-[#f4f4f5] text-[#555] cursor-not-allowed opacity-85'
+            : 'bg-white text-[#111] hover:bg-[#f4f4f5] cursor-pointer'
+        }`}
       >
-        Skip Intro →
+        {onlineSkipState?.mySkipped
+          ? `Skipped · Waiting for ${onlineSkipState.opponentName}…`
+          : 'Skip Intro →'}
       </button>
 
       {isShowcase ? (

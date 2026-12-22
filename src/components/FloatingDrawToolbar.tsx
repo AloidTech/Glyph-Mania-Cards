@@ -78,7 +78,7 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
       aria-label="Drawing tools"
       onPointerDown={stopPadLeak}
       onMouseDown={stopPadLeak}
-      className="pointer-events-auto inline-flex flex-nowrap items-center justify-end gap-0.5 border-2 border-[#111] bg-white/92 backdrop-blur-[1px] p-0.5 pixel-shadow-sm max-w-full overflow-x-auto"
+      className="pointer-events-auto inline-flex w-full sm:w-auto flex-nowrap items-center justify-between sm:justify-end gap-0.5 border-2 border-[#111] bg-white/95 p-0.5 pixel-shadow-sm max-w-full overflow-x-auto"
     >
       <button
         type="button"

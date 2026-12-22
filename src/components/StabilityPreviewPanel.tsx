@@ -86,7 +86,7 @@ export const StabilityPreviewPanel: React.FC<StabilityPreviewPanelProps> = ({
       {/* Stage Breakdown Details */}
       <div className="grid grid-cols-3 gap-2 pt-1 border-t-2 border-[#e5e5e5] text-[15px]">
         <div>
-          <div className="font-px text-[7.5px] text-[#555]">1. Core</div>
+          <div className="font-px text-[7px] sm:text-[7.5px] text-[#555] whitespace-nowrap">1. Core</div>
           <div className="tabular-nums font-bold text-[#111]">
             +{stability.elementPercent}% / 30%
           </div>
@@ -96,11 +96,11 @@ export const StabilityPreviewPanel: React.FC<StabilityPreviewPanelProps> = ({
         </div>
 
         <div>
-          <div className="font-px text-[7.5px] text-[#555]">2. Stationary</div>
+          <div className="font-px text-[7px] sm:text-[7.5px] text-[#555] whitespace-nowrap">2. Anchors</div>
           <div className="tabular-nums font-bold text-[#111]">
             +{stability.cardinalPercent}% / 30%
           </div>
-          <div className="flex gap-1 mt-0.5">
+          <div className="flex flex-wrap gap-0.5 sm:gap-1 mt-0.5">
             {CARDINAL_SLOTS.map((slot) => (
               <span
                 key={slot}
@@ -115,7 +115,7 @@ export const StabilityPreviewPanel: React.FC<StabilityPreviewPanelProps> = ({
         </div>
 
         <div>
-          <div className="font-px text-[7.5px] text-[#555]">3. Forms</div>
+          <div className="font-px text-[7px] sm:text-[7.5px] text-[#555] whitespace-nowrap">3. Forms</div>
           <div className="tabular-nums font-bold text-[#111]">
             +{stability.formPercent}% / 40%
           </div>

@@ -38,6 +38,7 @@ import { DiagnosticsTabs } from './DiagnosticsTabs';
 import { DisconnectGraceOverlay } from './DisconnectGraceOverlay';
 import { ErrorToastPopup } from './ErrorToastPopup';
 import { FloatingDrawToolbar } from './FloatingDrawToolbar';
+import { MatchIntroOverlay } from './MatchIntroOverlay';
 import { OpponentCardBackScene } from './OpponentCardBackScene';
 import { PhenoFlashOverlay, type PhenoFlashData } from './PhenoFlashOverlay';
 import { ConcordanceBookIcon, ElementPixelIcon, FullscreenPixelIcon } from './PixelIcons';
@@ -550,9 +551,37 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         return;
       }
 
-      // ── Primary Projectile Launch -> Hover -> Opens Reaction Window ──
+      // ── Primary Launch -> Hover (Projectile) OR Spawning/Pulse (Stationary Wall) -> Opens Reaction Window ──
       if (ev.opensReactionWindow) {
         setArenaPerspectiveSeat(ev.casterSeat);
+        if (c.mode === 'STATIONARY') {
+          startAfterPan(() => {
+            setCastingPlayer(ev.casterSeat);
+            retroAudio.playConjure();
+            setTransientCaption(`Conjuring ${c.spellName}…`);
+            setActionVisual({
+              id: `act-${ev.seq}`,
+              caster: ev.casterSeat,
+              target: ev.casterSeat,
+              element: c.element,
+              mode: 'STATIONARY',
+              stage1Form: c.stage1Form,
+              stage2Form: c.stage2Form,
+              phase: 'spawning',
+              recoilOffset: 0,
+            });
+            schedule(() => {
+              retroAudio.playWard();
+              setTransientCaption(null);
+              setActionVisual((prev) => (prev ? { ...prev, phase: 'stationary-pulse' } : null));
+              setCastingPlayer(null);
+              setFrozenFighters(null);
+              setReactionControlsReady(true);
+              setArenaPlaybackActive(false);
+            }, 1050);
+          });
+          return;
+        }
         startAfterPan(() => {
           setCastingPlayer(ev.casterSeat);
           retroAudio.playCast();
@@ -578,32 +607,26 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         return;
       }
 
-      // ── Stationary Wall Deployment ──
+      // ── Wall Overload Backlash (Anti-Stall 3rd personal / 4th match-wide wall) ──
       setArenaPerspectiveSeat(ev.casterSeat === 0 ? 1 : 0);
       startAfterPan(() => {
-        setCastingPlayer(ev.casterSeat);
         setFrozenFighters(null);
-        retroAudio.playWard();
-        setActionVisual({
-          id: `wall-${ev.seq}`,
-          caster: ev.casterSeat,
-          target: ev.casterSeat,
-          element: c.element,
-          mode: 'STATIONARY',
-          stage1Form: c.stage1Form,
-          stage2Form: c.stage2Form,
-          phase: 'stationary-pulse',
-          recoilOffset: 0,
-        });
+        retroAudio.playShatter();
+        setCameraShake({ id: Date.now(), intensity: 'heavy' });
         if (ev.backlashSeat !== null && ev.backlashAmount > 0) {
           const target = ev.backlashSeat === 'both' ? ev.casterSeat : ev.backlashSeat;
-          pushFloat(target, `-${ev.backlashAmount}`, '#d62828', 'WALL OVERLOAD');
+          pushFloat(target, `-${ev.backlashAmount} OVERLOAD!`, '#d62828');
+          triggerHitReaction(target, c.element, true);
         }
+        setTransientCaption(
+          `WALL OVERLOAD! All barriers shatter (-${ev.backlashAmount} HP${ev.directStunSec > 0 ? ` · -${formatSecondsShort(ev.directStunSec)} Stun` : ''})`,
+        );
         schedule(() => {
           setActionVisual(null);
           setCastingPlayer(null);
+          setTransientCaption(null);
           setArenaPlaybackActive(false);
-        }, 1650);
+        }, 1900);
       });
     },
     [clearPlaybackTimers],
@@ -765,8 +788,38 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       }, 1450);
     };
 
-    // Frame from attacker's perspective so the struck defender wizard is visible on screen!
+    // Frame from attacker's perspective so the struck defender wizard (or erected wall) is visible on screen!
     setArenaPerspectiveSeat(ev.attackerSeat);
+
+    // ── Unopposed Stationary Wall ("Let Guard Stand" or reaction timer expired) ──
+    if (ev.contender.mode === 'STATIONARY') {
+      setFrozenFighters(null);
+      retroAudio.playWard();
+      setActionVisual({
+        id: `wall-stand-${ev.seq}`,
+        caster: ev.attackerSeat,
+        target: ev.attackerSeat,
+        element: ev.contender.element,
+        mode: 'STATIONARY',
+        stage1Form: ev.contender.stage1Form,
+        stage2Form: ev.contender.stage2Form,
+        phase: 'stationary-pulse',
+        recoilOffset: 0,
+      });
+      pushHitFloat(
+        ev.attackerSeat,
+        `GUARD PWR ${ev.contender.baseClashPower}`,
+        ELEMENT_VISUALS[ev.contender.element].primaryColor,
+        1800,
+      );
+      setTransientCaption(`${ev.contender.spellName} erected!`);
+      schedule(() => {
+        setActionVisual(null);
+        setTransientCaption(null);
+        setArenaPlaybackActive(false);
+      }, 1350);
+      return;
+    }
 
     // ── Standing Stationary Wall Clash Cinema (matches counter wall clashes!) ──
     if (ev.clash) {
@@ -1198,6 +1251,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
 
   // Clear, unambiguous phase pill for header feedback under latency
   const phaseBadge = useMemo(() => {
+    if (match.phase === 'intro') return { label: 'MATCH INTRO', cls: 'bg-[#111] text-white' };
     if (casterBreakEvent) return { label: 'CARD SHATTERED!', cls: 'bg-[#fee2e2] text-[#991b1b]' };
     if (effectiveFlipEvent) return { label: 'REVEALING CARD', cls: 'bg-[#fef3c7] text-[#92400e]' };
     if (isPreviewHolding) {
@@ -1261,7 +1315,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   };
 
   return (
-    <div className="h-[100dvh] w-screen overflow-hidden bg-white text-[#111] flex flex-col">
+    <div className="h-[100dvh] w-full overflow-clip bg-white text-[#111] flex flex-col">
       {/* Reconnecting Banner */}
       {connectionState === 'reconnecting' && (
         <div className="bg-[#fef3c7] border-b-2 border-[#111] px-4 py-1.5 text-center font-px text-[8.5px] text-[#92400e] flex items-center justify-center gap-2 shrink-0">
@@ -1283,6 +1337,22 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           </button>
         </div>
       )}
+
+      {/* Synchronized Pre-Duel Match Intro (Duelist Showcase + 3-2-1-DRAW Countdown) */}
+      <MatchIntroOverlay
+        open={match.phase === 'intro'}
+        p1Name={match.fighters[0].name}
+        p2Name={match.fighters[1].name}
+        startingHp={snapshot.settings.maxHp}
+        castTimeSec={snapshot.settings.castTimeSec}
+        initialElapsedMs={match.intro?.elapsedMs ?? 0}
+        onlineSkipState={{
+          mySkipped: Boolean(match.intro?.skippedSeats.includes(mySeat)),
+          opponentName: oppName,
+          onRequestSkip: () => socket.send({ type: 'match:skip-intro' }),
+        }}
+        onComplete={() => {}}
+      />
 
       {/* Synchronized Server-Authoritative Spell Card Preview (6s lock, Caster-only swipe) */}
       <PhenoFlashOverlay
@@ -1350,17 +1420,18 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       />
 
       {/* ══════════════ PERSISTENT 2-PANEL TRACK (PRE-MOUNTED ARENA = ZERO FREEZE / ZERO SKIPPED CLASH) ══════════════ */}
-      <div className="flex-1 min-h-0 w-full relative overflow-hidden">
+      <div className="flex-1 min-h-0 w-full relative overflow-clip">
         <div
-          className={`scene-pan flex w-[200vw] h-full ${
-            showArenaScene ? '-translate-x-[100vw]' : 'translate-x-0'
+          className={`scene-pan flex w-[200%] h-full ${
+            showArenaScene ? '-translate-x-1/2' : 'translate-x-0'
           }`}
         >
           {/* PANEL 1 (LEFT): DRAFTING TABLE OR OPPONENT CARD-BACK SCENE */}
           <section
-            className={`flex-none w-screen h-full min-h-0 flex flex-col overflow-y-auto overscroll-contain transition-colors duration-200 ${
-              (match.drawingSeat ?? match.activePlayer) === 0 ? 'bg-[#fff8f8]' : 'bg-[#f4f8ff]'
-            }`}
+            aria-hidden={showArenaScene}
+            className={`flex-none w-1/2 h-full min-h-0 flex flex-col overflow-y-auto overflow-x-clip overscroll-contain transition-colors duration-200 ${
+              showArenaScene ? 'pointer-events-none ' : ''
+            }${(match.drawingSeat ?? match.activePlayer) === 0 ? 'bg-[#fff8f8]' : 'bg-[#f4f8ff]'}`}
           >
             <div
               aria-hidden="true"
@@ -1377,13 +1448,14 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 <button
                   type="button"
                   onClick={requestLeave}
-                  className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#fef2f2] text-[#d62828] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#fef2f2] text-[#d62828] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Leave</span>
                 </button>
-                <span className="font-px text-[8px] px-1.5 py-1 border-2 border-[#111] bg-[#111] text-white shrink-0">
-                  ROOM {snapshot.code}
+                <span className="font-px text-[8px] px-1.5 py-1 border-2 border-[#111] bg-[#111] text-white whitespace-nowrap shrink-0">
+                  <span className="hidden sm:inline">ROOM </span>
+                  {snapshot.code}
                 </span>
                 <span
                   className={`hidden md:inline-block font-px text-[7.5px] px-2 py-1 border-2 border-[#111] whitespace-nowrap shrink-0 ${phaseBadge.cls}`}
@@ -1441,15 +1513,16 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 />
               </main>
             ) : (
-              <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-3 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                <div className="lg:col-span-6 flex flex-col items-center gap-3">
+              <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-3 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
+                <div className="lg:col-span-6 flex flex-col items-center gap-2 sm:gap-3">
                   {/* Counter Mode Intel */}
                   {isCounterDraft && match.pendingIncoming && (
-                    <div className="w-full max-w-[360px] border-[3px] border-[#d62828] bg-[#fef2f2] px-3 py-2 pixel-shadow-sm">
+                    <div className="w-full max-w-[316px] sm:max-w-[348px] border-[3px] border-[#d62828] bg-[#fef2f2] px-3 py-2 pixel-shadow-sm">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-px text-[8.5px] text-[#d62828]">COUNTER MODE</span>
                         <span className="font-px text-[8px] text-[#111] tabular-nums">
                           PWR {match.pendingIncoming.contender.baseClashPower}
+                          {match.pendingIncoming.contender.mode === 'STATIONARY' ? ' ×1.35' : ''}
                         </span>
                       </div>
                       <div className="mt-1 flex items-center gap-1.5 text-[17px] text-[#111] font-bold">
@@ -1461,13 +1534,16 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                       </div>
                       <div className="text-[15px] text-[#444]">
                         {ELEMENT_VISUALS[match.pendingIncoming.contender.element].name} ·{' '}
-                        {FORM_SPECS[match.pendingIncoming.contender.stage1Form].displayLabel}
+                        {FORM_SPECS[match.pendingIncoming.contender.stage1Form].displayLabel} ·{' '}
+                        {match.pendingIncoming.contender.mode === 'STATIONARY'
+                          ? 'Stationary Wall (breach with Projectile)'
+                          : 'Incoming Projectile'}
                       </div>
                     </div>
                   )}
 
                   {/* Authoritative Cast Timer */}
-                  <div className="w-full max-w-[360px] border-[3px] border-[#111] bg-white px-3 py-2 pixel-shadow-sm">
+                  <div className="w-full max-w-[316px] sm:max-w-[348px] border-[3px] border-[#111] bg-white px-2.5 py-1.5 sm:px-3 sm:py-2 pixel-shadow-sm">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <span
@@ -1572,7 +1648,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     type="button"
                     disabled={!isMyDraw || castSubmitting}
                     onClick={handleSubmitCast}
-                    className={`pixel-btn w-full max-w-[360px] min-h-[52px] text-[10.5px] px-4 cursor-pointer disabled:opacity-50 ${
+                    className={`pixel-btn w-full max-w-[316px] sm:max-w-[348px] min-h-[46px] sm:min-h-[50px] text-[10px] sm:text-[10.5px] px-4 cursor-pointer disabled:opacity-50 ${
                       glyph.solid
                         ? mySeat === 0
                           ? 'bg-[#d62828] hover:bg-[#b91c1c] text-white'
@@ -1611,7 +1687,12 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           </section>
 
           {/* PANEL 2 (RIGHT): PRE-MOUNTED PERSISTENT ARENA SCENE (REACTION / CLASH / ROUND COMPLETE / VICTORY) */}
-          <div className="flex-none w-screen h-full relative">
+          <div
+            aria-hidden={!showArenaScene}
+            className={`flex-none w-1/2 h-full relative overflow-clip${
+              !showArenaScene ? ' pointer-events-none' : ''
+            }`}
+          >
             <ArenaScene
               active={showArenaScene}
               fighters={displayedFighters}
@@ -1668,7 +1749,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               match.roundConcluded &&
               !clashVisual &&
               !winnerFighter && (
-                <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,520px)]">
+                <div className="pointer-events-none absolute inset-x-3 top-14 sm:top-16 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,520px)]">
                   <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3 pixel-shadow text-center">
                     <div className="font-px text-[10px] sm:text-[11px] text-[#111]">
                       {match.roundConcluded.summaryTitle}
@@ -1686,7 +1767,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               match.roundConcluded &&
               !winnerFighter &&
               (match.roundConcluded.nextPlayerSeat !== mySeat || proceedSubmitting) && (
-                <div className="absolute left-1/2 bottom-6 -translate-x-1/2 z-30 w-[min(92vw,440px)]">
+                <div className="absolute inset-x-3 bottom-4 sm:bottom-6 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,440px)]">
                   <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3.5 pixel-shadow text-center">
                     <div className="font-px text-[9px] text-[#111]">
                       {proceedSubmitting
@@ -1708,7 +1789,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               reactionControlsReady &&
               !winnerFighter &&
               (!amIReacting || reactionSubmitting) && (
-                <div className="absolute left-1/2 bottom-6 -translate-x-1/2 z-30 w-[min(92vw,440px)]">
+                <div className="absolute inset-x-3 bottom-4 sm:bottom-6 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,440px)]">
                   <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3 pixel-shadow space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-px text-[9px] text-[#111] truncate">
@@ -1729,7 +1810,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     <div className="text-[15px] text-[#555]">
                       {reactionSubmitting
                         ? 'Syncing with server…'
-                        : `${oppName} is deciding whether to Counter Cast or Take Hit`}
+                        : `${oppName} is deciding whether to Counter Cast or ${match.pendingIncoming?.contender.mode === 'STATIONARY' ? 'Let Guard Stand' : 'Take Hit'}`}
                     </div>
                   </div>
                 </div>
