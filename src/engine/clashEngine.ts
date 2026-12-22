@@ -361,12 +361,12 @@ export function resolvePhenomenonClash(
         powerSurgeApplied: false,
         damageMultiplier: 0,
         effectMultiplier: 0,
-        survivingIncomingWallHp: Math.max(8, Math.round(incoming.wallStrength * 0.75)),
+        survivingIncomingWallHp: 0,
         survivingCounterWallHp: 0,
         wallRecoilDamage: recoil,
         wallRecoilTarget: 'counter',
         headline: 'WALL CRUSHED · RECOIL!',
-        detailLine: `${incoming.spellName} overwhelms ${counter.spellName} — weaker wall shatters for ${recoil} shock DMG!`,
+        detailLine: `${incoming.spellName} overwhelms ${counter.spellName} — both walls shatter and ${counter.casterName} takes ${recoil} shock DMG!`,
       };
     }
 
@@ -389,11 +389,11 @@ export function resolvePhenomenonClash(
         damageMultiplier: 0,
         effectMultiplier: 0,
         survivingIncomingWallHp: 0,
-        survivingCounterWallHp: Math.max(8, Math.round(counter.wallStrength * 0.75)),
+        survivingCounterWallHp: 0,
         wallRecoilDamage: recoil,
         wallRecoilTarget: 'incoming',
         headline: 'COUNTER WALL CRUSH · RECOIL!',
-        detailLine: `${counter.spellName} collapses ${incoming.spellName} — ${incoming.casterName} takes ${recoil} shock DMG!`,
+        detailLine: `${counter.spellName} collapses ${incoming.spellName} — both walls shatter and ${incoming.casterName} takes ${recoil} shock DMG!`,
       };
     }
 
@@ -444,7 +444,6 @@ export function resolvePhenomenonClash(
   if (winnerSide === 'none') {
     // If one side was a Stationary Wall and the projectile failed to breach it, the Wall successfully nullified it!
     if (counterIsWall && !incomingIsWall) {
-      const residual = standingSingleBlock ? 0 : Math.max(6, Math.round(counter.wallStrength * 0.45));
       return {
         outcome: 'COUNTER_WALL_NULLIFY',
         winnerSide: 'counter',
@@ -459,16 +458,13 @@ export function resolvePhenomenonClash(
         damageMultiplier: 0,
         effectMultiplier: 0,
         survivingIncomingWallHp: 0,
-        survivingCounterWallHp: residual,
-        headline: standingSingleBlock ? 'GUARD NULLIFIED & SHATTERED!' : 'WALL NULLIFIED!',
-        detailLine: standingSingleBlock
-          ? `${counter.spellName} blocks ${incoming.spellName} cleanly (0 DMG) and breaks after one block.`
-          : `${counter.spellName} halts ${incoming.spellName} (${residual} Wall HP remains).`,
+        survivingCounterWallHp: 0,
+        headline: standingSingleBlock ? 'GUARD NULLIFIED & SHATTERED!' : 'WALL NULLIFIED & SHATTERED!',
+        detailLine: `${counter.spellName} stops ${incoming.spellName} cold (0 DMG) and shatters after 1 hit.`,
       };
     }
 
     if (incomingIsWall && !counterIsWall) {
-      const residual = Math.max(6, Math.round(incoming.wallStrength * 0.45));
       return {
         outcome: 'INCOMING_WALL_NULLIFY',
         winnerSide: 'incoming',
@@ -482,10 +478,10 @@ export function resolvePhenomenonClash(
         powerSurgeApplied: false,
         damageMultiplier: 0,
         effectMultiplier: 0,
-        survivingIncomingWallHp: residual,
+        survivingIncomingWallHp: 0,
         survivingCounterWallHp: 0,
-        headline: 'WALL HELD · NULLIFIED!',
-        detailLine: `${incoming.spellName} absorbs ${counter.spellName} (${residual} Wall HP remains).`,
+        headline: 'WALL NULLIFIED & SHATTERED!',
+        detailLine: `${incoming.spellName} blocks ${counter.spellName} (0 DMG) and shatters after 1 hit.`,
       };
     }
 
@@ -512,9 +508,7 @@ export function resolvePhenomenonClash(
   // Case 2: Incoming won the collision
   if (winnerSide === 'incoming') {
     if (incomingIsWall) {
-      // Stationary Wall won -> NULLIFY ONLY (no boost, no shot back; strong surviving wall HP)
-      const ratio = Math.min(0.85, Math.max(0.35, 1 - counterEffectivePower / Math.max(1, incomingEffectivePower * 1.45)));
-      const residual = Math.max(8, Math.round(incoming.wallStrength * ratio));
+      // Stationary Wall won -> NULLIFY ONLY (no boost, no shot back; shatters after 1 hit)
       return {
         outcome: 'INCOMING_WALL_NULLIFY',
         winnerSide: 'incoming',
@@ -528,10 +522,10 @@ export function resolvePhenomenonClash(
         powerSurgeApplied: false,
         damageMultiplier: 0,
         effectMultiplier: 0,
-        survivingIncomingWallHp: residual,
+        survivingIncomingWallHp: 0,
         survivingCounterWallHp: 0,
-        headline: 'WALL NULLIFIED COUNTER!',
-        detailLine: `${incoming.spellName} holds firm — 0 DMG (${residual} Wall HP left).`,
+        headline: 'WALL NULLIFIED & SHATTERED!',
+        detailLine: `${incoming.spellName} blocks ${counter.spellName} (0 DMG) and shatters after 1 hit.`,
       };
     }
 
@@ -580,9 +574,7 @@ export function resolvePhenomenonClash(
 
   // Case 3: Counter won the collision
   if (counterIsWall) {
-    // Counter Stationary Wall won -> NULLIFY ONLY (no boost; standing wall breaks after blocking one spell)
-    const ratio = Math.min(0.85, Math.max(0.35, 1 - incomingEffectivePower / Math.max(1, counterEffectivePower * 1.45)));
-    const residual = standingSingleBlock ? 0 : Math.max(8, Math.round(counter.wallStrength * ratio));
+    // Counter Stationary Wall won -> NULLIFY ONLY (no boost; shatters after 1 hit)
     return {
       outcome: 'COUNTER_WALL_NULLIFY',
       winnerSide: 'counter',
@@ -597,11 +589,9 @@ export function resolvePhenomenonClash(
       damageMultiplier: 0,
       effectMultiplier: 0,
       survivingIncomingWallHp: 0,
-      survivingCounterWallHp: residual,
-      headline: standingSingleBlock ? 'GUARD NULLIFIED & SHATTERED!' : 'WALL NULLIFIED ATTACK!',
-      detailLine: standingSingleBlock
-        ? `${counter.spellName} stops ${incoming.spellName} cold (0 DMG) and breaks after blocking one spell.`
-        : `${counter.spellName} stops ${incoming.spellName} cold (${residual} Wall HP remains).`,
+      survivingCounterWallHp: 0,
+      headline: standingSingleBlock ? 'GUARD NULLIFIED & SHATTERED!' : 'WALL NULLIFIED & SHATTERED!',
+      detailLine: `${counter.spellName} stops ${incoming.spellName} cold (0 DMG) and shatters after 1 hit.`,
     };
   }
 

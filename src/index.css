@@ -270,23 +270,27 @@ button:focus-visible {
 
 @keyframes card-split-left {
   0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
-  20% { transform: translate(-8px, -4px) rotate(-4deg); opacity: 1; }
-  65% { transform: translate(-34px, 16px) rotate(-14deg); opacity: 0.95; }
-  100% { transform: translate(-52px, 52px) rotate(-22deg); opacity: 0; }
+  12% { transform: translate(-3px, -2px) rotate(-1.5deg); opacity: 1; }
+  22% { transform: translate(-8px, -4px) rotate(-4deg); opacity: 1; }
+  58% { transform: translate(-30px, 14px) rotate(-13deg); opacity: 1; }
+  82% { transform: translate(-46px, 34px) rotate(-19deg); opacity: 1; }
+  100% { transform: translate(-56px, 52px) rotate(-22deg); opacity: 0.12; }
 }
 
 @keyframes card-split-right {
   0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
-  20% { transform: translate(8px, -4px) rotate(4deg); opacity: 1; }
-  65% { transform: translate(34px, 18px) rotate(14deg); opacity: 0.95; }
-  100% { transform: translate(52px, 56px) rotate(22deg); opacity: 0; }
+  12% { transform: translate(3px, -2px) rotate(1.5deg); opacity: 1; }
+  22% { transform: translate(8px, -4px) rotate(4deg); opacity: 1; }
+  58% { transform: translate(30px, 16px) rotate(13deg); opacity: 1; }
+  82% { transform: translate(46px, 36px) rotate(19deg); opacity: 1; }
+  100% { transform: translate(56px, 56px) rotate(22deg); opacity: 0.12; }
 }
 
 @keyframes crack-flash {
   0% { opacity: 0; transform: scaleY(0.2); }
-  25% { opacity: 1; transform: scaleY(1); }
-  75% { opacity: 1; transform: scaleY(1); }
-  100% { opacity: 0; transform: scaleY(1.08); }
+  16% { opacity: 1; transform: scaleY(1); }
+  82% { opacity: 1; transform: scaleY(1); }
+  100% { opacity: 0; transform: scaleY(1.06); }
 }
 
 @keyframes pheno-slide-in {
@@ -295,15 +299,15 @@ button:focus-visible {
 }
 
 .animate-card-split-left {
-  animation: card-split-left 880ms steps(10, end) forwards;
+  animation: card-split-left 1650ms steps(14, end) forwards;
 }
 
 .animate-card-split-right {
-  animation: card-split-right 880ms steps(10, end) forwards;
+  animation: card-split-right 1650ms steps(14, end) forwards;
 }
 
 .animate-crack-flash {
-  animation: crack-flash 420ms steps(4) forwards;
+  animation: crack-flash 960ms steps(6) forwards;
 }
 
 .animate-pheno-enter {

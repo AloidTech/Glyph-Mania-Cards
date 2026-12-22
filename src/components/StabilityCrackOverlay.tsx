@@ -4,6 +4,7 @@ import { getStabilityCrackMeta } from '../engine/sigilRegistry';
 interface StabilityCrackOverlayProps {
   stabilityPercent: number;
   variant: 'card' | 'banner';
+  inverted?: boolean;
   className?: string;
 }
 
@@ -17,20 +18,22 @@ interface StabilityCrackOverlayProps {
 export const StabilityCrackOverlay: React.FC<StabilityCrackOverlayProps> = ({
   stabilityPercent,
   variant,
+  inverted = false,
   className = '',
 }) => {
   const meta = getStabilityCrackMeta(stabilityPercent);
   if (meta.tier === 'pristine') return null;
 
   const isBanner = variant === 'banner';
-  const mainInk = isBanner ? 'rgba(255, 255, 255, 0.88)' : 'rgba(17, 17, 17, 0.84)';
-  const shadowInk = isBanner ? 'rgba(17, 17, 17, 0.92)' : 'rgba(255, 255, 255, 0.65)';
+  const useLightInk = isBanner || inverted;
+  const mainInk = useLightInk ? 'rgba(255, 255, 255, 0.88)' : 'rgba(17, 17, 17, 0.84)';
+  const shadowInk = useLightInk ? 'rgba(17, 17, 17, 0.92)' : 'rgba(255, 255, 255, 0.65)';
   const stressColor =
     meta.tier === 'fragile'
-      ? isBanner
+      ? useLightInk
         ? '#f87171'
         : '#d62828'
-      : isBanner
+      : useLightInk
         ? '#fbbf24'
         : '#b45309';
 

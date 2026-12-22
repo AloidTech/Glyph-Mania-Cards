@@ -93,7 +93,7 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
     if (!revealEvent) return;
     const timer = window.setTimeout(() => {
       onRevealCompleteRef.current?.();
-    }, 1350);
+    }, 2100);
     return () => window.clearTimeout(timer);
   }, [revealEvent?.seq]);
 
@@ -288,16 +288,37 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
                 />
 
                 {revealEvent && !revealEvent.succeeded && (
-                  <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 border-[3px] border-[#111] bg-[#111]/92 text-white px-3 py-2 text-center pixel-shadow-red">
-                    <div className="font-px text-[10px] text-[#fca5a5]">
-                      {revealEvent.solid ? 'CARD SHATTERED!' : 'GLYPH FIZZLED!'}
+                  <>
+                    <svg
+                      viewBox="0 0 100 130"
+                      preserveAspectRatio="none"
+                      className="animate-crack-flash pointer-events-none absolute inset-0 h-full w-full"
+                      aria-hidden="true"
+                    >
+                      <polyline
+                        points="52,0 46,23 55,44 44,68 56,91 47,112 52,130"
+                        fill="none"
+                        stroke="#111111"
+                        strokeWidth="4.5"
+                      />
+                      <polyline
+                        points="52,0 46,23 55,44 44,68 56,91 47,112 52,130"
+                        fill="none"
+                        stroke="#d62828"
+                        strokeWidth="2.2"
+                      />
+                    </svg>
+                    <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 border-[3px] border-[#111] bg-[#111]/92 text-white px-3 py-2 text-center pixel-shadow-red">
+                      <div className="font-px text-[10px] text-[#fca5a5]">
+                        {revealEvent.solid ? 'CARD SHATTERED!' : 'GLYPH FIZZLED!'}
+                      </div>
+                      <div className="text-[16px] text-white/90 tabular-nums mt-0.5">
+                        {revealEvent.solid
+                          ? `Rolled ${revealEvent.roll}% vs ${revealEvent.requiredStability}% Stability`
+                          : 'No valid Element core'}
+                      </div>
                     </div>
-                    <div className="text-[16px] text-white/90 tabular-nums mt-0.5">
-                      {revealEvent.solid
-                        ? `Rolled ${revealEvent.roll}% vs ${revealEvent.requiredStability}% Stability`
-                        : 'No valid Element core'}
-                    </div>
-                  </div>
+                  </>
                 )}
               </div>
             </div>

@@ -1988,8 +1988,18 @@ export default function App() {
             incoming: contender,
             counter: wallContender,
             resolution: standingResolution,
-            phase: 'incoming-approach',
+            phase: 'counter-manifest',
           });
+        });
+        retroAudio.playConjure();
+        await sleep(620);
+
+        setClashVisual({
+          id: clashId,
+          incoming: contender,
+          counter: wallContender,
+          resolution: standingResolution,
+          phase: 'incoming-approach',
         });
         retroAudio.playCast();
         await sleep(660);
@@ -2438,7 +2448,7 @@ export default function App() {
         `Roll ${attempt.roll.toFixed(1)} > ${attempt.requiredStability}% (${resolved.stability.stageLabel})`,
       );
       setCardBreaking(true);
-      await sleep(1450);
+      await sleep(2100);
 
       if (turnTimeLeftSecRef.current <= 0) {
         if (activeCounter) {
@@ -2600,6 +2610,7 @@ export default function App() {
         durationSec: primary.blueprint.lifetimeTicks / 10,
         roll: attempt.roll,
         requiredStability: attempt.requiredStability,
+        strokes: [...strokesRef.current],
       });
 
       const clashId = `clash-${Date.now()}`;
@@ -2644,20 +2655,16 @@ export default function App() {
 
         setFighters((prev) => {
           const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
-          if (resolution.survivingIncomingWallHp <= 0) {
-            next[activeCounter.attackerIdx] = {
-              ...next[activeCounter.attackerIdx],
-              activeWall: null,
-              wardShield: 0,
-            };
-          }
-          if (resolution.survivingCounterWallHp <= 0) {
-            next[activeCounter.defenderIdx] = {
-              ...next[activeCounter.defenderIdx],
-              activeWall: null,
-              wardShield: 0,
-            };
-          }
+          next[activeCounter.attackerIdx] = {
+            ...next[activeCounter.attackerIdx],
+            activeWall: null,
+            wardShield: 0,
+          };
+          next[activeCounter.defenderIdx] = {
+            ...next[activeCounter.defenderIdx],
+            activeWall: null,
+            wardShield: 0,
+          };
           if (recoilDmg > 0) {
             if (recoilTarget === 'incoming' || recoilTarget === 'both') {
               next[activeCounter.attackerIdx] = {
@@ -2674,23 +2681,6 @@ export default function App() {
           }
           return next;
         });
-
-        if (resolution.survivingIncomingWallHp > 0) {
-          retroAudio.playWard();
-          erectStationaryWall(
-            activeCounter.attackerIdx,
-            activeCounter.incomingContender,
-            resolution.survivingIncomingWallHp,
-          );
-        }
-        if (resolution.survivingCounterWallHp > 0) {
-          retroAudio.playWard();
-          erectStationaryWall(
-            activeCounter.defenderIdx,
-            contender,
-            resolution.survivingCounterWallHp,
-          );
-        }
 
         await sleep(1250);
         await playSceneCut(
@@ -2727,26 +2717,27 @@ export default function App() {
         setWizardReaction(activeCounter.defenderIdx, 'idle');
         setClashVisual((prev) => (prev ? { ...prev, phase: 'resolve-nullify' } : null));
 
-        if (resolution.outcome === 'COUNTER_WALL_NULLIFY') {
-          retroAudio.playWard();
-          erectStationaryWall(
-            activeCounter.defenderIdx,
-            contender,
-            resolution.survivingCounterWallHp,
-          );
-        } else if (resolution.outcome === 'INCOMING_WALL_NULLIFY') {
-          retroAudio.playWard();
-          erectStationaryWall(
-            activeCounter.attackerIdx,
-            activeCounter.incomingContender,
-            resolution.survivingIncomingWallHp,
-          );
+        if (
+          resolution.outcome === 'COUNTER_WALL_NULLIFY' ||
+          resolution.outcome === 'INCOMING_WALL_NULLIFY'
+        ) {
+          // 1-hit wall rule: any wall that blocks a spell disintegrates immediately after blocking
+          retroAudio.playShatter();
+          setFighters((prev) => {
+            const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
+            const ownerIdx =
+              resolution.outcome === 'COUNTER_WALL_NULLIFY'
+                ? activeCounter.defenderIdx
+                : activeCounter.attackerIdx;
+            next[ownerIdx] = { ...next[ownerIdx], activeWall: null, wardShield: 0 };
+            return next;
+          });
         }
 
         await sleep(1250);
-        // Cut cleanly back to the player who cast the counter (behind their surviving wall if any)
+        // Cut cleanly back to the player who cast the counter
         await playSceneCut(
-          resolution.outcome === 'MUTUAL_NULLIFY' ? 'NULLIFIED!' : 'GUARD HELD!',
+          resolution.outcome === 'MUTUAL_NULLIFY' ? 'NULLIFIED!' : 'BLOCKED · SHATTERED!',
           '#1e3a8a',
           () => {
             setClashVisual(null);
@@ -2919,6 +2910,7 @@ export default function App() {
       durationSec: primary.blueprint.lifetimeTicks / 10,
       roll: attempt.roll,
       requiredStability: attempt.requiredStability,
+      strokes: [...strokesRef.current],
     });
 
     const actionId = `act-${Date.now()}`;
@@ -3144,10 +3136,10 @@ export default function App() {
         onComplete={() => setIntroOpen(false)}
       />
 
-      {/* Swipeable Pre-Manifestation Phenomenon Preview Card (max 60s) */}
+      {/* Swipeable Pre-Manifestation Phenomenon Preview Card (6s) */}
       <PhenoFlashOverlay
         data={screen === 'match' ? phenoFlash : null}
-        maxDurationSec={60}
+        maxDurationSec={6}
         onDismiss={handleDismissPhenoFlash}
       />
 

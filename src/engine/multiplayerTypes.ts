@@ -123,6 +123,7 @@ export interface OnlineActivePreviewState {
   durationSec: number;
   roll: number;
   requiredStability: number;
+  strokes?: Stroke[];
 }
 
 export interface OnlineTimeoutDeductionState {
@@ -243,6 +244,7 @@ export interface DirectHitEvent {
   stunSec: number;
   blockedByWall: boolean;
   clash: ClashResolution | null;
+  wallContender?: ClashContender | null;
   snapshot: RoomSnapshot;
 }
 

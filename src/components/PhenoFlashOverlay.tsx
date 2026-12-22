@@ -4,7 +4,7 @@ import {
   FORM_SPECS,
   getStabilityCrackMeta,
 } from '../engine/sigilRegistry';
-import type { ElementId, FormKey, MovementMode } from '../engine/types';
+import type { ElementId, FormKey, MovementMode, Stroke } from '../engine/types';
 import {
   ElementPixelIcon,
   ProjectileModeIcon,
@@ -31,6 +31,7 @@ export interface PhenoFlashData {
   durationSec: number;
   roll: number;
   requiredStability: number;
+  strokes?: Stroke[];
 }
 
 interface PhenoFlashOverlayProps {
@@ -42,7 +43,7 @@ interface PhenoFlashOverlayProps {
   unlockDelaySec?: number;
   /** Server-authoritative remaining lock seconds (takes precedence over local timer when defined). */
   externalLockSecondsLeft?: number;
-  /** Server-authoritative total lock seconds (e.g. 10) for progress bar calculation. */
+  /** Server-authoritative total lock seconds (e.g. 6) for progress bar calculation. */
   externalLockTotalSec?: number;
   /** When true (online mode), keep overlay visible in "Unleashing…" state until server clears `data`. */
   deferHideUntilCleared?: boolean;
@@ -54,9 +55,70 @@ interface PhenoFlashOverlayProps {
 const SWIPE_DISMISS_PX = 90;
 const SWIPE_VELOCITY_PX_PER_MS = 0.55;
 
+function drawInvertedGlyphStrokes(
+  canvas: HTMLCanvasElement,
+  strokes: Stroke[] | undefined,
+  accentColor: string,
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const W = canvas.width;
+  const H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  if (!strokes || strokes.length === 0) return;
+
+  const baseWidth = Math.max(2.2, W * 0.017);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const traceAll = () => {
+    for (const stroke of strokes) {
+      const pts = stroke.points.map((q) => ({ x: q.x * W, y: q.y * H }));
+      if (pts.length === 0) continue;
+      if (pts.length === 1) {
+        ctx.beginPath();
+        ctx.arc(pts[0].x, pts[0].y, ctx.lineWidth / 2, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length - 1; i++) {
+        ctx.quadraticCurveTo(
+          pts[i].x,
+          pts[i].y,
+          (pts[i].x + pts[i + 1].x) / 2,
+          (pts[i].y + pts[i + 1].y) / 2,
+        );
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(last.x, last.y);
+      ctx.stroke();
+    }
+  };
+
+  // Subtle element-tinted glow under-stroke matching preview accent
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  ctx.strokeStyle = accentColor;
+  ctx.fillStyle = accentColor;
+  ctx.lineWidth = baseWidth * 2.1;
+  traceAll();
+  ctx.restore();
+
+  // Crisp inverted bright white primary glyph stroke
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#ffffff';
+  ctx.fillStyle = '#ffffff';
+  ctx.lineWidth = baseWidth;
+  traceAll();
+  ctx.restore();
+}
+
 export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
   data,
-  maxDurationSec = 60,
+  maxDurationSec = 6,
   canDismiss = true,
   unlockDelaySec = 0,
   externalLockSecondsLeft,
@@ -74,6 +136,7 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
     Math.max(0, Math.ceil(unlockDelaySec)),
   );
 
+  const glyphCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragStartRef = useRef<{ x: number; time: number; pointerId: number } | null>(null);
   const openedAtRef = useRef<number>(0);
   const dismissedRef = useRef(false);
@@ -85,7 +148,7 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
     ? Math.max(0, Math.ceil(externalLockSecondsLeft))
     : localLockSecondsLeft;
   const lockTotalSec = useExternalLock
-    ? Math.max(1, externalLockTotalSec ?? 10)
+    ? Math.max(1, externalLockTotalSec ?? 6)
     : Math.max(0, unlockDelaySec);
 
   const hasTimer = maxDurationSec > 0;
@@ -183,14 +246,46 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [data, isInteractiveNow, triggerDismiss]);
 
+  // Draw the caster's actual strokes inverted on the square dark card box
+  useEffect(() => {
+    const canvas = glyphCanvasRef.current;
+    if (!canvas || !data) return;
+    const accentColor = data.isCounter ? '#f59e0b' : ELEMENT_VISUALS[data.element].primaryColor;
+
+    const render = () => {
+      const cssW = canvas.clientWidth || canvas.getBoundingClientRect().width;
+      const cssH = canvas.clientHeight || canvas.getBoundingClientRect().height;
+      const dpr = window.devicePixelRatio || 1;
+      const side = Math.max(1, Math.round(Math.min(cssW, cssH) * dpr));
+      if (canvas.width !== side || canvas.height !== side) {
+        canvas.width = side;
+        canvas.height = side;
+      }
+      drawInvertedGlyphStrokes(canvas, data.strokes, accentColor);
+    };
+
+    render();
+    const observer = new ResizeObserver(render);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [data?.id, data?.strokes, data?.element, data?.isCounter]);
+
   if (!data) return null;
 
   const vis = ELEMENT_VISUALS[data.element];
+  const accentColor = data.isCounter ? '#f59e0b' : vis.primaryColor;
   const isWall = data.isWall || data.mode === 'STATIONARY';
+  const hasStrokes = Boolean(data.strokes && data.strokes.length > 0);
   const stage1Label =
     data.stage1Form === 'base' ? 'Dash' : FORM_SPECS[data.stage1Form].displayLabel;
   const stage2Label = data.stage2Form ? FORM_SPECS[data.stage2Form].displayLabel : null;
   const crackMeta = getStabilityCrackMeta(data.requiredStability);
+  const tierColor =
+    crackMeta.tier === 'fragile'
+      ? '#fca5a5'
+      : crackMeta.tier === 'fractured'
+        ? '#fde047'
+        : '#86efac';
   const filledSegments = Math.max(1, Math.min(10, Math.round(data.requiredStability / 10)));
   const timeProgressPct = hasTimer
     ? Math.max(0, Math.min(100, (secondsLeft / maxDurationSec) * 100))
@@ -201,8 +296,6 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isInteractiveNow || dismissedRef.current) return;
     if (performance.now() - openedAtRef.current < 260) return;
-    // Let dedicated dismiss button handle its own click cleanly
-    if ((e.target as HTMLElement).closest('button')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragStartRef.current = { x: e.clientX, time: performance.now(), pointerId: e.pointerId };
     setDragging(true);
@@ -266,17 +359,17 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
         }}
       />
 
-      {/* Phenomenon Preview Card */}
+      {/* Phenomenon Preview Portrait Card Close-Up */}
       <div
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
-        className={`animate-pheno-enter relative w-[min(96vw,840px)] border-y-[6px] border-x-[4px] border-white bg-[#111]/94 backdrop-blur-[2px] text-white px-5 py-5 sm:px-7 sm:py-6 overflow-hidden touch-pan-y ${
+        className={`animate-pheno-enter relative w-[min(90vw,356px)] max-h-[95dvh] flex flex-col border-[4px] border-white bg-[#111]/96 backdrop-blur-[2px] text-white overflow-hidden touch-pan-y ${
           !isInteractiveNow ? 'cursor-default' : dragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}
         style={{
-          boxShadow: `0 0 0 4px #111, 10px 10px 0 ${data.isCounter ? '#f59e0b' : vis.primaryColor}`,
+          boxShadow: `0 0 0 4px #111, 8px 8px 0 ${accentColor}`,
           transform: cardTransform,
           opacity: cardOpacity,
           transition: dragging
@@ -284,118 +377,176 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
             : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease-out',
         }}
       >
-        {/* Progressive Stability Cracks overlaid across the preview banner */}
-        <StabilityCrackOverlay stabilityPercent={data.requiredStability} variant="banner" />
-
-        {/* Top & bottom colored pixel accent stripes */}
-        <div
-          className="absolute top-0 left-0 right-0 h-[6px]"
-          style={{ backgroundColor: data.isCounter ? '#f59e0b' : vis.primaryColor }}
+        {/* Progressive Stability Cracks proportioned for portrait card in inverted light ink */}
+        <StabilityCrackOverlay
+          stabilityPercent={data.requiredStability}
+          variant="card"
+          inverted
         />
 
-        {/* Eyebrow: Caster · Element · Mode */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[17px] sm:text-[19px] text-white/85">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="shrink-0 w-9 h-9 border-2 border-white bg-white flex items-center justify-center">
+        {/* Top colored pixel accent stripe */}
+        <div
+          className="h-[5px] w-full shrink-0"
+          style={{ backgroundColor: accentColor }}
+        />
+
+        {/* Card Header Strip (Caster · Mode | Element · Stability Tier) */}
+        <div className="relative z-10 border-b-[3px] border-white/85 bg-[#18181b] px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="shrink-0 w-7 h-7 border-2 border-white bg-white flex items-center justify-center">
               {isWall ? (
-                <StationaryModeIcon className="w-6 h-6" />
+                <StationaryModeIcon className="w-5 h-5" />
               ) : (
-                <ProjectileModeIcon className="w-6 h-6" />
+                <ProjectileModeIcon className="w-5 h-5" />
               )}
             </div>
-            <ElementPixelIcon element={data.element} className="w-5 h-5 shrink-0" />
-            <span className="truncate">
-              {data.isCounter ? 'COUNTER · ' : ''}
-              {data.casterName} · {vis.name} ·{' '}
-              {isWall ? 'Stationary Guard (×1.35 Clash)' : 'Projectile Cast'}
-            </span>
+            <div className="min-w-0 leading-tight">
+              <div className="font-px text-[8px] text-white truncate">
+                {data.isCounter ? 'COUNTER · ' : ''}
+                {data.casterName}
+              </div>
+              <div className="text-[14px] text-white/75 leading-none mt-0.5 truncate">
+                {isWall ? 'Stationary Guard ×1.35' : 'Projectile Cast'}
+              </div>
+            </div>
           </div>
-          <span
-            className="font-px text-[9px] whitespace-nowrap"
-            style={{
-              color:
-                crackMeta.tier === 'fragile'
-                  ? '#fca5a5'
-                  : crackMeta.tier === 'fractured'
-                    ? '#fde047'
-                    : '#86efac',
-            }}
-          >
-            {crackMeta.label.toUpperCase()}
-          </span>
+
+          <div className="shrink-0 text-right leading-tight">
+            <div className="flex items-center justify-end gap-1.5 font-px text-[8px] text-white">
+              <ElementPixelIcon element={data.element} className="w-3.5 h-3.5 shrink-0" />
+              <span>{vis.name}</span>
+            </div>
+            <div
+              className="font-px text-[7px] whitespace-nowrap mt-0.5"
+              style={{ color: tierColor }}
+            >
+              {crackMeta.label.toUpperCase()}
+            </div>
+          </div>
         </div>
 
-        {/* BIG Hero Phenomenon Name generated from the glyph config */}
-        <div className="relative z-10 mt-3 mb-4">
+        {/* Hero Phenomenon Name Plate */}
+        <div className="relative z-10 px-3.5 pt-2.5 pb-2 shrink-0">
           <h2
-            className="font-px text-[20px] sm:text-[28px] md:text-[34px] leading-snug tracking-tight text-white break-words"
+            className="font-px text-[15px] sm:text-[17px] leading-snug tracking-tight text-white break-words"
             style={{
-              textShadow: `4px 4px 0 ${vis.primaryColor}`,
+              textShadow: `3px 3px 0 ${vis.primaryColor}`,
             }}
           >
             {data.spellName}
           </h2>
         </div>
 
-        {/* Full Stats Bar including Clash Power so the opponent can immediately plan their Counter */}
-        <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-3 border-t-2 border-white/30 pt-3.5 tabular-nums">
-          <div>
-            <div className="text-[15px] text-white/70 leading-none">
+        {/* Inverted Square Drawn-Glyph Box */}
+        <div className="relative z-10 px-3.5 shrink-0">
+          <div className="relative mx-auto w-[min(76vw,264px,31dvh)] h-[min(76vw,264px,31dvh)] border-[3px] border-white bg-[#09090b] overflow-hidden">
+            {/* Subtle inverted 9-slot arcane guide mirroring SpellCard */}
+            <svg
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              viewBox="0 0 100 100"
+              fill="none"
+              aria-hidden="true"
+            >
+              <g stroke="rgba(255,255,255,0.16)" strokeWidth="1.2">
+                <rect
+                  x="36"
+                  y="36"
+                  width="28"
+                  height="28"
+                  strokeDasharray="3 3"
+                  vectorEffect="non-scaling-stroke"
+                />
+                <rect x="46" y="6" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                <rect x="86" y="46" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                <rect x="46" y="86" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                <rect x="6" y="46" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                <path
+                  d="M16 19h6M19 16v6M78 19h6M81 16v6M16 81h6M19 78v6M78 81h6M81 78v6"
+                  vectorEffect="non-scaling-stroke"
+                />
+                <line
+                  x1="6"
+                  y1="50"
+                  x2="24"
+                  y2="50"
+                  stroke="rgba(255,255,255,0.09)"
+                  strokeDasharray="2 3"
+                  vectorEffect="non-scaling-stroke"
+                />
+                <line
+                  x1="76"
+                  y1="50"
+                  x2="94"
+                  y2="50"
+                  stroke="rgba(255,255,255,0.09)"
+                  strokeDasharray="2 3"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </g>
+            </svg>
+
+            {hasStrokes ? (
+              <canvas
+                ref={glyphCanvasRef}
+                aria-label="Drawn spell glyph preview"
+                className="relative z-10 h-full w-full block"
+              />
+            ) : (
+              <div className="relative z-10 h-full w-full flex items-center justify-center">
+                <ElementPixelIcon element={data.element} className="w-16 h-16 opacity-25" />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 2x2 Card Stats Grid */}
+        <div className="relative z-10 px-3.5 pt-2.5 mt-2.5 border-t-2 border-white/25 grid grid-cols-2 gap-x-3 gap-y-2 tabular-nums shrink-0">
+          <div className="min-w-0">
+            <div className="text-[13px] text-white/65 leading-none">
               {isWall ? 'Guard Fortification' : 'Direct Impact'}
             </div>
             <div
-              className="font-px text-[15px] sm:text-[17px] mt-1.5"
+              className="font-px text-[13px] mt-1"
               style={{ color: isWall ? '#93c5fd' : vis.palette[2] ?? '#fde047' }}
             >
               {isWall ? `PWR ${data.clashPower}` : `${data.totalDamage} DMG`}
             </div>
           </div>
 
-          <div>
-            <div className="text-[15px] text-white/70 leading-none">Clash Power</div>
-            <div className="font-px text-[15px] sm:text-[17px] mt-1.5 text-[#fde047]">
+          <div className="min-w-0">
+            <div className="text-[13px] text-white/65 leading-none">Clash Power</div>
+            <div className="font-px text-[13px] mt-1 text-[#fde047]">
               PWR {data.clashPower}
               {isWall ? ' ×1.35' : ''}
             </div>
           </div>
 
-          <div>
-            <div className="text-[15px] text-white/70 leading-none">Form Config</div>
-            <div className="font-px text-[11px] sm:text-[12px] mt-1.5 text-white leading-snug">
+          <div className="min-w-0">
+            <div className="text-[13px] text-white/65 leading-none">Form Config</div>
+            <div className="font-px text-[9.5px] mt-1 text-white leading-snug break-words">
               {stage2Label ? `${stage1Label} → ${stage2Label}` : stage1Label}
             </div>
           </div>
 
-          <div>
-            <div className="text-[15px] text-white/70 leading-none">
+          <div className="min-w-0">
+            <div className="text-[13px] text-white/65 leading-none">
               {isWall ? 'Stationary Rule' : 'Effects'}
             </div>
-            <div className="text-[18px] mt-0.5 text-white truncate">
-              {isWall ? 'Nullify Only (1 Block)' : data.statusLabel}
+            <div className="text-[16px] mt-0.5 text-white leading-tight truncate">
+              {isWall ? '1-Hit Block · 2 Rounds' : data.statusLabel}
             </div>
           </div>
         </div>
 
-        {/* Bottom Stability Integrity Gauge Bar */}
-        <div className="relative z-10 mt-3.5 pt-3 border-t-2 border-white/25 space-y-1.5 tabular-nums">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[16px]">
-            <span className="font-px text-[9px] text-white">
+        {/* Stability Integrity Gauge Bar */}
+        <div className="relative z-10 px-3.5 pt-2 mt-2 border-t-2 border-white/20 space-y-1 tabular-nums shrink-0">
+          <div className="flex items-center justify-between gap-2 text-[14px]">
+            <span className="font-px text-[7.5px] text-white whitespace-nowrap">
               STABILITY {data.requiredStability}% ·{' '}
-              <span
-                style={{
-                  color:
-                    crackMeta.tier === 'fragile'
-                      ? '#fca5a5'
-                      : crackMeta.tier === 'fractured'
-                        ? '#fde047'
-                        : '#86efac',
-                }}
-              >
-                {crackMeta.label}
-              </span>
+              <span style={{ color: tierColor }}>{crackMeta.label}</span>
             </span>
-            <span className="text-white/80">
-              Cast Roll {data.roll.toFixed(1)} ≤ {data.requiredStability}%
+            <span className="text-white/80 whitespace-nowrap">
+              Roll {data.roll.toFixed(1)} ≤ {data.requiredStability}%
             </span>
           </div>
 
@@ -411,7 +562,7 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
               return (
                 <div
                   key={idx}
-                  className="h-2.5 border border-white/60"
+                  className="h-2 border border-white/60"
                   style={{
                     backgroundColor: active ? segBg : 'rgba(255,255,255,0.12)',
                   }}
@@ -421,84 +572,28 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
           </div>
         </div>
 
-        {/* Swipe-to-Dismiss Action Bar */}
-        <div className="relative z-10 mt-3.5 pt-2.5 border-t border-white/20 flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 flex-1 text-[16px] text-white/85">
-            {!canDismiss ? (
-              <>
-                <span className="truncate block">
-                  Study {data.isCounter ? 'counter' : 'incoming'} spell stats —{' '}
-                  {waitingForCasterName ?? data.casterName} controls launch
-                </span>
-                <span className="text-[14px] text-[#fde047] tabular-nums">
-                  {lockSecondsLeft > 0
-                    ? `Reading lock: ${lockSecondsLeft}s remaining · Timer paused`
-                    : `Lock complete — waiting for ${waitingForCasterName ?? data.casterName} to swipe & unleash…`}
-                </span>
-              </>
-            ) : releasing ? (
-              <>
-                <span className="truncate block text-[#86efac]">
-                  Unleashing spell for both mages…
-                </span>
-                <span className="text-[14px] text-white/70">
-                  Syncing arena playback with server
-                </span>
-              </>
-            ) : lockSecondsLeft > 0 ? (
-              <>
-                <span className="truncate block">
-                  Reading lock — giving {data.opponentName ?? 'opponent'} time to inspect your spell…
-                </span>
-                <span className="text-[14px] text-[#fde047] tabular-nums">
-                  Swipe unlocks in {lockSecondsLeft}s · Timer paused
-                </span>
-              </>
-            ) : (
-              <>
-                <span>Swipe card or click anywhere to unleash for both mages</span>
-                {hasTimer ? (
-                  <span className="block text-[14px] text-white/60 tabular-nums">
-                    Auto-closes in {secondsLeft}s
-                  </span>
-                ) : (
-                  <span className="block text-[14px] text-[#86efac]">
-                    Unlocked — swipe or click whenever ready
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-
-          {canDismiss ? (
-            <button
-              type="button"
-              disabled={!isInteractiveNow}
-              onClick={() => {
-                if (isInteractiveNow) triggerDismiss(1);
-              }}
-              className={`pixel-btn text-[8.5px] min-h-[40px] px-3.5 whitespace-nowrap shrink-0 tabular-nums ${
-                isInteractiveNow
-                  ? 'bg-white text-[#111] hover:bg-[#f4f4f5] cursor-pointer'
-                  : 'bg-[#27272a] text-white/65 border-white/40 cursor-not-allowed'
-              }`}
-            >
-              {releasing
-                ? 'Unleashing…'
-                : lockSecondsLeft > 0
-                  ? `Locked ${lockSecondsLeft}s…`
-                  : 'Swipe / Unleash →'}
-            </button>
+        {/* Compact Swipe Text Footer (No Button) */}
+        <div className="relative z-10 px-3.5 py-2 mt-2 border-t border-white/20 text-center text-[15px] tabular-nums shrink-0">
+          {!canDismiss ? (
+            <span className="text-white/80">
+              {lockSecondsLeft > 0
+                ? `Inspect spell · Unlocks in ${lockSecondsLeft}s`
+                : `Waiting for ${waitingForCasterName ?? data.casterName} to swipe…`}
+            </span>
+          ) : releasing ? (
+            <span className="font-px text-[8.5px] text-[#86efac]">Unleashing…</span>
+          ) : lockSecondsLeft > 0 ? (
+            <span className="text-[#fde047]">Locked · Swipe in {lockSecondsLeft}s</span>
           ) : (
-            <div className="font-px text-[8px] px-3 py-2.5 border-2 border-white/40 bg-white/10 text-white/90 whitespace-nowrap shrink-0 tabular-nums">
-              {lockSecondsLeft > 0 ? `LOCKED ${lockSecondsLeft}s` : 'WAITING FOR CASTER…'}
-            </div>
+            <span className="font-px text-[8.5px] text-[#86efac] tracking-wide">
+              {hasTimer ? `← Swipe to unleash · ${secondsLeft}s →` : '← Swipe to unleash →'}
+            </span>
           )}
         </div>
 
-        {/* Bottom progress bar (for max-duration countdown OR 10s unlock progress) */}
+        {/* Bottom progress bar (for max-duration countdown OR 6s unlock progress) */}
         {(hasTimer || (lockTotalSec > 0 && lockSecondsLeft > 0)) && (
-          <div className="absolute bottom-0 left-0 right-0 h-[4px] bg-white/15">
+          <div className="relative z-10 h-[4px] w-full bg-white/15 shrink-0">
             <div
               className="h-full transition-[width] duration-150 ease-linear"
               style={{

@@ -60,7 +60,7 @@ const HEARTBEAT_TIMEOUT_MS = 10_000;
 const ROOM_IDLE_TTL_MS = 30 * 60_000;
 const DRAFT_THROTTLE_MS = 550;
 const MAX_ACTIVE_ROOMS = 200;
-const PREVIEW_LOCK_MS = 10_000;
+const PREVIEW_LOCK_MS = 6_000;
 const PREVIEW_SAFETY_MS = 120_000;
 const DEDUCTION_AUTO_RESOLVE_MS = 30_000;
 const MIN_STUNNED_TURN_SEC = 6;
@@ -1554,21 +1554,48 @@ export class MultiplayerRoomManager {
 
       if (isCounter && match.pendingIncoming) {
         const inc = match.pendingIncoming.contender;
-        const dmg = Math.max(1, Math.round(inc.hitDamage));
-        match.fighters[casterSeat].hp = Math.max(0, match.fighters[casterSeat].hp - dmg);
-        const stun = computeElementStunPenaltySec(inc.element, inc.stage1Blueprint.lifetimeTicks, {
-          castTimeSec: room.settings.castTimeSec,
-        });
-        if (stun > 0) match.fighters[casterSeat].stunSec += stun;
-        directDamageToSeat = casterSeat;
+        const defender = match.fighters[casterSeat];
+        let dmg = 0;
+        let stun = 0;
+        let blockedByWall = false;
+        let clash: ClashResolution | null = null;
+        if (defender.standingWall) {
+          clash = resolvePhenomenonClash(inc, defender.standingWall.contender, {
+            standingWallSingleBlock: true,
+          });
+          defender.standingWall = null;
+          if (clash.outcome === 'COUNTER_WALL_NULLIFY') {
+            blockedByWall = true;
+          } else {
+            dmg = Math.max(1, Math.round(inc.hitDamage * clash.damageMultiplier));
+            defender.hp = Math.max(0, defender.hp - dmg);
+            stun = computeElementStunPenaltySec(inc.element, inc.stage1Blueprint.lifetimeTicks, {
+              boosted: clash.powerSurgeApplied,
+              castTimeSec: room.settings.castTimeSec,
+            });
+            if (stun > 0) defender.stunSec += stun;
+          }
+        } else {
+          dmg = Math.max(1, Math.round(inc.hitDamage));
+          defender.hp = Math.max(0, defender.hp - dmg);
+          stun = computeElementStunPenaltySec(inc.element, inc.stage1Blueprint.lifetimeTicks, {
+            castTimeSec: room.settings.castTimeSec,
+          });
+          if (stun > 0) defender.stunSec += stun;
+        }
+        directDamageToSeat = blockedByWall ? null : casterSeat;
         directDamageAmount = dmg;
-        directElement = inc.element;
+        directElement = blockedByWall ? null : inc.element;
         directStunSec = stun;
         this.concludeRound(
           room,
           casterSeat,
-          'COUNTER SHATTERED!',
-          `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%) and ${inc.spellName} dealt ${dmg} DMG!`,
+          blockedByWall ? 'COUNTER SHATTERED · WALL HELD!' : 'COUNTER SHATTERED!',
+          blockedByWall
+            ? `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), but their standing wall blocked ${inc.spellName} and shattered.`
+            : clash
+              ? `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), ${inc.spellName} breached their standing wall and dealt ${dmg} DMG!`
+              : `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%) and ${inc.spellName} dealt ${dmg} DMG!`,
         );
       } else {
         this.concludeRound(
@@ -1649,6 +1676,7 @@ export class MultiplayerRoomManager {
       durationSec: c.durationSec,
       roll,
       requiredStability,
+      strokes,
     });
 
     // ── BRANCH A: Counter Cast vs Pending Incoming Spell ──
@@ -1889,6 +1917,7 @@ export class MultiplayerRoomManager {
     let stunSec = 0;
     let blockedByWall = false;
     let clash: ClashResolution | null = null;
+    const wallContender = defender.standingWall ? defender.standingWall.contender : null;
 
     if (defender.standingWall) {
       clash = resolvePhenomenonClash(incoming, defender.standingWall.contender, {
@@ -1942,6 +1971,7 @@ export class MultiplayerRoomManager {
         stunSec,
         blockedByWall,
         clash,
+        wallContender,
         snapshot: this.buildSnapshot(room, s.seat),
       };
       this.send(s.socket, { type: 'match:direct-hit', event: ev });
@@ -1977,6 +2007,7 @@ export class MultiplayerRoomManager {
     if (clash.outcome === 'INCOMING_OVERPOWER' || clash.outcome === 'INCOMING_BREACH') {
       const dmg = Math.max(1, Math.round(incoming.hitDamage * clash.damageMultiplier));
       match.fighters[ctrSeat].hp = Math.max(0, match.fighters[ctrSeat].hp - dmg);
+      match.fighters[ctrSeat].standingWall = null;
       const stun = computeElementStunPenaltySec(
         incoming.element,
         incoming.stage1Blueprint.lifetimeTicks,
@@ -2002,16 +2033,6 @@ export class MultiplayerRoomManager {
       directElement = counter.element;
       directBoosted = clash.powerSurgeApplied;
       directStunSec = stun;
-    } else if (clash.outcome === 'COUNTER_WALL_NULLIFY' && clash.survivingCounterWallHp > 0) {
-      match.fighters[ctrSeat].standingWall = {
-        element: counter.element,
-        form: counter.stage1Form,
-        spellName: counter.spellName,
-        hp: clash.survivingCounterWallHp,
-        maxHp: counter.wallStrength,
-        turnsLeft: 2,
-        contender: { ...counter, wallStrength: clash.survivingCounterWallHp },
-      };
     } else if (clash.outcome === 'DUAL_WALL_OVERLOAD' && clash.wallRecoilDamage) {
       backlashAmount = clash.wallRecoilDamage;
       if (clash.wallRecoilTarget === 'both') {
