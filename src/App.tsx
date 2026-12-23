@@ -29,6 +29,7 @@ import {
   FullscreenPixelIcon,
   HomePixelIcon,
 } from './components/PixelIcons';
+import { ExpandableText } from './components/ExpandableText';
 import { QuickStampBar } from './components/QuickStampBar';
 import {
   type ConcordanceTab,
@@ -41,8 +42,18 @@ import {
   type StabilityDeductionOverlayData,
 } from './components/StabilityDeductionOverlay';
 import { StabilityPreviewPanel } from './components/StabilityPreviewPanel';
-import { TUTORIAL_STEPS, TutorialOverlay } from './components/TutorialOverlay';
+import {
+  type GuidedClashStage,
+  TutorialOverlay,
+  type TutorialSubStage,
+} from './components/TutorialOverlay';
 import { WaitingLobbyScreen } from './components/WaitingLobbyScreen';
+import {
+  STABILITY_EXPLAIN_BEAT_INDEX,
+  TUTORIAL_BEATS,
+  type GuidedClashOutcome,
+  type TutorialShowMeAction,
+} from './engine/tutorialScript';
 import { retroAudio } from './engine/audio';
 import {
   buildClashContender,
@@ -78,7 +89,11 @@ import {
   resumeOnlineSession,
 } from './services/multiplayerClient';
 import { buildStampStrokes, GlyphRecognizer } from './engine/glyphRecognizer';
-import { resolveGlyph, salvageGlyphOnTimeout } from './engine/glyphResolver';
+import {
+  resolveGlyph,
+  salvageGlyphOnTimeout,
+  shouldPopupErrorLive,
+} from './engine/glyphResolver';
 import {
   type AssemblyResult,
   attemptCast,
@@ -415,9 +430,30 @@ export default function App() {
   const [setupOpen, setSetupOpen] = useState(false);
   const [introOpen, setIntroOpen] = useState(false);
   const [tutorialActive, setTutorialActive] = useState(false);
-  const [tutorialStep, setTutorialStep] = useState(0);
-  const [tutorialFlippedMode, setTutorialFlippedMode] = useState(false);
+  const tutorialActiveRef = useRef(false);
+  tutorialActiveRef.current = tutorialActive;
+  const [tutorialBeatIndex, setTutorialBeatIndex] = useState(0);
+  const [tutorialSubStage, setTutorialSubStage] = useState<TutorialSubStage>('intro');
+  const [tutorialSlideIndex, setTutorialSlideIndex] = useState(0);
+  const [tutorialClashStage, setTutorialClashStage] = useState<GuidedClashStage>('idle');
+  const [tutorialClashOutcome, setTutorialClashOutcome] = useState<GuidedClashOutcome | null>(null);
+  const tutorialClashOutcomeRef = useRef<GuidedClashOutcome | null>(null);
+  const tutorialVisitedConcordanceRef = useRef(false);
+  const tutorialVisitedClashTabRef = useRef(false);
+  const tutorialAutoTimerRef = useRef<number | null>(null);
+  const [tutorialStampsFocus, setTutorialStampsFocus] = useState(false);
+  const [tutorialReadyToPlay, setTutorialReadyToPlay] = useState(false);
+  const [tutorialPracticeCasting, setTutorialPracticeCasting] = useState(false);
+  const tutorialPracticeCastingRef = useRef(false);
+  tutorialPracticeCastingRef.current = tutorialPracticeCasting;
+  const tutorialPreservedStrokesRef = useRef<Stroke[]>([]);
+  const tutorialPreservedModeRef = useRef<MovementMode>('PROJECTILE');
+  const tutorialCardBreakingDisabled =
+    tutorialActive && tutorialBeatIndex < STABILITY_EXPLAIN_BEAT_INDEX;
+  const tutorialCardBreakingDisabledRef = useRef(false);
+  tutorialCardBreakingDisabledRef.current = tutorialCardBreakingDisabled;
   const [concordanceInitialTab, setConcordanceInitialTab] = useState<ConcordanceTab>('all');
+  const [concordanceActiveTab, setConcordanceActiveTab] = useState<ConcordanceTab>('all');
   const [toolbarMinimized, setToolbarMinimized] = useState(false);
   const [turnMaxTimeSec, setTurnMaxTimeSec] = useState(DEFAULT_MATCH_SETTINGS.castTimeSec);
   const [turnTimeLeftSec, setTurnTimeLeftSec] = useState(DEFAULT_MATCH_SETTINGS.castTimeSec);
@@ -872,9 +908,10 @@ export default function App() {
     }
   }, [glyph, reading]);
 
-  // Pop up user error toast when strokes produce a new user-facing error or warning
+  // Only pop up issues explicitly marked for live feedback; play-only issues wait until Play Card is clicked
   useEffect(() => {
     if (screen !== 'match' || phase !== 'drawing' || setupOpen || concordanceOpen || atArena) {
+      lastToastSigRef.current = '';
       setErrorToast(null);
       return;
     }
@@ -883,34 +920,49 @@ export default function App() {
       setErrorToast(null);
       return;
     }
-    const topIssue = glyph.blockingErrors[0] ?? glyph.issues[0];
-    const sig = `${topIssue.id}:${topIssue.userMessage}:${glyph.issues.length}`;
+    const liveIssues = glyph.issues.filter(shouldPopupErrorLive);
+    if (liveIssues.length === 0) {
+      lastToastSigRef.current = '';
+      setErrorToast((prev) => {
+        if (!prev) return null;
+        if (glyph.solid) return null;
+        const stillExists = glyph.issues.some((i) => i.id === prev.issue.id);
+        return stillExists ? prev : null;
+      });
+      return;
+    }
+    const topIssue = liveIssues.find((i) => i.severity === 'error') ?? liveIssues[0];
+    const sig = `${topIssue.id}:${topIssue.userMessage}:${liveIssues.length}`;
     if (sig === lastToastSigRef.current) return;
     lastToastSigRef.current = sig;
     setErrorToast({
       issue: topIssue,
-      totalCount: glyph.issues.length,
+      totalCount: liveIssues.length,
       triggerKey: Date.now(),
     });
   }, [glyph, reading, strokes.length, screen, phase, setupOpen, concordanceOpen, atArena]);
+
+  const currentTutorialBeat = TUTORIAL_BEATS[tutorialBeatIndex] ?? TUTORIAL_BEATS[0];
 
   const highlightedSlots: SlotKey[] = useMemo(() => {
     const issueSlots = activeIssueId
       ? (glyph.issues.find((i) => i.id === activeIssueId)?.slots ?? [])
       : [];
-    if (tutorialActive && screen === 'match' && !atArena) {
-      const tutSlots = TUTORIAL_STEPS[tutorialStep]?.highlightSlots ?? [];
+    if (tutorialActive && screen === 'match' && !atArena && tutorialSubStage === 'task') {
+      const tutSlots = currentTutorialBeat.task?.highlightSlots ?? [];
       if (tutSlots.length > 0) {
         return Array.from(new Set([...issueSlots, ...tutSlots]));
       }
     }
     return issueSlots;
-  }, [activeIssueId, glyph.issues, tutorialActive, tutorialStep, screen, atArena]);
+  }, [activeIssueId, glyph.issues, tutorialActive, tutorialSubStage, currentTutorialBeat, screen, atArena]);
 
   const tutorialSlotPreviews = useMemo(() => {
-    if (!tutorialActive || screen !== 'match' || atArena) return undefined;
-    return TUTORIAL_STEPS[tutorialStep]?.slotPreviews;
-  }, [tutorialActive, tutorialStep, screen, atArena]);
+    if (!tutorialActive || screen !== 'match' || atArena || tutorialSubStage !== 'task') {
+      return undefined;
+    }
+    return currentTutorialBeat.task?.slotPreviews;
+  }, [tutorialActive, tutorialSubStage, currentTutorialBeat, screen, atArena]);
 
   const runReadNow = useCallback(async (currentStrokes: Stroke[]) => {
     const seq = ++readSeqRef.current;
@@ -1286,15 +1338,27 @@ export default function App() {
     [pushFloatingText, triggerHit],
   );
 
-  const handleToggleMode = () => {
+  const handleToggleMode = useCallback(() => {
     if (phase !== 'drawing') return;
     retroAudio.playCardShuffle();
     setMovementMode((m) => (m === 'PROJECTILE' ? 'STATIONARY' : 'PROJECTILE'));
     setModeSwapSeq((n) => n + 1);
-    if (tutorialActive) {
-      setTutorialFlippedMode(true);
+    if (
+      tutorialActiveRef.current &&
+      currentTutorialBeat.id === 'shuffle-mode' &&
+      tutorialSubStage === 'task'
+    ) {
+      if (tutorialAutoTimerRef.current !== null) {
+        window.clearTimeout(tutorialAutoTimerRef.current);
+      }
+      tutorialAutoTimerRef.current = window.setTimeout(() => {
+        tutorialAutoTimerRef.current = null;
+        retroAudio.playWard();
+        setTutorialSubStage('complete');
+        setTutorialSlideIndex(0);
+      }, 480);
     }
-  };
+  }, [phase, currentTutorialBeat.id, tutorialSubStage]);
 
   const handleToggleMute = () => {
     const next = !muted;
@@ -1484,8 +1548,18 @@ export default function App() {
       setPhase('drawing');
       setPhaseLine('Draw your spell on the card');
       setTutorialActive(false);
-      setTutorialStep(0);
-      setTutorialFlippedMode(false);
+      setTutorialStampsFocus(false);
+      setTutorialReadyToPlay(false);
+      setTutorialPracticeCasting(false);
+      tutorialPracticeCastingRef.current = false;
+      tutorialPreservedStrokesRef.current = [];
+      tutorialPreservedModeRef.current = 'PROJECTILE';
+      setTutorialBeatIndex(0);
+      setTutorialSubStage('intro');
+      setTutorialSlideIndex(0);
+      setTutorialClashStage('idle');
+      setTutorialClashOutcome(null);
+      tutorialClashOutcomeRef.current = null;
       setMatchStarted(true);
       setScreen('match');
       setSetupOpen(false);
@@ -1516,7 +1590,7 @@ export default function App() {
     const tutSettings: MatchSettings = {
       ...matchSettingsRef.current,
       p1Name: 'Apprentice',
-      p2Name: 'Practice Dummy',
+      p2Name: 'Sparring Rival',
     };
     setFighters(createInitialFighters(tutSettings));
     consecutiveWallCastsRef.current = 0;
@@ -1553,19 +1627,39 @@ export default function App() {
     setTurnMaxTimeSec(tutSettings.castTimeSec);
     setTurnTimeLeftSec(tutSettings.castTimeSec);
     setPhase('drawing');
-    setPhaseLine('Guided Tutorial · Follow the steps below');
+    setPhaseLine('Guided Apprenticeship · No Timer');
     setMatchStarted(false);
     setIntroOpen(false);
     setSetupOpen(false);
+    if (tutorialAutoTimerRef.current !== null) {
+      window.clearTimeout(tutorialAutoTimerRef.current);
+      tutorialAutoTimerRef.current = null;
+    }
+    tutorialVisitedConcordanceRef.current = false;
+    tutorialVisitedClashTabRef.current = false;
+    tutorialClashOutcomeRef.current = null;
+    tutorialPracticeCastingRef.current = false;
+    tutorialPreservedStrokesRef.current = [];
+    tutorialPreservedModeRef.current = 'PROJECTILE';
+    setTutorialStampsFocus(false);
+    setTutorialReadyToPlay(false);
+    setTutorialPracticeCasting(false);
     setTutorialActive(true);
-    setTutorialStep(0);
-    setTutorialFlippedMode(false);
+    setTutorialBeatIndex(0);
+    setTutorialSubStage('intro');
+    setTutorialSlideIndex(0);
+    setTutorialClashStage('idle');
+    setTutorialClashOutcome(null);
     setScreen('match');
     retroAudio.playToggle();
   }, [clearTurnTimers, clearFloatingQueues]);
 
   const handleGoHome = useCallback(() => {
     if (tutorialActive) {
+      if (tutorialAutoTimerRef.current !== null) {
+        window.clearTimeout(tutorialAutoTimerRef.current);
+        tutorialAutoTimerRef.current = null;
+      }
       if (defenceResolveRef.current) {
         defenceResolveRef.current('yield');
       }
@@ -1577,9 +1671,22 @@ export default function App() {
       }
       setPhenoFlash(null);
       setDeductionOverlay(null);
+      setDefenceState((prev) => ({ ...prev, open: false }));
+      setCounterContext(null);
+      counterContextRef.current = null;
       setTutorialActive(false);
-      setTutorialStep(0);
-      setTutorialFlippedMode(false);
+      setTutorialStampsFocus(false);
+      setTutorialReadyToPlay(false);
+      setTutorialPracticeCasting(false);
+      tutorialPracticeCastingRef.current = false;
+      tutorialPreservedStrokesRef.current = [];
+      tutorialPreservedModeRef.current = 'PROJECTILE';
+      setTutorialBeatIndex(0);
+      setTutorialSubStage('intro');
+      setTutorialSlideIndex(0);
+      setTutorialClashStage('idle');
+      setTutorialClashOutcome(null);
+      tutorialClashOutcomeRef.current = null;
       setAtArena(false);
     }
     setSetupOpen(false);
@@ -1588,10 +1695,250 @@ export default function App() {
     retroAudio.playToggle();
   }, [tutorialActive]);
 
-  const handleTutorialDemoStep = useCallback(
-    (stepIdx: number) => {
+  // Launch Guided Clash Challenge (Rival Fire Dash Projectile -> Untimed Counter-Cast)
+  const startTutorialGuidedClash = useCallback(async () => {
+    const rivalIdx: 0 | 1 = 1;
+    const apprenticeIdx: 0 | 1 = 0;
+    const dir: 1 | -1 = -1;
+    const basis = createSideViewBasis(dir);
+
+    const rivalStrokes: Stroke[] = [
+      ...buildStampStrokes('C', 'eff-fire'),
+      ...CARDINAL_SLOTS.flatMap((slot) => buildStampStrokes(slot, 'aug-position')),
+      ...(['NW', 'NE', 'SW', 'SE'] as const).flatMap((slot) =>
+        buildStampStrokes(slot, 'aug-form-dash'),
+      ),
+    ];
+    const rivalReading = ingestReading({
+      source: 'geometric-fallback',
+      sigils: {
+        C: { slot: 'C', mlLabel: 'eff-fire', confidence: 0.99, box: SLOT_GUIDE_BOX.C, alternatives: [] },
+        N: { slot: 'N', mlLabel: 'aug-position', confidence: 0.99, box: SLOT_GUIDE_BOX.N, alternatives: [] },
+        E: { slot: 'E', mlLabel: 'aug-position', confidence: 0.99, box: SLOT_GUIDE_BOX.E, alternatives: [] },
+        S: { slot: 'S', mlLabel: 'aug-position', confidence: 0.99, box: SLOT_GUIDE_BOX.S, alternatives: [] },
+        W: { slot: 'W', mlLabel: 'aug-position', confidence: 0.99, box: SLOT_GUIDE_BOX.W, alternatives: [] },
+        NW: { slot: 'NW', mlLabel: 'aug-form-dash', confidence: 0.99, box: SLOT_GUIDE_BOX.NW, alternatives: [] },
+        NE: { slot: 'NE', mlLabel: 'aug-form-dash', confidence: 0.99, box: SLOT_GUIDE_BOX.NE, alternatives: [] },
+        SW: { slot: 'SW', mlLabel: 'aug-form-dash', confidence: 0.99, box: SLOT_GUIDE_BOX.SW, alternatives: [] },
+        SE: { slot: 'SE', mlLabel: 'aug-form-dash', confidence: 0.99, box: SLOT_GUIDE_BOX.SE, alternatives: [] },
+      },
+      errors: [],
+      stray: [],
+    });
+    const rivalGlyph = resolveGlyph(rivalReading, 'PROJECTILE');
+    const attempt = attemptCast(
+      rivalGlyph,
+      { x: 0, y: 0, z: 0 },
+      { x: 300 * dir, y: 0, z: 0 },
+      basis,
+      { disableBreak: true },
+    );
+    if (!attempt.succeeded || !attempt.assembly) return;
+
+    const assembly = attempt.assembly;
+    const primary = assembly.phenomena[0];
+    const contender = buildClashContender(
+      rivalIdx,
+      fightersRef.current[rivalIdx].name,
+      rivalGlyph,
+      assembly,
+    );
+    const stage1Form: FormKey =
+      primary.blueprint.shape.formKey === 'base' ? 'dash' : primary.blueprint.shape.formKey;
+    const previewBaseDur =
+      primary.blueprint.statusPayloads[0]?.durationTicks ?? primary.blueprint.lifetimeTicks ?? 24;
+    const previewStunSec = computeElementStunPenaltySec('FIRE', previewBaseDur, {
+      castTimeSec: matchSettingsRef.current.castTimeSec,
+    });
+    const baseStatusText =
+      primary.blueprint.statusPayloads.map((st) => st.label.split(' ')[0]).join(' + ') || 'Fire';
+    const flashStatusLabel =
+      previewStunSec > 0
+        ? `${baseStatusText} (-${formatSecondsShort(previewStunSec)})`
+        : baseStatusText;
+
+    // Untimed Rival Preview Card (Apprentice studies Effector/Form/Clash Power, then swipes)
+    setTutorialClashStage('rival-preview');
+    setHideCharacters(false);
+    setActivePlayer(rivalIdx);
+    setPhase('casting');
+
+    await waitForPhenoFlashDismiss({
+      id: `tut-rival-flash-${Date.now()}`,
+      casterSeat: rivalIdx,
+      originFace: 'sealed-back',
+      casterName: fightersRef.current[rivalIdx].name,
+      opponentName: fightersRef.current[apprenticeIdx].name,
+      spellName: assembly.blueprintSummary.spellName,
+      element: 'FIRE',
+      mode: 'PROJECTILE',
+      isWall: false,
+      wallStrength: 0,
+      clashPower: contender.baseClashPower,
+      isCounter: false,
+      stage1Form,
+      stage2Form: null,
+      totalDamage: assembly.blueprintSummary.totalExpectedHitDamage,
+      statusLabel: flashStatusLabel,
+      penetration: primary.blueprint.shape.penetrationCount,
+      durationSec: primary.blueprint.lifetimeTicks / 10,
+      roll: attempt.roll,
+      requiredStability: attempt.requiredStability,
+      strokes: rivalStrokes,
+    });
+
+    if (!tutorialActiveRef.current) return;
+
+    // Rival Fire spell launches & hovers in Arena -> Untimed Counter Cast prompt
+    setAtArena(true);
+    await sleep(420);
+    if (!tutorialActiveRef.current) return;
+
+    const actionId = `tut-act-${Date.now()}`;
+    setCastingPlayer(rivalIdx);
+    retroAudio.playCast();
+    setActionVisual({
+      id: actionId,
+      caster: rivalIdx,
+      target: apprenticeIdx,
+      element: 'FIRE',
+      mode: 'PROJECTILE',
+      stage1Form,
+      stage2Form: null,
+      phase: 'launching',
+      recoilOffset: 0,
+    });
+    await sleep(720);
+    if (!tutorialActiveRef.current) return;
+
+    setCastingPlayer(null);
+    setActionVisual((prev) => (prev ? { ...prev, phase: 'hover' } : null));
+    setPhase('defending');
+    setTutorialClashStage('arena-prompt');
+
+    const choice = await new Promise<'counter' | 'yield' | 'expired'>((resolve) => {
+      defenceResolveRef.current = (picked) => {
+        defenceResolveRef.current = null;
+        setDefenceState((prev) => ({ ...prev, open: false }));
+        resolve(picked);
+      };
+      setDefenceState({
+        open: true,
+        defenderName: fightersRef.current[apprenticeIdx].name,
+        secondsLeft: 99,
+        totalSeconds: 99,
+        counterDrawSec: matchSettingsRef.current.counterTimeSec,
+        incomingSpellName: contender.spellName,
+        incomingElement: 'FIRE',
+        incomingMode: 'PROJECTILE',
+        incomingForm: stage1Form,
+        incomingClashPower: contender.baseClashPower,
+        untimed: true,
+        disableTakeHit: true,
+      });
+    });
+
+    if (!tutorialActiveRef.current || choice !== 'counter') return;
+
+    // Return to Drafting Table in Untimed Counter Mode!
+    retroAudio.playToggle();
+    const nextCounterCtx: CounterContext = {
+      attackerIdx: rivalIdx,
+      defenderIdx: apprenticeIdx,
+      incomingContender: contender,
+      incomingAssembly: assembly,
+    };
+    setCounterContext(nextCounterCtx);
+    counterContextRef.current = nextCounterCtx;
+    setActivePlayer(apprenticeIdx);
+    dispatchStrokeHistory({ type: 'RESET' });
+    setMovementMode('PROJECTILE');
+    setDrawTool('draw');
+    setReading(null);
+    setActiveIssueId(null);
+    setTimeUpNotice(null);
+    setStunNotice(null);
+    setPhase('drawing');
+    setPhaseLine('Counter the incoming Fire spell (No Timer)');
+    setTutorialClashStage('counter-draw');
+    setAtArena(false);
+  }, [waitForPhenoFlashDismiss]);
+
+  const enterTutorialBeat = useCallback((nextIdx: number) => {
+    const clamped = Math.max(0, Math.min(TUTORIAL_BEATS.length - 1, nextIdx));
+    const targetBeat = TUTORIAL_BEATS[clamped];
+    setTutorialBeatIndex(clamped);
+    setTutorialSlideIndex(0);
+    if (targetBeat.id === 'open-concordance') {
+      tutorialVisitedConcordanceRef.current = false;
+    }
+    if (targetBeat.id === 'open-clash-matrix') {
+      tutorialVisitedClashTabRef.current = false;
+    }
+    if (targetBeat.introSlides.length > 0 || targetBeat.id === 'graduation') {
+      setTutorialSubStage('intro');
+    } else if (targetBeat.task) {
+      setTutorialSubStage('task');
+    } else {
+      setTutorialSubStage('intro');
+    }
+  }, []);
+
+  const handleTutorialNextSlide = useCallback(() => {
+    const beat = TUTORIAL_BEATS[tutorialBeatIndex];
+    if (!beat) return;
+
+    if (beat.id === 'graduation') {
+      setTutorialSlideIndex((s) => Math.min(1, s + 1));
+      return;
+    }
+
+    if (tutorialSubStage === 'intro') {
+      if (tutorialSlideIndex < beat.introSlides.length - 1) {
+        setTutorialSlideIndex((s) => s + 1);
+        return;
+      }
+      if (beat.task) {
+        setTutorialSubStage('task');
+        setTutorialSlideIndex(0);
+        if (beat.id === 'guided-clash') {
+          void startTutorialGuidedClash();
+        }
+        return;
+      }
+      enterTutorialBeat(tutorialBeatIndex + 1);
+      return;
+    }
+
+    if (tutorialSubStage === 'complete') {
+      const slides = beat.completeSlides ?? [];
+      if (tutorialSlideIndex < slides.length - 1) {
+        setTutorialSlideIndex((s) => s + 1);
+        return;
+      }
+      // After finishing the Shuffle-Mode lesson, restore Projectile cleanly if still in Stationary
+      if (beat.id === 'shuffle-mode' && movementModeRef.current === 'STATIONARY') {
+        setMovementMode('PROJECTILE');
+        setModeSwapSeq((n) => n + 1);
+      }
+      enterTutorialBeat(tutorialBeatIndex + 1);
+    }
+  }, [
+    tutorialBeatIndex,
+    tutorialSubStage,
+    tutorialSlideIndex,
+    enterTutorialBeat,
+    startTutorialGuidedClash,
+  ]);
+
+  const handleTutorialPrevSlide = useCallback(() => {
+    setTutorialSlideIndex((s) => Math.max(0, s - 1));
+  }, []);
+
+  const handleTutorialShowMe = useCallback(
+    (action: TutorialShowMeAction) => {
       if (phase !== 'drawing') return;
-      if (stepIdx === 0) {
+      if (action === 'fire-core') {
         let next = removeStrokesInSlot(strokesRef.current, 'C');
         next = [...next, ...buildStampStrokes('C', 'eff-fire')];
         dispatchStrokeHistory({ type: 'COMMIT', next });
@@ -1599,7 +1946,11 @@ export default function App() {
         retroAudio.playToggle();
         return;
       }
-      if (stepIdx === 1) {
+      if (action === 'shuffle-mode') {
+        handleToggleMode();
+        return;
+      }
+      if (action === 'cardinal-anchors') {
         let next = strokesRef.current;
         for (const slot of CARDINAL_SLOTS) {
           next = removeStrokesInSlot(next, slot);
@@ -1610,64 +1961,120 @@ export default function App() {
         retroAudio.playToggle();
         return;
       }
-      if (stepIdx === 2) {
+      if (action === 'compress-pair') {
         let next = strokesRef.current;
         for (const slot of ['NW', 'NE'] as const) {
           next = removeStrokesInSlot(next, slot);
-          next = [...next, ...buildStampStrokes(slot, 'aug-form-condense')];
+          next = [...next, ...buildStampStrokes(slot, 'aug-form-compress')];
         }
         dispatchStrokeHistory({ type: 'COMMIT', next });
         setDrawTool('draw');
         retroAudio.playToggle();
         return;
       }
-      if (stepIdx === 3) {
-        retroAudio.playCardShuffle();
-        setMovementMode((m) => (m === 'PROJECTILE' ? 'STATIONARY' : 'PROJECTILE'));
-        setModeSwapSeq((n) => n + 1);
-        setTutorialFlippedMode(true);
+      if (action === 'bottom-form-pair') {
+        let next = strokesRef.current;
+        for (const slot of ['SW', 'SE'] as const) {
+          next = removeStrokesInSlot(next, slot);
+          next = [...next, ...buildStampStrokes(slot, 'aug-form-dash')];
+        }
+        dispatchStrokeHistory({ type: 'COMMIT', next });
+        setDrawTool('draw');
+        retroAudio.playToggle();
+        return;
+      }
+      if (action === 'water-counter') {
+        const next: Stroke[] = [
+          ...buildStampStrokes('C', 'eff-water'),
+          ...CARDINAL_SLOTS.flatMap((slot) => buildStampStrokes(slot, 'aug-position')),
+          ...(['NW', 'NE'] as const).flatMap((slot) =>
+            buildStampStrokes(slot, 'aug-form-compress'),
+          ),
+          ...(['SW', 'SE'] as const).flatMap((slot) => buildStampStrokes(slot, 'aug-form-dash')),
+        ];
+        dispatchStrokeHistory({ type: 'COMMIT', next });
+        setMovementMode('PROJECTILE');
+        setDrawTool('draw');
+        retroAudio.playToggle();
       }
     },
-    [phase],
+    [phase, handleToggleMode],
   );
 
-  // Auto-advance Tutorial Step 5 -> Step 6 once the player's practice cast finishes resolving in the Arena
+  // Reset Quick Stamps focus & practice play prompt whenever tutorial step or stage changes
   useEffect(() => {
-    if (tutorialActive && tutorialStep === 4 && phase === 'awaiting-next') {
-      setTutorialStep(5);
-    }
-  }, [tutorialActive, tutorialStep, phase]);
+    setTutorialStampsFocus(false);
+    setTutorialReadyToPlay(false);
+    setTutorialPracticeCasting(false);
+    tutorialPracticeCastingRef.current = false;
+  }, [tutorialActive, tutorialBeatIndex, tutorialSubStage, tutorialClashStage]);
 
-  // Smoothly scroll to the Drawing Pad when the tutorial starts (and keep Play Card reachable on Step 5)
+  // Live auto-completion watchers for drawing tasks — strictly wait for a VALID, SOLID sigil before proceeding!
   useEffect(() => {
-    if (!tutorialActive || screen !== 'match' || atArena) return;
-    let raf2 = 0;
-    const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        const scroller = draftingScrollRef.current;
-        if (tutorialStep === 4 && playCardBtnRef.current && scroller) {
-          const scrollerRect = scroller.getBoundingClientRect();
-          const btnRect = playCardBtnRef.current.getBoundingClientRect();
-          const targetTop = scroller.scrollTop + (btnRect.bottom - scrollerRect.top) - scrollerRect.height * 0.56;
-          scroller.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
-          return;
+    if (!tutorialActive || screen !== 'match' || atArena || tutorialSubStage !== 'task') return;
+
+    const isReady = Boolean(reading && strokes.length > 0 && glyph.solid);
+    const beatId = currentTutorialBeat.id;
+    const completed =
+      isReady &&
+      ((beatId === 'draw-fire' &&
+        glyph.element === 'FIRE' &&
+        !glyph.weakSlots.includes('C')) ||
+        (beatId === 'draw-anchors' &&
+          glyph.element === 'FIRE' &&
+          glyph.validCardinals.length === 4) ||
+        (beatId === 'draw-compress' &&
+          glyph.element === 'FIRE' &&
+          glyph.forms.first === 'compress') ||
+        (beatId === 'draw-bottom-forms' &&
+          glyph.element === 'FIRE' &&
+          Boolean(glyph.forms.first) &&
+          Boolean(glyph.forms.last)));
+
+    if (currentTutorialBeat.task?.requirePlayCard) {
+      if (tutorialPracticeCasting) return;
+      if (!completed) {
+        if (tutorialReadyToPlay) {
+          setTutorialReadyToPlay(false);
         }
-        const pad = drawPadWrapperRef.current;
-        if (scroller && pad) {
-          const scrollerRect = scroller.getBoundingClientRect();
-          const padRect = pad.getBoundingClientRect();
-          const targetTop = scroller.scrollTop + (padRect.top - scrollerRect.top) - 10;
-          scroller.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
-        } else {
-          pad?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      });
-    });
-    return () => {
-      window.cancelAnimationFrame(raf1);
-      if (raf2) window.cancelAnimationFrame(raf2);
-    };
-  }, [tutorialActive, tutorialStep, screen, atArena]);
+        return;
+      }
+      if (tutorialReadyToPlay) return;
+      const timer = window.setTimeout(() => {
+        setTutorialStampsFocus(false);
+        retroAudio.playWard();
+        setTutorialReadyToPlay(true);
+      }, 480);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (!completed) return;
+
+    const timer = window.setTimeout(() => {
+      setTutorialStampsFocus(false);
+      retroAudio.playWard();
+      setTutorialSubStage('complete');
+      setTutorialSlideIndex(0);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [
+    tutorialActive,
+    screen,
+    atArena,
+    tutorialSubStage,
+    currentTutorialBeat.id,
+    currentTutorialBeat.task?.requirePlayCard,
+    tutorialPracticeCasting,
+    tutorialReadyToPlay,
+    reading,
+    strokes.length,
+    glyph.solid,
+    glyph.element,
+    glyph.weakSlots,
+    glyph.validCardinals.length,
+    glyph.forms.first,
+    glyph.forms.last,
+  ]);
 
   const handleRestartMatch = () => {
     if (defenceResolveRef.current) {
@@ -1812,7 +2219,7 @@ export default function App() {
       setPhaseLine(
         salvage.deductedSlots.length > 0
           ? "Time's up! Review pruned sigils & choose"
-          : "Time's up! No valid Element core",
+          : "Time's up! No valid Effector sigil",
       );
 
       // Pause everything and keep the invalid-glyph popup open until the player clicks a choice
@@ -1910,7 +2317,62 @@ export default function App() {
     setClashVisual(null);
     setHideCharacters(false);
     setCounterContext(null);
+    counterContextRef.current = null;
     setCardSlamming(false);
+
+    if (tutorialActiveRef.current) {
+      if (tutorialPracticeCastingRef.current) {
+        tutorialPracticeCastingRef.current = false;
+        setTutorialPracticeCasting(false);
+        setTutorialReadyToPlay(false);
+        consecutiveWallCastsRef.current = 0;
+        setFighters((prev) => [
+          {
+            ...prev[0],
+            hp: prev[0].maxHp,
+            statuses: [],
+            pendingStunSec: 0,
+            activeWall: null,
+            wardShield: 0,
+            wallStreak: 0,
+          },
+          {
+            ...prev[1],
+            hp: prev[1].maxHp,
+            statuses: [],
+            pendingStunSec: 0,
+            activeWall: null,
+            wardShield: 0,
+            wallStreak: 0,
+          },
+        ]);
+        const preservedStrokes = [...tutorialPreservedStrokesRef.current];
+        const preservedMode = tutorialPreservedModeRef.current;
+        dispatchStrokeHistory({ type: 'REPLACE_NO_HISTORY', next: preservedStrokes });
+        setMovementMode(preservedMode);
+        setDrawTool('draw');
+        setActiveIssueId(null);
+        setActivePlayer(0);
+        setAtArena(false);
+        setPhase('drawing');
+        setPhaseLine('Spell tested! Your drawn card was preserved for the next lesson.');
+        void runReadNow(preservedStrokes);
+        retroAudio.playWard();
+        setTutorialSubStage('complete');
+        setTutorialSlideIndex(0);
+        return;
+      }
+
+      retroAudio.playVictory();
+      setTutorialClashStage('done');
+      setTutorialClashOutcome(tutorialClashOutcomeRef.current ?? 'win');
+      setTutorialBeatIndex(TUTORIAL_BEATS.length - 1);
+      setTutorialSubStage('intro');
+      setTutorialSlideIndex(0);
+      setPhase('awaiting-next');
+      setPhaseLine('Apprenticeship Complete!');
+      return;
+    }
 
     const updated = fightersRef.current;
     if (updated[0].hp <= 0 || updated[1].hp <= 0) {
@@ -1924,7 +2386,7 @@ export default function App() {
     setPendingNextPlayer(nextPlayerIdx);
     setPhase('awaiting-next');
     setPhaseLine(`Ready for ${fightersRef.current[nextPlayerIdx].name}'s turn`);
-  }, []);
+  }, [runReadNow]);
 
   const deliverProjectileImpact = useCallback(
     async (
@@ -2418,23 +2880,36 @@ export default function App() {
     }
 
     const activeCounter = counterContextRef.current;
+    const isTutorialPractice = tutorialActiveRef.current && !activeCounter;
     const me: 0 | 1 = activePlayer;
     const foe: 0 | 1 = me === 0 ? 1 : 0;
     const dir: 1 | -1 = me === 0 ? 1 : -1;
     const el = resolved.element;
     const elVis = ELEMENT_VISUALS[el];
 
+    if (isTutorialPractice) {
+      tutorialPreservedStrokesRef.current = [...strokesRef.current];
+      tutorialPreservedModeRef.current = movementModeRef.current;
+      setTutorialStampsFocus(false);
+      setTutorialReadyToPlay(false);
+      setTutorialPracticeCasting(true);
+      tutorialPracticeCastingRef.current = true;
+    } else if (tutorialActiveRef.current && activeCounter) {
+      setTutorialClashStage('resolving');
+    }
     setActiveIssueId(null);
     setPhase('playing');
     setPhaseLine(activeCounter ? 'Playing counter card…' : 'Playing spell card…');
 
     // Roll Staged Stability immediately so CardPlayScene can morph, slam, and shatter on impact if unstable
+    // (card breaking is disabled in the tutorial until Stability is introduced)
     const basis = createSideViewBasis(dir);
     const attempt = attemptCast(
       resolved,
       { x: 0, y: 0, z: 0 },
       { x: 300 * dir, y: 0, z: 0 },
       basis,
+      { disableBreak: tutorialCardBreakingDisabledRef.current },
     );
 
     // Instability shatter -> Morph -> Tabletop Slam -> Impact Shatter right on the playmat!
@@ -2473,7 +2948,29 @@ export default function App() {
         strokes: [...strokesRef.current],
       });
 
-      if (turnTimeLeftSecRef.current <= 0) {
+      if (isTutorialPractice) {
+        const preservedStrokes = [...tutorialPreservedStrokesRef.current];
+        const preservedMode = tutorialPreservedModeRef.current;
+        setCardBreaking(false);
+        setCardSlamming(false);
+        setBreakReason(null);
+        tutorialPracticeCastingRef.current = false;
+        setTutorialPracticeCasting(false);
+        dispatchStrokeHistory({ type: 'REPLACE_NO_HISTORY', next: preservedStrokes });
+        setMovementMode(preservedMode);
+        setDrawTool('draw');
+        setActiveIssueId(null);
+        void runReadNow(preservedStrokes);
+        timeoutGuardRef.current = false;
+        setPhase('drawing');
+        setTutorialReadyToPlay(true);
+        setPhaseLine(
+          'Instability broke the card! Your sigils were preserved — tap Play Card to try again.',
+        );
+        return;
+      }
+
+      if (!tutorialActiveRef.current && turnTimeLeftSecRef.current <= 0) {
         if (activeCounter) {
           setCardBreaking(false);
           setCardSlamming(false);
@@ -2494,9 +2991,14 @@ export default function App() {
       setActiveIssueId(null);
       timeoutGuardRef.current = false;
       setPhase('drawing');
+      if (tutorialActiveRef.current && activeCounter) {
+        setTutorialClashStage('counter-draw');
+      }
       setPhaseLine(
         activeCounter
-          ? 'Counter shattered! Redraw before time runs out'
+          ? tutorialActiveRef.current
+            ? 'Counter shattered! Draw again or tap Show Me Water Counter'
+            : 'Counter shattered! Redraw before time runs out'
           : 'Card shattered! Draw again to retry',
       );
       return;
@@ -2531,7 +3033,7 @@ export default function App() {
 
     // Anti-Stall Overload Backlash: spamming 3+ walls in a row (or 4 walls match-wide without any projectile)
     // shatters ALL standing barriers, deals piercing Overload DMG + bracket-scaled Stun, and forces combat back into motion!
-    if (wallPolicy.wallOverloadTriggered && !activeCounter) {
+    if (wallPolicy.wallOverloadTriggered && !activeCounter && !isTutorialPractice) {
       const overloadDmg = wallPolicy.overloadDamage;
       const overloadStun = wallPolicy.overloadStunSec;
       setHideCharacters(false);
@@ -2581,6 +3083,21 @@ export default function App() {
     // ═══════════════════════════════════════════════════════════
     if (activeCounter) {
       const resolution = resolvePhenomenonClash(activeCounter.incomingContender, contender);
+      if (tutorialActiveRef.current) {
+        if (
+          resolution.outcome === 'COUNTER_OVERPOWER' ||
+          resolution.outcome === 'COUNTER_BREACH'
+        ) {
+          tutorialClashOutcomeRef.current = 'win';
+        } else if (
+          resolution.outcome === 'INCOMING_OVERPOWER' ||
+          resolution.outcome === 'INCOMING_BREACH'
+        ) {
+          tutorialClashOutcomeRef.current = 'loss';
+        } else {
+          tutorialClashOutcomeRef.current = 'nullify';
+        }
+      }
 
       // Card-Playing Scene (Morph -> Tabletop Slam -> Zoom Close-Up Preview -> Swipe to Unleash)
       setPhase('casting');
@@ -2950,17 +3467,25 @@ export default function App() {
       setActionVisual((prev) => (prev ? { ...prev, phase: 'hover', recoilOffset: 0 } : null));
     }
 
-    // Open Reaction Window for BOTH Projectile AND Stationary Wall casts!
-    setPhase('defending');
-    setPhaseLine(`${fightersRef.current[foe].name} can Counter Cast…`);
-    const defChoice = await openDefenceWindow(fightersRef.current[foe].name, contender);
-
     const incomingCtx: CounterContext = {
       attackerIdx: me,
       defenderIdx: foe,
       incomingContender: contender,
       incomingAssembly: assembly,
     };
+
+    if (isTutorialPractice) {
+      // Tutorial practice casts resolve directly without a rival counter prompt, then preserve the drawn card!
+      await resolveUnopposedIncoming(incomingCtx, {
+        resumeFromHover: resolved.movementMode === 'PROJECTILE',
+      });
+      return;
+    }
+
+    // Open Reaction Window for BOTH Projectile AND Stationary Wall casts!
+    setPhase('defending');
+    setPhaseLine(`${fightersRef.current[foe].name} can Counter Cast…`);
+    const defChoice = await openDefenceWindow(fightersRef.current[foe].name, contender);
 
     if (defChoice === 'counter') {
       // Transition cleanly back to Drafting Table in Counter Mode for the Defender!
@@ -3141,7 +3666,7 @@ export default function App() {
       {/* Dedicated Card-Playing Scene (Morph -> Tabletop Slam -> Zoom Close-Up Preview / Shatter) */}
       <CardPlayScene
         data={screen === 'match' ? phenoFlash : null}
-        maxDurationSec={6}
+        maxDurationSec={tutorialActive ? 0 : 6}
         onDismiss={handleDismissPhenoFlash}
         onShatterComplete={handleDismissPhenoFlash}
       />
@@ -3167,7 +3692,28 @@ export default function App() {
         canStampToCard={screen === 'match' && !dockLocked}
         castTimeSec={matchSettings.castTimeSec}
         initialTab={concordanceInitialTab}
-        onClose={() => setConcordanceOpen(false)}
+        onTabChange={(tab) => {
+          setConcordanceActiveTab(tab);
+          if (tutorialActive && currentTutorialBeat.id === 'open-clash-matrix' && tab === 'clash') {
+            tutorialVisitedClashTabRef.current = true;
+          }
+        }}
+        onClose={() => {
+          setConcordanceOpen(false);
+          if (tutorialActive && tutorialSubStage === 'task') {
+            if (currentTutorialBeat.id === 'open-concordance') {
+              retroAudio.playWard();
+              enterTutorialBeat(tutorialBeatIndex + 1);
+            } else if (
+              currentTutorialBeat.id === 'open-clash-matrix' &&
+              tutorialVisitedClashTabRef.current
+            ) {
+              retroAudio.playWard();
+              setTutorialSubStage('complete');
+              setTutorialSlideIndex(0);
+            }
+          }
+        }}
         onStampSigil={handleStampFromConcordance}
         onSetMovementMode={(mode) => {
           if (screen !== 'match' || phase !== 'drawing') return;
@@ -3186,31 +3732,44 @@ export default function App() {
         }}
       />
 
-      {/* Interactive Guided Tutorial Overlay (live on Drafting Table & Arena, hidden during modal cut-ins) */}
+      {/* Interactive RPG Mentor Tutorial & Focus-Blocking Spotlight Overlay */}
       <TutorialOverlay
-        active={
-          screen === 'match' &&
-          tutorialActive &&
-          !setupOpen &&
-          !concordanceOpen &&
-          !phenoFlash &&
-          !defenceState.open
-        }
-        stepIndex={tutorialStep}
+        active={screen === 'match' && tutorialActive && !setupOpen}
+        beatIndex={tutorialBeatIndex}
+        subStage={tutorialSubStage}
+        slideIndex={tutorialSlideIndex}
         glyph={glyph}
-        movementMode={movementMode}
-        hasFlippedMode={tutorialFlippedMode}
-        atArena={atArena}
-        onPrev={() => setTutorialStep((s) => Math.max(0, s - 1))}
-        onNext={() => setTutorialStep((s) => Math.min(TUTORIAL_STEPS.length - 1, s + 1))}
-        onDemoStep={handleTutorialDemoStep}
-        onOpenConcordanceTutorial={() => {
-          setConcordanceInitialTab('tutorial');
-          setConcordanceOpen(true);
+        concordanceOpen={concordanceOpen}
+        concordanceTab={concordanceActiveTab}
+        phenoFlashOpen={Boolean(phenoFlash)}
+        readyToPlayCard={tutorialReadyToPlay}
+        practiceCasting={tutorialPracticeCasting}
+        guidedClashStage={tutorialClashStage}
+        guidedClashOutcome={tutorialClashOutcome}
+        onPrevSlide={handleTutorialPrevSlide}
+        onNextSlide={handleTutorialNextSlide}
+        onReopenTip={() => {
+          setTutorialStampsFocus(false);
+          setTutorialSubStage('intro');
+          setTutorialSlideIndex(0);
         }}
+        onShowMe={handleTutorialShowMe}
+        stampsFocusOpen={tutorialStampsFocus}
+        onToggleStampsFocus={setTutorialStampsFocus}
         onFinishStartDuel={() => {
           setTutorialActive(false);
-          setTutorialStep(0);
+          setTutorialStampsFocus(false);
+          setTutorialReadyToPlay(false);
+          setTutorialPracticeCasting(false);
+          tutorialPracticeCastingRef.current = false;
+          tutorialPreservedStrokesRef.current = [];
+          tutorialPreservedModeRef.current = 'PROJECTILE';
+          setTutorialBeatIndex(0);
+          setTutorialSubStage('intro');
+          setTutorialSlideIndex(0);
+          setTutorialClashStage('idle');
+          setTutorialClashOutcome(null);
+          tutorialClashOutcomeRef.current = null;
           setAtArena(false);
           setSetupOpen(true);
         }}
@@ -3466,13 +4025,14 @@ export default function App() {
                   >
                     P{activePlayer + 1}
                   </span>
-                  <span
-                    className={`font-px text-[10px] truncate ${
-                      activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
-                    }`}
-                  >
-                    {fighters[activePlayer].name}
-                  </span>
+                  <div className="min-w-0 flex-1">
+                    <ExpandableText
+                      text={fighters[activePlayer].name}
+                      className={`font-px text-[10px] leading-snug ${
+                        activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
+                      }`}
+                    />
+                  </div>
                 </div>
                 <span className="text-[17px] text-[#555] tabular-nums shrink-0 whitespace-nowrap">
                   <strong className="text-[#d62828]">{fighters[0].hp}</strong>
@@ -3493,14 +4053,17 @@ export default function App() {
                       {counterContext.incomingContender.mode === 'STATIONARY' ? ' ×1.35' : ''}
                     </span>
                   </div>
-                  <div className="mt-1 flex items-center gap-2 text-[17px] leading-snug text-[#111]">
+                  <div className="mt-1 flex items-start gap-2 text-[17px] leading-snug text-[#111]">
                     <ElementPixelIcon
                       element={counterContext.incomingContender.element}
-                      className="w-4 h-4 shrink-0"
+                      className="w-4 h-4 shrink-0 mt-0.5"
                     />
-                    <span className="font-bold truncate">
-                      {counterContext.incomingContender.spellName}
-                    </span>
+                    <div className="min-w-0 flex-1">
+                      <ExpandableText
+                        text={counterContext.incomingContender.spellName}
+                        className="font-bold leading-snug"
+                      />
+                    </div>
                   </div>
                   <div className="text-[15px] text-[#444] mt-0.5">
                     {ELEMENT_VISUALS[counterContext.incomingContender.element].name} ·{' '}
@@ -3551,8 +4114,20 @@ export default function App() {
                       </span>
                       <button
                         type="button"
+                        data-tutorial-target="concordance-btn"
                         onClick={() => {
                           retroAudio.playToggle();
+                          if (tutorialActive && currentTutorialBeat.id === 'open-concordance') {
+                            tutorialVisitedConcordanceRef.current = true;
+                            setConcordanceInitialTab('effector');
+                            setConcordanceActiveTab('effector');
+                          } else if (
+                            tutorialActive &&
+                            currentTutorialBeat.id === 'open-clash-matrix'
+                          ) {
+                            setConcordanceInitialTab('all');
+                            setConcordanceActiveTab('all');
+                          }
                           setConcordanceOpen(true);
                         }}
                         aria-label="Open Sigil Concordance"
@@ -3569,14 +4144,22 @@ export default function App() {
                     </div>
 
                     <div className="flex items-baseline gap-1 shrink-0 whitespace-nowrap">
-                      <span
-                        className={`font-px text-[11px] sm:text-[12px] ${
-                          timerUrgent ? 'text-[#d62828]' : 'text-[#111]'
-                        }`}
-                      >
-                        {turnTimeLeftSec.toFixed(1)}s
-                      </span>
-                      <span className="text-[15px] text-[#666]">/ {turnMaxTimeSec}s</span>
+                      {tutorialActive ? (
+                        <span className="font-px text-[9.5px] sm:text-[10px] text-[#15803d]">
+                          NO TIMER
+                        </span>
+                      ) : (
+                        <>
+                          <span
+                            className={`font-px text-[11px] sm:text-[12px] ${
+                              timerUrgent ? 'text-[#d62828]' : 'text-[#111]'
+                            }`}
+                          >
+                            {turnTimeLeftSec.toFixed(1)}s
+                          </span>
+                          <span className="text-[15px] text-[#666]">/ {turnMaxTimeSec}s</span>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -3646,6 +4229,7 @@ export default function App() {
                     slamming={cardSlamming}
                     breaking={cardBreaking}
                     breakReason={breakReason}
+                    disableCracks={tutorialCardBreakingDisabled}
                     onStrokesChange={commitStrokes}
                     onToggleMode={handleToggleMode}
                     onPadInteract={() => setActiveIssueId(null)}
@@ -3688,6 +4272,7 @@ export default function App() {
                 <button
                   ref={playCardBtnRef}
                   type="button"
+                  data-tutorial-target="play-card-btn"
                   onClick={() => void handlePlayCard()}
                   disabled={dockLocked}
                   className={`pixel-btn w-full min-h-[46px] sm:min-h-[50px] text-[10px] sm:text-[11px] px-4 whitespace-nowrap ${
@@ -3708,7 +4293,9 @@ export default function App() {
             </div>
 
             <div className="lg:col-span-6 flex flex-col gap-4 pb-6">
-              <StabilityPreviewPanel glyph={glyph} castTimeSec={matchSettings.castTimeSec} />
+              <div data-tutorial-target="stability-panel">
+                <StabilityPreviewPanel glyph={glyph} castTimeSec={matchSettings.castTimeSec} />
+              </div>
 
               <div ref={diagnosticsRef}>
                 <DiagnosticsTabs
@@ -3726,6 +4313,18 @@ export default function App() {
               <QuickStampBar
                 strokes={strokes}
                 disabled={dockLocked}
+                forceOpen={tutorialActive && tutorialStampsFocus}
+                highlighted={tutorialActive && tutorialStampsFocus}
+                recommendedAction={
+                  tutorialActive && tutorialSubStage === 'task'
+                    ? currentTutorialBeat.task?.showMeAction ?? null
+                    : null
+                }
+                onStampUsed={() => {
+                  if (tutorialStampsFocus) {
+                    setTutorialStampsFocus(false);
+                  }
+                }}
                 onReplaceStrokes={(next) => {
                   setActiveIssueId(null);
                   setDrawTool('draw');

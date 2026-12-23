@@ -736,7 +736,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         shattered: true,
         breakReason: latestCastReveal.solid
           ? `Roll ${latestCastReveal.roll.toFixed(1)}% > ${latestCastReveal.requiredStability}% Stability`
-          : 'Glyph fizzled — no valid Element core',
+          : 'Glyph fizzled — no valid Effector sigil',
       });
       return;
     }
