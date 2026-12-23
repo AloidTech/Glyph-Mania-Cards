@@ -46,10 +46,10 @@ export interface SpellVfxRenderSettings {
 }
 
 export const DEFAULT_SPELL_VFX_SETTINGS: SpellVfxRenderSettings = {
-  pixelHeight: 196,
-  paletteSteps: 16,
+  pixelHeight: 228,
+  paletteSteps: 20,
   outlineEnabled: true,
-  cameraShotsEnabled: false,
+  cameraShotsEnabled: true,
 };
 
 const ACTIVATION_CAMERA_POOL: readonly ActivationCameraPreset[] = [
@@ -284,9 +284,13 @@ export const BLIT_VERTEX_SHADER = /* glsl */ `
 
 export const BLIT_FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D tDiffuse;
+  uniform sampler2D tDepth;
   uniform vec2 uTexelSize;
   uniform float uPaletteSteps;
   uniform float uFlash;
+  uniform float uUseDepthOutline;
+  uniform float uCameraNear;
+  uniform float uCameraFar;
 
   varying vec2 vUv;
 
@@ -297,36 +301,39 @@ export const BLIT_FRAGMENT_SHADER = /* glsl */ `
     return mix(lo, hi, step(vec3(0.0031308), clamped));
   }
 
+  float linearizeDepth(float z) {
+    float ndc = z * 2.0 - 1.0;
+    return (2.0 * uCameraNear * uCameraFar) / max(0.0001, uCameraFar + uCameraNear - ndc * (uCameraFar - uCameraNear));
+  }
+
   void main() {
     vec4 texel = texture2D(tDiffuse, vUv);
-    float a = texel.a;
+    vec3 col = linearToSRGB(texel.rgb);
 
-    // 1-texel retro ink outline around the quantized 3D pixel silhouette
-    if (a < 0.16) {
-      float aL = texture2D(tDiffuse, vUv + vec2(-uTexelSize.x, 0.0)).a;
-      float aR = texture2D(tDiffuse, vUv + vec2(uTexelSize.x, 0.0)).a;
-      float aU = texture2D(tDiffuse, vUv + vec2(0.0, uTexelSize.y)).a;
-      float aD = texture2D(tDiffuse, vUv + vec2(0.0, -uTexelSize.y)).a;
-      float neighbor = max(max(aL, aR), max(aU, aD));
-      if (neighbor > 0.34) {
-        vec3 outlineCol = mix(vec3(0.09, 0.07, 0.11), vec3(1.0), clamp(uFlash, 0.0, 1.0) * 0.85);
-        gl_FragColor = vec4(outlineCol, min(0.9, neighbor * 1.15));
-        return;
-      }
-      discard;
-    }
-
-    vec3 col = linearToSRGB(texel.rgb / max(a, 0.001));
     if (uPaletteSteps > 1.0) {
       col = floor(col * uPaletteSteps + 0.5) / uPaletteSteps;
     }
 
-    float flash = clamp(uFlash, 0.0, 1.0);
-    col = mix(col, vec3(1.0) - col * 0.18 + vec3(0.35), flash);
+    // Crisp 1-texel retro pixel-art ink outline around 3D silhouettes (wizards, spells, pillars)
+    if (uUseDepthOutline > 0.5) {
+      float dC = linearizeDepth(texture2D(tDepth, vUv).r);
+      if (dC < uCameraFar * 0.55) {
+        float dL = linearizeDepth(texture2D(tDepth, vUv + vec2(-uTexelSize.x, 0.0)).r);
+        float dR = linearizeDepth(texture2D(tDepth, vUv + vec2(uTexelSize.x, 0.0)).r);
+        float dU = linearizeDepth(texture2D(tDepth, vUv + vec2(0.0, uTexelSize.y)).r);
+        float dD = linearizeDepth(texture2D(tDepth, vUv + vec2(0.0, -uTexelSize.y)).r);
+        float maxDiff = max(max(dL - dC, dR - dC), max(dU - dC, dD - dC));
+        float threshold = max(0.42, dC * 0.065);
+        if (maxDiff > threshold) {
+          col = mix(col, vec3(0.08, 0.07, 0.10), 0.78);
+        }
+      }
+    }
 
-    // Crisp stepped pixel alpha for clean retro edges
-    float crispA = clamp(a * 1.25, 0.0, 1.0);
-    gl_FragColor = vec4(clamp(col, 0.0, 1.0), crispA);
+    float flash = clamp(uFlash, 0.0, 1.0);
+    col = mix(col, vec3(1.0) - col * 0.14 + vec3(0.28), flash * 0.72);
+
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
   }
 `;
 
@@ -576,14 +583,17 @@ function applyTwistZ(geometry: THREE.BufferGeometry, twist: number): void {
 }
 
 /**
- * Builds Spell Studio's exact 3D archetype BufferGeometry (`orb`, `crescent`, `beam`, `vortex`).
- * All geometries are oriented pointing along +Z initially so we can rotate cleanly toward left/right/up.
+ * Builds Spell Studio's 3D archetype BufferGeometry (`orb`, `crescent`, `beam`, `vortex`).
+ * EVERY geometry is anchored at its BACK TAIL (z = 0) and projects forward along +Z
+ * so spells erupt cleanly out of directional magic portals and walls grow upward from the ground!
  */
 export function buildArchetypeGeometry(recipe: SpellModelRecipe, scale = 1): THREE.BufferGeometry {
   const r = recipe.radius * scale;
   const len = recipe.length * scale;
 
   if (recipe.archetype === 'orb') {
+    // Orb geometry stays centered at origin inside its bodyPivot (placed at z = recipe.radius)
+    // so the orb's rear surface touches z = 0 while spinning cleanly around its own center.
     return new THREE.IcosahedronGeometry(r, 3);
   }
 
@@ -626,12 +636,18 @@ export function buildArchetypeGeometry(recipe: SpellModelRecipe, scale = 1): THR
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
     geo.computeVertexNormals();
-    // Stand the crescent vertically so its sweeping blade edge faces forward (+Z) and reads dramatically in side view!
+    // Stand the crescent vertically so its sweeping blade edge faces forward (+Z)
     geo.rotateZ(Math.PI / 2);
+    // Anchor rear-most vertex cleanly at z = 0 so the slash grows forward from the magic circle!
+    geo.computeBoundingBox();
+    if (geo.boundingBox) {
+      geo.translate(0, 0, -geo.boundingBox.min.z);
+    }
     return geo;
   }
 
-  // Lathe profiles for 'beam' (piercing lance) and 'vortex' (flared drill cone)
+  // Lathe profiles for 'beam' (piercing lance) and 'vortex' (flared drill cone).
+  // After rotateX(PI / 2), h = 0 sits at z = 0 (back anchor) and h = 1 extends to z = +len (front tip)!
   const pts: THREE.Vector2[] = [];
   for (let i = 0; i <= 18; i++) {
     const h = i / 18;
@@ -645,7 +661,6 @@ export function buildArchetypeGeometry(recipe: SpellModelRecipe, scale = 1): THR
 
   const lathe = new THREE.LatheGeometry(pts, 24);
   lathe.rotateX(Math.PI / 2);
-  lathe.translate(0, 0, -0.5 * len);
   applyTwistZ(lathe, recipe.twist);
   return lathe;
 }
@@ -682,19 +697,22 @@ export function createSpellShaderMaterial(
 
 export interface DualShellSpellRig {
   group: THREE.Group;
+  /** Inner body pivot so orbs spin around their center while group stays anchored at back tail (z = 0). */
+  bodyPivot: THREE.Group;
   materials: THREE.ShaderMaterial[];
   accentRing: THREE.Mesh;
   accentMat: THREE.MeshBasicMaterial;
   archetype: SpellArchetype;
+  length: number;
   preset: SpellEffectPreset;
   dispose: () => void;
 }
 
 /**
- * Builds a complete composite 3-part Spell Studio 3D spell rig:
+ * Builds a complete back-anchored (z = 0) 3-part Spell Studio 3D spell rig:
  * 1) Inner incandescent core shell (0.64 scale, depthWrite true, tight displacement)
  * 2) Outer turbulent energy aura shell (1.0 scale, Fresnel rim + dissolve)
- * 3) Secondary elemental energy ring/band that orbits or frames the spell silhouette
+ * 3) Secondary elemental energy ring (encircling orb/crescent; anchored at back tail for beam/vortex)
  */
 export function createDualShellSpellRig(
   form: FormKey | 'base',
@@ -706,8 +724,23 @@ export function createDualShellSpellRig(
   const noiseTex = textures.getNoise(preset.noise);
 
   const group = new THREE.Group();
+  const bodyPivot = new THREE.Group();
   const coreGeo = buildArchetypeGeometry(recipe, 0.64);
   const auraGeo = buildArchetypeGeometry(recipe, 1.0);
+
+  // Align inner core inside back-anchored aura shell
+  if (recipe.archetype === 'orb') {
+    bodyPivot.position.z = recipe.radius;
+  } else if (recipe.archetype === 'crescent') {
+    auraGeo.computeBoundingBox();
+    coreGeo.computeBoundingBox();
+    const auraSpan = auraGeo.boundingBox ? auraGeo.boundingBox.max.z - auraGeo.boundingBox.min.z : recipe.length;
+    const coreSpan = coreGeo.boundingBox ? coreGeo.boundingBox.max.z - coreGeo.boundingBox.min.z : recipe.length * 0.64;
+    coreGeo.translate(0, 0, (auraSpan - coreSpan) * 0.42);
+  } else {
+    // Beam & vortex core stretches to ~88% of aura length from the same z = 0 back anchor
+    coreGeo.scale(1, 1, 1.36);
+  }
 
   const coreMat = createSpellShaderMaterial(preset, noiseTex, true);
   const auraMat = createSpellShaderMaterial(preset, noiseTex, false);
@@ -717,8 +750,10 @@ export function createDualShellSpellRig(
   const auraMesh = new THREE.Mesh(auraGeo, auraMat);
   auraMesh.renderOrder = 2;
 
+  bodyPivot.add(coreMesh, auraMesh);
+
   // Secondary 3D accent halo ring tailored to each archetype:
-  // Crescent (slash) and Orb keep encircling rings; all other spells (beam, vortex) place the outer ring at the back tail.
+  // Crescent (slash) and Orb keep encircling rings; Beam & Vortex place the outer ring at the back anchor (z = 0.08).
   const ringRadius =
     recipe.archetype === 'orb'
       ? recipe.radius * 1.24
@@ -739,20 +774,27 @@ export function createDualShellSpellRig(
   accentRing.renderOrder = 3;
   if (recipe.archetype === 'crescent') {
     accentRing.rotation.y = Math.PI / 2;
+    accentRing.position.z = recipe.length * 0.44;
     accentRing.scale.set(0.85, 0.85, 0.85);
-  } else if (recipe.archetype !== 'orb') {
-    // Place outer ring cleanly behind the tail (-Z) of beams, lances, and vortex drills
-    accentRing.position.z = -recipe.length * 0.52;
+    group.add(bodyPivot, accentRing);
+  } else if (recipe.archetype === 'orb') {
+    // Orbit around the orb's center (inside bodyPivot at z = recipe.radius)
+    bodyPivot.add(accentRing);
+    group.add(bodyPivot);
+  } else {
+    // Place outer ring cleanly at the back anchor (z = 0.08) of beams, lances, and vortex drills
+    accentRing.position.z = 0.08;
+    group.add(bodyPivot, accentRing);
   }
-
-  group.add(coreMesh, auraMesh, accentRing);
 
   return {
     group,
+    bodyPivot,
     materials: [coreMat, auraMat],
     accentRing,
     accentMat,
     archetype: recipe.archetype,
+    length: recipe.archetype === 'orb' ? recipe.radius * 2 : recipe.length,
     preset,
     dispose: () => {
       coreGeo.dispose();

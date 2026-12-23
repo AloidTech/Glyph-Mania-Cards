@@ -25,7 +25,10 @@ import type {
 } from '../engine/types';
 import { ExpandableText } from './ExpandableText';
 import { PixiArenaFx } from './PixiArenaFx';
-import { SpellStudioArenaLayer } from './SpellStudioArenaLayer';
+import {
+  SpellStudioArenaLayer,
+  type ArenaCameraMode,
+} from './SpellStudioArenaLayer';
 import {
   ElementPixelIcon,
   FullscreenPixelIcon,
@@ -269,7 +272,10 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   const worldTrackRef = useRef<HTMLDivElement | null>(null);
   const mageLRef = useRef<HTMLDivElement | null>(null);
   const mageRRef = useRef<HTMLDivElement | null>(null);
+  const p0HudRef = useRef<HTMLDivElement | null>(null);
+  const p1HudRef = useRef<HTMLDivElement | null>(null);
   const [threeVfxReady, setThreeVfxReady] = useState(true);
+  const [cameraMode, setCameraMode] = useState<ArenaCameraMode>('cinema');
 
   const cameraRef = useRef<ArenaCameraState>({
     scrollPx: 0,
@@ -627,62 +633,130 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           />
         )}
 
-        {/* Parallax Distant Sky + Clouds + Wide Horizon Castles (scrolls at 0.36x camera speed) */}
-        <div
-          ref={parallaxSkyRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 bottom-[38%] left-0 will-change-transform"
-          style={{ width: `${Math.round((1 + (ARENA_RUNWAY_SPAN - 1) * 0.36) * 100)}%` }}
-        >
-          <svg
-            className="w-full h-full"
-            viewBox="0 0 900 220"
-            preserveAspectRatio="xMidYMax slice"
+        {/* Full 360° 3D Pixel-Art Arena Stage + Composite 3D Wizards + Back-Anchored Spells + Directional Portals */}
+        <SpellStudioArenaLayer
+          active={active}
+          fighters={fighters}
+          activePlayer={activePlayer}
+          castingPlayer={castingPlayer}
+          hitPlayer={hitPlayer}
+          wizardReactions={wizardReactions}
+          actionVisual={actionVisual}
+          clashVisual={clashVisual}
+          hideCharacters={hideCharacters}
+          cameraMode={cameraMode}
+          p0HudRef={p0HudRef}
+          p1HudRef={p1HudRef}
+          onReadyChange={setThreeVfxReady}
+        />
+
+        {/* Projected 3D Wizard Nameplates, Overhead Opponent Bars & Floating Damage Numbers */}
+        {threeVfxReady && !hideCharacters && (
+          <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+            <div
+              ref={p0HudRef}
+              className="absolute top-0 left-0 flex flex-col items-center gap-0.5 will-change-transform"
+              style={{ opacity: 0 }}
+            >
+              <div className="pointer-events-none relative mb-1">
+                {floatingTexts
+                  .filter((ft) => ft.target === 0)
+                  .map((ft) => (
+                    <div
+                      key={ft.id}
+                      className="animate-dmg-float-pop-edge absolute left-1/2 -translate-x-1/2 bottom-0 origin-bottom whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[28px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
+                      style={{
+                        color: ft.color,
+                        animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
+                      }}
+                    >
+                      {ft.text}
+                    </div>
+                  ))}
+              </div>
+              {oppIndex === 0 && renderOverheadOpponentBar(fighters[0])}
+              <span className="font-px text-[8.5px] whitespace-nowrap px-1.5 py-0.5 bg-[#fef2f2] text-[#b91c1c] border border-[#d62828]">
+                {fighters[0].name}
+              </span>
+            </div>
+
+            <div
+              ref={p1HudRef}
+              className="absolute top-0 left-0 flex flex-col items-center gap-0.5 will-change-transform"
+              style={{ opacity: 0 }}
+            >
+              <div className="pointer-events-none relative mb-1">
+                {floatingTexts
+                  .filter((ft) => ft.target === 1)
+                  .map((ft) => (
+                    <div
+                      key={ft.id}
+                      className="animate-dmg-float-pop-edge absolute left-1/2 -translate-x-1/2 bottom-0 origin-bottom whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[28px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
+                      style={{
+                        color: ft.color,
+                        animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
+                      }}
+                    >
+                      {ft.text}
+                    </div>
+                  ))}
+              </div>
+              {oppIndex === 1 && renderOverheadOpponentBar(fighters[1])}
+              <span className="font-px text-[8.5px] whitespace-nowrap px-1.5 py-0.5 bg-[#eff6ff] text-[#1d4ed8] border border-[#1d4ed8]">
+                {fighters[1].name}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* 2D Fallback Parallax Sky (only rendered if WebGL 3D is unavailable) */}
+        {!threeVfxReady && (
+          <div
+            ref={parallaxSkyRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 bottom-[38%] left-0 will-change-transform"
+            style={{ width: `${Math.round((1 + (ARENA_RUNWAY_SPAN - 1) * 0.36) * 100)}%` }}
           >
-            {/* Layered retro pixel clouds spread across the wide sky */}
-            <g fill="#ececec">
-              <rect x="44" y="34" width="66" height="12" />
-              <rect x="58" y="24" width="38" height="12" />
-              <rect x="30" y="46" width="92" height="8" />
-
-              <rect x="278" y="56" width="76" height="12" />
-              <rect x="294" y="46" width="44" height="12" />
-              <rect x="262" y="68" width="104" height="8" />
-
-              <rect x="524" y="32" width="72" height="12" />
-              <rect x="540" y="22" width="40" height="12" />
-              <rect x="510" y="44" width="98" height="8" />
-
-              <rect x="748" y="60" width="74" height="12" />
-              <rect x="764" y="50" width="42" height="12" />
-              <rect x="734" y="72" width="98" height="8" />
-            </g>
-
-            {/* Distant pixel flank watchtowers + grand central duel citadel */}
-            <g fill="#e4e4e4">
-              {/* Left flank outpost */}
-              <rect x="130" y="156" width="16" height="64" />
-              <rect x="126" y="148" width="24" height="10" />
-              <rect x="150" y="176" width="28" height="44" />
-
-              {/* Right flank outpost */}
-              <rect x="742" y="156" width="16" height="64" />
-              <rect x="738" y="148" width="24" height="10" />
-              <rect x="710" y="176" width="28" height="44" />
-            </g>
-
-            <g fill="#dedede">
-              <rect x="404" y="138" width="16" height="82" />
-              <rect x="400" y="128" width="24" height="12" />
-              <rect x="426" y="162" width="48" height="58" />
-              <rect x="434" y="154" width="10" height="8" />
-              <rect x="456" y="154" width="10" height="8" />
-              <rect x="480" y="144" width="16" height="76" />
-              <rect x="476" y="134" width="24" height="12" />
-              <rect x="442" y="182" width="16" height="38" fill="#cfcfcf" />
-            </g>
-          </svg>
-        </div>
+            <svg
+              className="w-full h-full"
+              viewBox="0 0 900 220"
+              preserveAspectRatio="xMidYMax slice"
+            >
+              <g fill="#ececec">
+                <rect x="44" y="34" width="66" height="12" />
+                <rect x="58" y="24" width="38" height="12" />
+                <rect x="30" y="46" width="92" height="8" />
+                <rect x="278" y="56" width="76" height="12" />
+                <rect x="294" y="46" width="44" height="12" />
+                <rect x="262" y="68" width="104" height="8" />
+                <rect x="524" y="32" width="72" height="12" />
+                <rect x="540" y="22" width="40" height="12" />
+                <rect x="510" y="44" width="98" height="8" />
+                <rect x="748" y="60" width="74" height="12" />
+                <rect x="764" y="50" width="42" height="12" />
+                <rect x="734" y="72" width="98" height="8" />
+              </g>
+              <g fill="#e4e4e4">
+                <rect x="130" y="156" width="16" height="64" />
+                <rect x="126" y="148" width="24" height="10" />
+                <rect x="150" y="176" width="28" height="44" />
+                <rect x="742" y="156" width="16" height="64" />
+                <rect x="738" y="148" width="24" height="10" />
+                <rect x="710" y="176" width="28" height="44" />
+              </g>
+              <g fill="#dedede">
+                <rect x="404" y="138" width="16" height="82" />
+                <rect x="400" y="128" width="24" height="12" />
+                <rect x="426" y="162" width="48" height="58" />
+                <rect x="434" y="154" width="10" height="8" />
+                <rect x="456" y="154" width="10" height="8" />
+                <rect x="480" y="144" width="16" height="76" />
+                <rect x="476" y="134" width="24" height="12" />
+                <rect x="442" y="182" width="16" height="38" fill="#cfcfcf" />
+              </g>
+            </svg>
+          </div>
+        )}
 
         {/* Minimized Active Player Health Bar (Hidden in character-free Clash Cinema) */}
         {!hideCharacters && (
@@ -747,12 +821,25 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           </div>
         )}
 
-        {/* Arena Corner Controls: Home + Enter / Exit Fullscreen */}
+        {/* Arena Corner Controls: Camera Mode + Home + Enter / Exit Fullscreen */}
         <div
           className={`absolute top-3 sm:top-4 z-30 flex items-center gap-2 ${
             activePlayer === 0 ? 'right-3 sm:right-4' : 'left-3 sm:left-4'
           }`}
         >
+          {threeVfxReady && (
+            <button
+              type="button"
+              onClick={() => setCameraMode((prev) => (prev === 'cinema' ? 'side' : 'cinema'))}
+              aria-label={cameraMode === 'cinema' ? 'Switch to Side View Camera' : 'Switch to 3D Cinema Camera'}
+              title={cameraMode === 'cinema' ? 'Switch to Side View Camera' : 'Switch to 3D Cinema Camera'}
+              className="border-[3px] border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] px-2.5 py-2 pixel-shadow-sm flex items-center gap-1.5 cursor-pointer"
+            >
+              <span className="font-px text-[8px] whitespace-nowrap">
+                {cameraMode === 'cinema' ? '3D Cam' : 'Side Cam'}
+              </span>
+            </button>
+          )}
           {onGoHome && (
             <button
               type="button"
@@ -860,212 +947,196 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           </div>
         )}
 
-        {/* Long-Runway Side-Scrolling World Track (260% wide: ground, distance pillars, both wizards) */}
-        <div
-          ref={worldTrackRef}
-          className="absolute inset-y-0 left-0 will-change-transform"
-          style={{ width: `${Math.round(ARENA_RUNWAY_SPAN * 100)}%` }}
-        >
-          {/* Scrolling Pixel Ground Plane */}
-          <div className="absolute left-0 right-0 top-[calc(62%+4px)] bottom-0 bg-[#e9e9e9]">
-            <svg className="w-full h-full" preserveAspectRatio="none" aria-hidden="true">
-              <defs>
-                <pattern id="arena-dots" width="24" height="16" patternUnits="userSpaceOnUse">
-                  <rect x="4" y="4" width="4" height="4" fill="#bdbdbd" />
-                  <rect x="16" y="12" width="4" height="4" fill="#bdbdbd" />
-                </pattern>
-              </defs>
-              <rect width="100%" height="100%" fill="url(#arena-dots)" />
-            </svg>
-          </div>
-          <div className="absolute left-0 right-0 top-[62%] h-[4px] bg-[#111]" />
+        {/* 2D Fallback World Track & PixiJS FX (only rendered when WebGL 3D is unavailable) */}
+        {!threeVfxReady && (
+          <>
+            <div
+              ref={worldTrackRef}
+              className="absolute inset-y-0 left-0 will-change-transform"
+              style={{ width: `${Math.round(ARENA_RUNWAY_SPAN * 100)}%` }}
+            >
+              <div className="absolute left-0 right-0 top-[calc(62%+4px)] bottom-0 bg-[#e9e9e9]">
+                <svg className="w-full h-full" preserveAspectRatio="none" aria-hidden="true">
+                  <defs>
+                    <pattern id="arena-dots" width="24" height="16" patternUnits="userSpaceOnUse">
+                      <rect x="4" y="4" width="4" height="4" fill="#bdbdbd" />
+                      <rect x="16" y="12" width="4" height="4" fill="#bdbdbd" />
+                    </pattern>
+                  </defs>
+                  <rect width="100%" height="100%" fill="url(#arena-dots)" />
+                </svg>
+              </div>
+              <div className="absolute left-0 right-0 top-[62%] h-[4px] bg-[#111]" />
 
-          {/* Crisp Retro Pixel Runway Landmarks & Distance Stones (emphasizes camera speed while tracking spells) */}
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-            {[20, 35, 50, 65, 80].map((pct) => {
-              const isCenter = pct === 50;
-              return (
-                <div
-                  key={pct}
-                  className="absolute bottom-[38%] -translate-x-1/2 flex flex-col items-center"
-                  style={{ left: `${pct}%` }}
-                >
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+                {[20, 35, 50, 65, 80].map((pct) => {
+                  const isCenter = pct === 50;
+                  return (
+                    <div
+                      key={pct}
+                      className="absolute bottom-[38%] -translate-x-1/2 flex flex-col items-center"
+                      style={{ left: `${pct}%` }}
+                    >
+                      <div
+                        className={`border-2 border-[#111]/35 bg-[#dcdcdc] ${
+                          isCenter ? 'w-5 h-7' : 'w-3 h-4'
+                        }`}
+                      />
+                      <div
+                        className={`bg-[#111]/25 ${isCenter ? 'w-9 h-[3px] mt-0.5' : 'w-5 h-[2px] mt-0.5'}`}
+                      />
+                    </div>
+                  );
+                })}
+                {[16, 28, 42, 58, 72, 84].map((pct) => (
                   <div
-                    className={`border-2 border-[#111]/35 bg-[#dcdcdc] ${
-                      isCenter ? 'w-5 h-7' : 'w-3 h-4'
-                    }`}
-                  />
-                  <div
-                    className={`bg-[#111]/25 ${isCenter ? 'w-9 h-[3px] mt-0.5' : 'w-5 h-[2px] mt-0.5'}`}
-                  />
-                </div>
-              );
-            })}
-            {[16, 28, 42, 58, 72, 84].map((pct) => (
+                    key={`ground-mark-${pct}`}
+                    className="absolute top-[69%] -translate-x-1/2 flex items-center gap-1.5 opacity-45"
+                    style={{ left: `${pct}%` }}
+                  >
+                    <span className="block w-3 h-1 bg-[#737373]" />
+                    <span className="block w-1.5 h-1 bg-[#111]" />
+                    <span className="block w-3 h-1 bg-[#737373]" />
+                  </div>
+                ))}
+              </div>
+
               <div
-                key={`ground-mark-${pct}`}
-                className="absolute top-[69%] -translate-x-1/2 flex items-center gap-1.5 opacity-45"
-                style={{ left: `${pct}%` }}
+                ref={mageLRef}
+                className={`absolute bottom-[38%] flex flex-col items-center gap-1 transition-opacity duration-300 ${
+                  hideCharacters
+                    ? 'opacity-0 pointer-events-none left-[1.6%] sm:left-[2.3%]'
+                    : 'left-[1.6%] sm:left-[2.3%]'
+                }`}
+                style={{
+                  transform:
+                    !hideCharacters &&
+                    actionVisual &&
+                    actionVisual.caster === 0 &&
+                    actionVisual.recoilOffset !== 0
+                      ? `translateX(${actionVisual.recoilOffset}px)`
+                      : undefined,
+                }}
               >
-                <span className="block w-3 h-1 bg-[#737373]" />
-                <span className="block w-1.5 h-1 bg-[#111]" />
-                <span className="block w-3 h-1 bg-[#737373]" />
+                {!hideCharacters && (
+                  <div className="pointer-events-none absolute bottom-full left-0 z-30 mb-3 sm:mb-4">
+                    {floatingTexts
+                      .filter((ft) => ft.target === 0)
+                      .map((ft) => (
+                        <div
+                          key={ft.id}
+                          className="animate-dmg-float-pop-edge absolute left-0 bottom-0 origin-bottom-left whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[30px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
+                          style={{
+                            color: ft.color,
+                            animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
+                          }}
+                        >
+                          {ft.text}
+                        </div>
+                      ))}
+                  </div>
+                )}
+
+                {oppIndex === 0 && renderOverheadOpponentBar(fighters[0])}
+
+                <span className="font-px text-[8.5px] whitespace-nowrap px-1.5 py-0.5 bg-[#fef2f2] text-[#b91c1c] border border-[#d62828]">
+                  {fighters[0].name}
+                </span>
+                <div
+                  key={`${p0Motion.animKey}-${hitPlayer === 0 ? hitSeq : 0}`}
+                  className={`relative ${p0Motion.poseClass}`}
+                >
+                  <div className={p0Motion.tintClass}>
+                    <WizardSprite
+                      playerIndex={0}
+                      isHit={
+                        hitPlayer === 0 ||
+                        wizardReactions[0].kind === 'stun-knockdown' ||
+                        wizardReactions[0].kind === 'burn-flail'
+                      }
+                      className="w-[64px] h-[92px] md:w-[82px] md:h-[116px]"
+                    />
+                  </div>
+                </div>
               </div>
-            ))}
-          </div>
 
-          {/* Player 1 Wizard (far-left end of the long runway) */}
-          <div
-            ref={mageLRef}
-            className={`absolute bottom-[38%] flex flex-col items-center gap-1 transition-opacity duration-300 ${
-              hideCharacters
-                ? 'opacity-0 pointer-events-none left-[1.6%] sm:left-[2.3%]'
-                : 'left-[1.6%] sm:left-[2.3%]'
-            }`}
-            style={{
-              transform:
-                !hideCharacters &&
-                actionVisual &&
-                actionVisual.caster === 0 &&
-                actionVisual.recoilOffset !== 0
-                  ? `translateX(${actionVisual.recoilOffset}px)`
-                  : undefined,
-            }}
-          >
-            {!hideCharacters && (
-              <div className="pointer-events-none absolute bottom-full left-0 z-30 mb-3 sm:mb-4">
-                {floatingTexts
-                  .filter((ft) => ft.target === 0)
-                  .map((ft) => (
-                    <div
-                      key={ft.id}
-                      className="animate-dmg-float-pop-edge absolute left-0 bottom-0 origin-bottom-left whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[30px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
-                      style={{
-                        color: ft.color,
-                        animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
-                      }}
-                    >
-                      {ft.text}
-                    </div>
-                  ))}
-              </div>
-            )}
+              <div
+                ref={mageRRef}
+                className={`absolute bottom-[38%] flex flex-col items-center gap-1 transition-opacity duration-300 ${
+                  hideCharacters
+                    ? 'opacity-0 pointer-events-none right-[1.6%] sm:right-[2.3%]'
+                    : 'right-[1.6%] sm:right-[2.3%]'
+                }`}
+                style={{
+                  transform:
+                    !hideCharacters &&
+                    actionVisual &&
+                    actionVisual.caster === 1 &&
+                    actionVisual.recoilOffset !== 0
+                      ? `translateX(${actionVisual.recoilOffset}px)`
+                      : undefined,
+                }}
+              >
+                {!hideCharacters && (
+                  <div className="pointer-events-none absolute bottom-full right-0 z-30 mb-3 sm:mb-4">
+                    {floatingTexts
+                      .filter((ft) => ft.target === 1)
+                      .map((ft) => (
+                        <div
+                          key={ft.id}
+                          className="animate-dmg-float-pop-edge absolute right-0 bottom-0 origin-bottom-right whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[30px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
+                          style={{
+                            color: ft.color,
+                            animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
+                          }}
+                        >
+                          {ft.text}
+                        </div>
+                      ))}
+                  </div>
+                )}
 
-            {oppIndex === 0 && renderOverheadOpponentBar(fighters[0])}
+                {oppIndex === 1 && renderOverheadOpponentBar(fighters[1])}
 
-            <span className="font-px text-[8.5px] whitespace-nowrap px-1.5 py-0.5 bg-[#fef2f2] text-[#b91c1c] border border-[#d62828]">
-              {fighters[0].name}
-            </span>
-            <div
-              key={`${p0Motion.animKey}-${hitPlayer === 0 ? hitSeq : 0}`}
-              className={`relative ${p0Motion.poseClass}`}
-            >
-              <div className={p0Motion.tintClass}>
-                <WizardSprite
-                  playerIndex={0}
-                  isHit={
-                    hitPlayer === 0 ||
-                    wizardReactions[0].kind === 'stun-knockdown' ||
-                    wizardReactions[0].kind === 'burn-flail'
-                  }
-                  className="w-[64px] h-[92px] md:w-[82px] md:h-[116px]"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Player 2 Wizard (far-right end of the long runway) */}
-          <div
-            ref={mageRRef}
-            className={`absolute bottom-[38%] flex flex-col items-center gap-1 transition-opacity duration-300 ${
-              hideCharacters
-                ? 'opacity-0 pointer-events-none right-[1.6%] sm:right-[2.3%]'
-                : 'right-[1.6%] sm:right-[2.3%]'
-            }`}
-            style={{
-              transform:
-                !hideCharacters &&
-                actionVisual &&
-                actionVisual.caster === 1 &&
-                actionVisual.recoilOffset !== 0
-                  ? `translateX(${actionVisual.recoilOffset}px)`
-                  : undefined,
-            }}
-          >
-            {!hideCharacters && (
-              <div className="pointer-events-none absolute bottom-full right-0 z-30 mb-3 sm:mb-4">
-                {floatingTexts
-                  .filter((ft) => ft.target === 1)
-                  .map((ft) => (
-                    <div
-                      key={ft.id}
-                      className="animate-dmg-float-pop-edge absolute right-0 bottom-0 origin-bottom-right whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[30px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
-                      style={{
-                        color: ft.color,
-                        animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
-                      }}
-                    >
-                      {ft.text}
-                    </div>
-                  ))}
-              </div>
-            )}
-
-            {oppIndex === 1 && renderOverheadOpponentBar(fighters[1])}
-
-            <span className="font-px text-[8.5px] whitespace-nowrap px-1.5 py-0.5 bg-[#eff6ff] text-[#1d4ed8] border border-[#1d4ed8]">
-              {fighters[1].name}
-            </span>
-            <div
-              key={`${p1Motion.animKey}-${hitPlayer === 1 ? hitSeq : 0}`}
-              className={`relative ${p1Motion.poseClass}`}
-            >
-              <div className={p1Motion.tintClass}>
-                <WizardSprite
-                  playerIndex={1}
-                  isHit={
-                    hitPlayer === 1 ||
-                    wizardReactions[1].kind === 'stun-knockdown' ||
-                    wizardReactions[1].kind === 'burn-flail'
-                  }
-                  className="w-[64px] h-[92px] md:w-[82px] md:h-[116px]"
-                />
+                <span className="font-px text-[8.5px] whitespace-nowrap px-1.5 py-0.5 bg-[#eff6ff] text-[#1d4ed8] border border-[#1d4ed8]">
+                  {fighters[1].name}
+                </span>
+                <div
+                  key={`${p1Motion.animKey}-${hitPlayer === 1 ? hitSeq : 0}`}
+                  className={`relative ${p1Motion.poseClass}`}
+                >
+                  <div className={p1Motion.tintClass}>
+                    <WizardSprite
+                      playerIndex={1}
+                      isHit={
+                        hitPlayer === 1 ||
+                        wizardReactions[1].kind === 'stun-knockdown' ||
+                        wizardReactions[1].kind === 'burn-flail'
+                      }
+                      className="w-[64px] h-[92px] md:w-[82px] md:h-[116px]"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
 
-        {/* Viewport-Sized WebGL FX Layers (synchronized to cameraRef.current.scrollPx every frame) */}
-        <div className="pointer-events-none absolute inset-0">
-          {/* PixiJS v8 WebGL Arena FX Layer (Ground Shadows, Bursts & Character Status Overlays + 2D Fallback) */}
-          <PixiArenaFx
-            active={active}
-            fighters={fighters}
-            activePlayer={activePlayer}
-            actionVisual={actionVisual}
-            clashVisual={clashVisual}
-            hideCharacters={hideCharacters}
-            wizardReactions={wizardReactions}
-            mageLRef={mageLRef}
-            mageRRef={mageRRef}
-            cameraRef={cameraRef}
-            renderSpells={!threeVfxReady}
-          />
-
-          {/* Spell Studio 3D Pixel VFX Layer (Dual-Shell Displaced Shaders, Hex Summon Rings, Palette Quantization) */}
-          <SpellStudioArenaLayer
-            active={active}
-            fighters={fighters}
-            activePlayer={activePlayer}
-            actionVisual={actionVisual}
-            clashVisual={clashVisual}
-            hideCharacters={hideCharacters}
-            mageLRef={mageLRef}
-            mageRRef={mageRRef}
-            cameraRef={cameraRef}
-            onReadyChange={setThreeVfxReady}
-          />
-        </div>
+            <div className="pointer-events-none absolute inset-0">
+              <PixiArenaFx
+                active={active}
+                fighters={fighters}
+                activePlayer={activePlayer}
+                actionVisual={actionVisual}
+                clashVisual={clashVisual}
+                hideCharacters={hideCharacters}
+                wizardReactions={wizardReactions}
+                mageLRef={mageLRef}
+                mageRRef={mageRRef}
+                cameraRef={cameraRef}
+                renderSpells
+              />
+            </div>
+          </>
+        )}
       </div>
 
       {/* Crisp Cutscene Shutter Wipe Transition between Attack, Clash, and Result Scenes */}
