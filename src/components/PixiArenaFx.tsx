@@ -551,6 +551,19 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
         app.ticker.stop();
       }
 
+      const syncRendererSize = () => {
+        if (destroyed || !initialized) return;
+        const w = Math.max(1, Math.round(host.clientWidth));
+        const h = Math.max(1, Math.round(host.clientHeight));
+        if (app.renderer.width !== w || app.renderer.height !== h) {
+          app.renderer.resize(w, h);
+        }
+      };
+      const resizeObserver = new ResizeObserver(syncRendererSize);
+      resizeObserver.observe(host);
+      (app as unknown as { __gmResizeObserver?: ResizeObserver }).__gmResizeObserver =
+        resizeObserver;
+
       // 4 depth-ordered pixel-art layers (tamed tight core bloom so crisp pixels stay hero!)
       const backCrispG = new Graphics(); // Ground dithered shadows, dust wakes, back smoke & eddies
       const coreBloomG = new Graphics(); // Tight subtle additive rim strictly on luminous cores
@@ -613,13 +626,13 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
         const sx = snap(x);
         const gy = snap(groundY);
         const hw = snap(halfW);
-        // Outer stippled shadow band
+        // Place shadow cleanly below the 4px black horizon bar so it rests on the ground plane
         for (let dx = -hw; dx <= hw - 4; dx += 8) {
-          px(backCrispG, sx + dx, gy + 4, 4, 4, pal.ink, alpha * 0.32);
+          px(backCrispG, sx + dx, gy + 12, 4, 4, pal.ink, alpha * 0.32);
         }
         // Core pixel ground reflection stripe
-        px(backCrispG, sx - hw + 8, gy + 2, (hw - 8) * 2, 4, pal.shadow, alpha * 0.55);
-        px(backCrispG, sx - Math.round(hw * 0.55), gy + 2, Math.round(hw * 1.1), 4, pal.bright, alpha * 0.65);
+        px(backCrispG, sx - hw + 8, gy + 8, (hw - 8) * 2, 4, pal.shadow, alpha * 0.55);
+        px(backCrispG, sx - Math.round(hw * 0.55), gy + 8, Math.round(hw * 1.1), 4, pal.bright, alpha * 0.65);
       };
 
       /**
@@ -1968,6 +1981,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
       appRef.current = null;
       if (initialized) {
         try {
+          (app as unknown as { __gmResizeObserver?: ResizeObserver }).__gmResizeObserver?.disconnect();
           app.destroy(true, { children: true });
         } catch {
           // Ignore teardown errors if WebGL context already lost
@@ -1981,6 +1995,14 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
     const app = appRef.current;
     if (!app) return;
     if (active) {
+      const host = hostRef.current;
+      if (host) {
+        const w = Math.max(1, Math.round(host.clientWidth));
+        const h = Math.max(1, Math.round(host.clientHeight));
+        if (app.renderer.width !== w || app.renderer.height !== h) {
+          app.renderer.resize(w, h);
+        }
+      }
       if (!app.ticker.started) app.ticker.start();
     } else {
       if (app.ticker.started) app.ticker.stop();

@@ -111,7 +111,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </svg>
 
         {/* Pixel Ground Plane */}
-        <div className="absolute left-0 right-0 top-[83%] sm:top-[70%] bottom-0 bg-[#e9e9e9]">
+        <div className="absolute left-0 right-0 top-[89%] sm:top-[72%] bottom-0 bg-[#e9e9e9]">
           <svg className="w-full h-full" preserveAspectRatio="none">
             <defs>
               <pattern
@@ -127,34 +127,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <rect width="100%" height="100%" fill="url(#title-arena-dots)" />
           </svg>
         </div>
-        <div className="absolute left-0 right-0 top-[83%] sm:top-[70%] h-[4px] bg-[#111]" />
+        <div className="absolute left-0 right-0 top-[89%] sm:top-[72%] h-[4px] bg-[#111]" />
 
         {/* Player 1 Wizard Standing on Left Horizon */}
-        <div className="absolute left-[2%] sm:left-[10%] lg:left-[15%] bottom-[17%] sm:bottom-[30%] flex flex-col items-center">
+        <div className="absolute left-[18%] sm:left-[10%] lg:left-[15%] bottom-[5%] sm:bottom-[28%] flex flex-col items-center">
           <div className="animate-mage-idle-bob">
             <WizardSprite
               playerIndex={0}
-              className="w-[42px] h-[60px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
+              className="w-[54px] h-[76px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
             />
           </div>
         </div>
 
         {/* Player 2 Wizard Standing on Right Horizon */}
-        <div className="absolute right-[2%] sm:right-[10%] lg:right-[15%] bottom-[17%] sm:bottom-[30%] flex flex-col items-center">
+        <div className="absolute right-[18%] sm:right-[10%] lg:right-[15%] bottom-[5%] sm:bottom-[28%] flex flex-col items-center">
           <div className="animate-mage-idle-bob" style={{ animationDelay: '320ms' }}>
             <WizardSprite
               playerIndex={1}
-              className="w-[42px] h-[60px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
+              className="w-[54px] h-[76px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
             />
           </div>
         </div>
       </div>
 
       {/* Top Corner Controls: Player Identity (Left) + SFX & Fullscreen (Right) */}
-      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 pt-3 shrink-0">
+      <div className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-3.5 sm:px-6 pt-3.5 sm:pt-4 shrink-0">
         {/* Compact Guest Nickname + Optional Google Sign-In */}
-        <div className="flex items-center gap-1.5">
-          <div className="flex items-center border-[3px] border-[#111] bg-white/95 px-2 py-1 pixel-shadow-sm gap-1.5">
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="h-[38px] sm:h-[40px] flex items-center border-[3px] border-[#111] bg-white/95 px-2.5 pixel-shadow-sm gap-2">
             <input
               type="text"
               value={nameDraft}
@@ -183,7 +183,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               disabled={authBusy}
               onClick={onGoogleSignOut}
               title="Sign out of Google"
-              className="font-px text-[7.5px] px-2 py-2 border-[3px] border-[#111] bg-white/95 hover:bg-[#fef2f2] text-[#111] pixel-shadow-sm inline-flex items-center gap-1 cursor-pointer"
+              className="h-[38px] sm:h-[40px] font-px text-[7.5px] px-2.5 border-[3px] border-[#111] bg-white/95 hover:bg-[#fef2f2] text-[#111] pixel-shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Sign Out</span>
@@ -194,7 +194,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               disabled={authBusy}
               onClick={onGoogleSignIn}
               title="Optional Google Sign-In to save career wins"
-              className="font-px text-[7.5px] px-2.5 py-2 border-[3px] border-[#111] bg-white/95 hover:bg-[#eff6ff] text-[#1d4ed8] pixel-shadow-sm inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="h-[38px] sm:h-[40px] font-px text-[7.5px] px-2.5 sm:px-3 border-[3px] border-[#111] bg-white/95 hover:bg-[#eff6ff] text-[#1d4ed8] pixel-shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{authBusy ? '…' : 'Sign In'}</span>
@@ -202,11 +202,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={onToggleMute}
-            className="font-px text-[8px] px-2.5 py-2 border-[3px] border-[#111] bg-white/95 text-[#111] hover:bg-[#f4f4f5] pixel-shadow-sm whitespace-nowrap cursor-pointer"
+            className="h-[38px] sm:h-[40px] font-px text-[8px] px-3 border-[3px] border-[#111] bg-white/95 text-[#111] hover:bg-[#f4f4f5] pixel-shadow-sm inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
           >
             {muted ? 'SFX Off' : 'SFX On'}
           </button>
@@ -215,7 +215,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             onClick={onToggleFullscreen}
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-            className="font-px text-[8px] px-2.5 py-2 border-[3px] border-[#111] bg-white/95 text-[#111] hover:bg-[#f4f4f5] pixel-shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="h-[38px] sm:h-[40px] font-px text-[8px] px-2.5 sm:px-3 border-[3px] border-[#111] bg-white/95 text-[#111] hover:bg-[#f4f4f5] pixel-shadow-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">{isFullscreen ? 'Exit Full' : 'Fullscreen'}</span>
@@ -223,18 +223,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </div>
 
-      {/* Centered Game Title Emblem + Arcade Menu Stack */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-start pt-5 sm:justify-center sm:pt-0 px-4 pb-20 sm:pb-6 gap-3.5 sm:gap-5">
+      {/* Centered Game Title Emblem + Balanced Gap + Arcade Menu Stack */}
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 pt-4 sm:pt-0 pb-[112px] sm:pb-8 gap-10 sm:gap-6">
         {/* Game Logo Lockup */}
-        <div className="flex flex-col items-center text-center gap-2.5">
+        <div className="flex flex-col items-center text-center gap-3.5 sm:gap-3">
           {/* 4 Elemental Sigil Crest Row */}
-          <div className="flex items-center justify-center gap-2 sm:gap-2.5">
+          <div className="flex items-center justify-center gap-3.5 sm:gap-4">
             {CREST_ELEMENTS.map(({ id, ml }) => {
               const vis = ELEMENT_VISUALS[id];
               return (
                 <div
                   key={id}
-                  className="w-9 h-9 sm:w-11 sm:h-11 border-[3px] border-[#111] bg-white p-1 flex items-center justify-center"
+                  className="w-10 h-10 sm:w-11 sm:h-11 border-[3px] border-[#111] bg-white p-1 flex items-center justify-center"
                   style={{ boxShadow: `3px 3px 0 ${vis.primaryColor}` }}
                 >
                   {!imgErrors[ml] ? (
@@ -262,7 +262,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             GLYPH MANIA
           </h1>
 
-          <p className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[15px] sm:text-[19px] leading-snug text-[#333] bg-white/90 border-2 border-[#111] px-2.5 sm:px-3 py-1 tabular-nums">
+          <p className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[15px] sm:text-[19px] leading-snug text-[#333] bg-white/90 border-2 border-[#111] px-3 py-1 tabular-nums">
             <span className="whitespace-nowrap">2-Player Spell Duel</span>
             <span aria-hidden="true">·</span>
             <span className="whitespace-nowrap">

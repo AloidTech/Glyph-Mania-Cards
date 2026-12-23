@@ -216,8 +216,20 @@ button:focus-visible {
   100% { transform: translate(-50%, -56px) scale(0.95); opacity: 0; }
 }
 
+@keyframes dmg-float-pop-edge {
+  0% { transform: translateY(14px) scale(0.45); opacity: 0; }
+  8% { transform: translateY(-18px) scale(1.18); opacity: 1; }
+  16% { transform: translateY(-12px) scale(1.02); opacity: 1; }
+  82% { transform: translateY(-32px) scale(1); opacity: 1; }
+  100% { transform: translateY(-56px) scale(0.95); opacity: 0; }
+}
+
 .animate-dmg-float-pop {
   animation: dmg-float-pop 4400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-dmg-float-pop-edge {
+  animation: dmg-float-pop-edge 4400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes stun-deduct-pop {
@@ -640,6 +652,64 @@ button:focus-visible {
   transform: rotateY(180deg);
 }
 
+/* ───── Dedicated Card-Playing Scene (Pure GPU Tabletop Slam -> Top-View Slide) ───── */
+@keyframes card-charge-sheen {
+  0% { opacity: 0.78; }
+  100% { opacity: 0; }
+}
+
+@keyframes table-slam-shake {
+  0% { transform: translate3d(0, 0, 0); }
+  14% { transform: translate3d(0, 12px, 0) rotateZ(-0.8deg); }
+  28% { transform: translate3d(-9px, -7px, 0) rotateZ(0.7deg); }
+  44% { transform: translate3d(7px, 5px, 0) rotateZ(-0.5deg); }
+  62% { transform: translate3d(-4px, -3px, 0) rotateZ(0.3deg); }
+  82% { transform: translate3d(2px, 2px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes table-burst-rays {
+  0% {
+    opacity: 0;
+    transform: scale(0.78);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(0.98);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes table-shockwave-ring {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.86);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.28);
+  }
+}
+
+.animate-card-charge-sheen {
+  animation: card-charge-sheen 380ms ease-out forwards;
+}
+
+.animate-table-slam-shake {
+  animation: table-slam-shake 540ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-table-burst-rays {
+  animation: table-burst-rays 880ms ease-out forwards;
+}
+
+.animate-table-shockwave-ring {
+  animation: table-shockwave-ring 840ms steps(10, end) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .scene-pan {
     transition-duration: 1ms;
@@ -682,7 +752,11 @@ button:focus-visible {
   .animate-card-shuffle-out,
   .animate-card-riffle-mid,
   .animate-scene-cut-wipe,
-  .animate-scene-cut-label {
+  .animate-scene-cut-label,
+  .animate-card-charge-sheen,
+  .animate-table-slam-shake,
+  .animate-table-burst-rays,
+  .animate-table-shockwave-ring {
     animation-duration: 1ms;
   }
 }

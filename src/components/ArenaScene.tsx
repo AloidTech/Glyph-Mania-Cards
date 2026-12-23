@@ -306,11 +306,24 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                     -{formatSecondsShort(fighter.pendingStunSec)}
                   </span>
                 )}
-                {fighter.statuses.slice(0, 2).map((st, idx) => (
-                  <span key={`${st.effectType}-${idx}`} className="text-[#b45309] whitespace-nowrap">
-                    {st.label.split(' ')[0]}
-                  </span>
-                ))}
+                {(() => {
+                  const uniqueStatuses: Array<{ effectType: string; name: string; count: number }> = [];
+                  for (const st of fighter.statuses) {
+                    const name = st.label.split(' ')[0];
+                    const existing = uniqueStatuses.find((u) => u.effectType === st.effectType);
+                    if (existing) {
+                      existing.count += 1;
+                    } else {
+                      uniqueStatuses.push({ effectType: st.effectType, name, count: 1 });
+                    }
+                  }
+                  return uniqueStatuses.slice(0, 2).map((st) => (
+                    <span key={st.effectType} className="text-[#b45309] whitespace-nowrap">
+                      {st.name}
+                      {st.count > 1 ? ` ×${st.count}` : ''}
+                    </span>
+                  ));
+                })()}
               </div>
             )}
           </div>
@@ -551,7 +564,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           {/* Edge Floating Text Anchor for Active Off-Screen Caster */}
           <div
             className={`pointer-events-none absolute top-[28%] z-30 ${
-              activePlayer === 0 ? 'left-[14%]' : 'right-[14%]'
+              activePlayer === 0 ? 'left-3 sm:left-8' : 'right-3 sm:right-8'
             }`}
           >
             {floatingTexts
@@ -559,7 +572,9 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
               .map((ft) => (
                 <div
                   key={ft.id}
-                  className="animate-dmg-float-pop absolute left-0 whitespace-nowrap font-px text-[24px] md:text-[32px] leading-none bg-white border-[4px] border-[#111] px-3.5 py-2 pixel-shadow"
+                  className={`animate-dmg-float-pop-edge absolute ${
+                    activePlayer === 0 ? 'left-0 origin-bottom-left' : 'right-0 origin-bottom-right'
+                  } whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[28px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate`}
                   style={{
                     color: ft.color,
                     animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
@@ -590,13 +605,13 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             }}
           >
             {!hideCharacters && activePlayer !== 0 && (
-              <div className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-4">
+              <div className="pointer-events-none absolute bottom-full left-0 z-30 mb-3 sm:mb-4">
                 {floatingTexts
                   .filter((ft) => ft.target === 0)
                   .map((ft) => (
                     <div
                       key={ft.id}
-                      className="animate-dmg-float-pop absolute left-0 bottom-0 whitespace-nowrap font-px text-[26px] md:text-[36px] leading-none bg-white border-[4px] border-[#111] px-3.5 py-2 pixel-shadow"
+                      className="animate-dmg-float-pop-edge absolute left-0 bottom-0 origin-bottom-left whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[30px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
                       style={{
                         color: ft.color,
                         animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
@@ -651,13 +666,13 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             }}
           >
             {!hideCharacters && activePlayer !== 1 && (
-              <div className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-4">
+              <div className="pointer-events-none absolute bottom-full right-0 z-30 mb-3 sm:mb-4">
                 {floatingTexts
                   .filter((ft) => ft.target === 1)
                   .map((ft) => (
                     <div
                       key={ft.id}
-                      className="animate-dmg-float-pop absolute left-0 bottom-0 whitespace-nowrap font-px text-[26px] md:text-[36px] leading-none bg-white border-[4px] border-[#111] px-3.5 py-2 pixel-shadow"
+                      className="animate-dmg-float-pop-edge absolute right-0 bottom-0 origin-bottom-right whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[30px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
                       style={{
                         color: ft.color,
                         animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,

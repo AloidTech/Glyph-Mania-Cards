@@ -33,6 +33,7 @@ import {
   type ArenaFighterState,
   type FloatingTextEvent,
 } from './ArenaScene';
+import { CardPlayScene } from './CardPlayScene';
 import { ConfirmLeaveModal } from './ConfirmLeaveModal';
 import { DiagnosticsTabs } from './DiagnosticsTabs';
 import { DisconnectGraceOverlay } from './DisconnectGraceOverlay';
@@ -40,7 +41,7 @@ import { ErrorToastPopup } from './ErrorToastPopup';
 import { FloatingDrawToolbar } from './FloatingDrawToolbar';
 import { MatchIntroOverlay } from './MatchIntroOverlay';
 import { OpponentCardBackScene } from './OpponentCardBackScene';
-import { PhenoFlashOverlay, type PhenoFlashData } from './PhenoFlashOverlay';
+import type { PhenoFlashData } from './PhenoFlashOverlay';
 import { ConcordanceBookIcon, ElementPixelIcon, FullscreenPixelIcon } from './PixelIcons';
 import { type DrawTool, SpellCard } from './SpellCard';
 import {
@@ -201,7 +202,8 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   const [proceedSubmitting, setProceedSubmitting] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
 
-  // Caster Card-Break Beat / Opponent Shatter 3D Flip Reveal -> Server-Synced 6s Preview -> Lockstep Arena Playback
+  // Unified Card-Playing Scene (Morph -> Tabletop Slam -> Close-Up Preview / Shatter) -> Lockstep Arena Playback
+  const [shatterSceneData, setShatterSceneData] = useState<PhenoFlashData | null>(null);
   const [casterBreakEvent, setCasterBreakEvent] = useState<CastRevealEvent | null>(null);
   const [activeFlipEvent, setActiveFlipEvent] = useState<CastRevealEvent | null>(null);
   const [completedFlipSeq, setCompletedFlipSeq] = useState(0);
@@ -224,6 +226,8 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   ]);
 
   const castEventsBySeqRef = useRef<Map<number, CastRevealEvent>>(new Map());
+  const pendingShatterRevealRef = useRef<CastRevealEvent | null>(null);
+  const seenPreviewAnimatedSeqRef = useRef(0);
   const handledCastSeqRef = useRef(0);
   const handledReleaseSeqRef = useRef(0);
   const handledHitSeqRef = useRef(0);
@@ -274,6 +278,8 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     lastTurnKeyRef.current = turnKey;
     if (match.phase === 'draw' || match.phase === 'counter-draw') {
       clearPlaybackTimers();
+      pendingShatterRevealRef.current = null;
+      setShatterSceneData(null);
       setCasterBreakEvent(null);
       setActiveFlipEvent(null);
       setArenaPlaybackActive(false);
@@ -667,10 +673,20 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     retroAudio.playFlashWhoosh();
   }, [runArenaSequenceForCast]);
 
+  const handleShatterSceneComplete = useCallback(() => {
+    const ev = pendingShatterRevealRef.current;
+    pendingShatterRevealRef.current = null;
+    setShatterSceneData(null);
+    if (ev) {
+      runArenaSequenceForCast(ev);
+    }
+  }, [runArenaSequenceForCast]);
+
   // React to server CastRevealEvent
   useEffect(() => {
     if (!latestCastReveal || latestCastReveal.seq <= handledCastSeqRef.current) return;
     handledCastSeqRef.current = latestCastReveal.seq;
+    seenPreviewAnimatedSeqRef.current = latestCastReveal.seq;
     castEventsBySeqRef.current.set(latestCastReveal.seq, latestCastReveal);
     setCastSubmitting(false);
 
@@ -682,29 +698,48 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       ]);
     }
 
-    // Misfired / Shattered cast: play unhurried card-break sequence on Drafting Table BEFORE panning to Arena!
+    // Misfired / Shattered cast: play full CardPlayScene Morph -> Tabletop Slam -> Impact Shatter!
     if (!latestCastReveal.succeeded || !latestCastReveal.contender) {
-      if (latestCastReveal.casterSeat === mySeat) {
-        clearPlaybackTimers();
-        retroAudio.playShatter();
-        setCasterBreakEvent(latestCastReveal);
-        const captured = latestCastReveal;
-        const t = window.setTimeout(() => {
-          setCasterBreakEvent(null);
-          runArenaSequenceForCast(captured);
-        }, 2100);
-        playbackTimersRef.current.push(t);
-      } else {
-        retroAudio.playCardShuffle();
-        retroAudio.playShatter();
-        setActiveFlipEvent(latestCastReveal);
-      }
+      clearPlaybackTimers();
+      setCasterBreakEvent(null);
+      setActiveFlipEvent(null);
+      pendingShatterRevealRef.current = latestCastReveal;
+      setShatterSceneData({
+        id: `shatter-${latestCastReveal.seq}`,
+        casterSeat: latestCastReveal.casterSeat,
+        casterName: latestCastReveal.casterName,
+        spellName: latestCastReveal.spellTitle || 'Unstable Glyph',
+        element: latestCastReveal.element ?? 'FIRE',
+        mode: latestCastReveal.movementMode,
+        isWall: latestCastReveal.movementMode === 'STATIONARY',
+        wallStrength: 0,
+        clashPower: 0,
+        isCounter: latestCastReveal.isCounter,
+        stage1Form: latestCastReveal.firstForm ?? 'base',
+        stage2Form: latestCastReveal.lastForm,
+        totalDamage: 0,
+        statusLabel: 'Instability Failure',
+        penetration: 0,
+        durationSec: 0,
+        roll: latestCastReveal.roll,
+        requiredStability: latestCastReveal.requiredStability,
+        strokes: latestCastReveal.strokes,
+        originFace: latestCastReveal.casterSeat === mySeat ? 'draft-front' : 'sealed-back',
+        shattered: true,
+        breakReason: latestCastReveal.solid
+          ? `Roll ${latestCastReveal.roll.toFixed(1)}% > ${latestCastReveal.requiredStability}% Stability`
+          : 'Glyph fizzled — no valid Element core',
+      });
       return;
     }
 
-    // Succeeded cast (both caster and opponent) -> skip the old glyph-front card flip and open the
-    // redesigned portrait PhenoFlashOverlay immediately with the inverted drawn glyph box!
-    retroAudio.playFlashWhoosh();
+    // Succeeded cast without a server preview (e.g. Wall Overload backlash) jumps straight to Arena
+    if (!latestCastReveal.snapshot.match?.activePreview) {
+      runArenaSequenceForCast(latestCastReveal);
+      return;
+    }
+
+    // Normal succeeded cast -> CardPlayScene launches automatically from authoritative `match.activePreview`!
   }, [latestCastReveal, mySeat, runArenaSequenceForCast, clearPlaybackTimers]);
 
   // React to synchronized server `match:preview-released` -> BOTH players enter Arena playback in lockstep!
@@ -731,6 +766,8 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     if (!latestDirectHit || latestDirectHit.seq <= handledHitSeqRef.current) return;
     handledHitSeqRef.current = latestDirectHit.seq;
     clearPlaybackTimers();
+    pendingShatterRevealRef.current = null;
+    setShatterSceneData(null);
     setCasterBreakEvent(null);
     setActiveFlipEvent(null);
     setReactionControlsReady(false);
@@ -964,7 +1001,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       }
       return;
     }
-    retroAudio.playCardSlam();
+    retroAudio.playToggle();
     setCastSubmitting(true);
     socket.send({
       type: 'match:submit-cast',
@@ -1018,20 +1055,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   }
   const displayedFighters = frozenFighters ?? arenaFighters;
 
-  // Eliminate any 1-frame flash before opponent's shatter card flip mounts (succeeded casts go straight to PhenoFlashOverlay)
-  const pendingOpponentFlip =
-    latestCastReveal &&
-    latestCastReveal.casterSeat !== mySeat &&
-    (!latestCastReveal.succeeded || !latestCastReveal.contender) &&
-    latestCastReveal.seq > completedFlipSeq &&
-    handledReleaseSeqRef.current < latestCastReveal.seq
-      ? latestCastReveal
-      : null;
-  const effectiveFlipEvent = activeFlipEvent ?? pendingOpponentFlip;
+  // Shattered & succeeded casts both use CardPlayScene directly (no legacy 3D flip preview)
+  const effectiveFlipEvent = activeFlipEvent;
 
   // Authoritative server-driven preview card data
   const activePreview = match.activePreview;
-  const isPreviewHolding = Boolean(activePreview && !effectiveFlipEvent);
   const amIPreviewCaster = Boolean(activePreview && activePreview.casterSeat === mySeat);
   const phenoFlashData: PhenoFlashData | null = useMemo(() => {
     if (!activePreview || effectiveFlipEvent) return null;
@@ -1039,8 +1067,14 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       activePreview.strokes ??
       castEventsBySeqRef.current.get(activePreview.seq)?.strokes ??
       (latestCastReveal?.seq === activePreview.seq ? latestCastReveal.strokes : undefined);
+    const shouldSkipIntro =
+      seenPreviewAnimatedSeqRef.current !== activePreview.seq &&
+      activePreview.lockRemainingMs < activePreview.lockTotalMs - 1500;
     return {
       id: `flash-${activePreview.seq}`,
+      casterSeat: activePreview.casterSeat,
+      originFace: activePreview.casterSeat === mySeat ? 'draft-front' : 'sealed-back',
+      skipToPreview: shouldSkipIntro,
       casterName: activePreview.casterName,
       opponentName: activePreview.opponentName,
       spellName: activePreview.spellName,
@@ -1060,7 +1094,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       requiredStability: activePreview.requiredStability,
       strokes: previewStrokes,
     };
-  }, [activePreview, effectiveFlipEvent, latestCastReveal]);
+  }, [activePreview, effectiveFlipEvent, latestCastReveal, mySeat]);
+
+  const activeCardPlayData = shatterSceneData ?? phenoFlashData;
+  const isCardPlayHolding = Boolean(activeCardPlayData);
 
   // Authoritative server-driven Time's Up Invalid / Non-Solid Glyph Deduction popup
   const pendingDeduction = match.phase === 'timeout-deduction' ? match.pendingDeduction : null;
@@ -1088,7 +1125,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     Boolean(match.roundConcluded) &&
     !casterBreakEvent &&
     !effectiveFlipEvent &&
-    !isPreviewHolding &&
+    !isCardPlayHolding &&
     !arenaPlaybackActive;
 
   // If a player reconnects straight into reaction-window (no active flip/preview), open controls right away
@@ -1096,13 +1133,13 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     if (
       isReactionWindow &&
       !effectiveFlipEvent &&
-      !isPreviewHolding &&
+      !isCardPlayHolding &&
       !arenaPlaybackActive &&
       !reactionControlsReady
     ) {
       setReactionControlsReady(true);
     }
-  }, [isReactionWindow, effectiveFlipEvent, isPreviewHolding, arenaPlaybackActive, reactionControlsReady]);
+  }, [isReactionWindow, effectiveFlipEvent, isCardPlayHolding, arenaPlaybackActive, reactionControlsReady]);
 
   const defenceState: ArenaDefenceState = useMemo(() => {
     const inc = match.pendingIncoming?.contender;
@@ -1112,7 +1149,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         amIReacting &&
           inc &&
           !effectiveFlipEvent &&
-          !isPreviewHolding &&
+          !isCardPlayHolding &&
           reactionControlsReady &&
           !reactionSubmitting,
       ),
@@ -1132,31 +1169,31 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     mySeat,
     snapshot.settings,
     effectiveFlipEvent,
-    isPreviewHolding,
+    isCardPlayHolding,
     reactionControlsReady,
     reactionSubmitting,
   ]);
 
-  // Do not show Victory banner until any final card break, 3D flip, preview, or clash animation finishes!
+  // Do not show Victory banner until any final card play, shatter, preview, or clash animation finishes!
   const winnerFighter =
     match.phase === 'victory' &&
     match.winnerSeat !== null &&
     !casterBreakEvent &&
     !effectiveFlipEvent &&
-    !isPreviewHolding &&
+    !isCardPlayHolding &&
     !arenaPlaybackActive
       ? arenaFighters[match.winnerSeat]
       : null;
 
   // Scene routing:
-  // 1) Keep Drafting / Card-Back visible during caster card break, 3D flip, preview lock, or timeout-deduction modal
+  // 1) Keep Drafting / Card-Back visible during CardPlayScene, preview lock, or timeout-deduction modal
   // 2) Victory, active Arena Playback, Round Concluded pause, or Reaction Window -> ArenaScene
-  // 3) Opponent drawing / shatter card flip -> OpponentCardBackScene
-  // 4) Local player drawing (or watching their own card shatter) -> Drafting Table
+  // 3) Opponent drawing -> OpponentCardBackScene
+  // 4) Local player drawing -> Drafting Table
   const showArenaScene =
     !casterBreakEvent &&
     !effectiveFlipEvent &&
-    !isPreviewHolding &&
+    !isCardPlayHolding &&
     !isDeductionHolding &&
     (match.phase === 'victory' ||
       arenaPlaybackActive ||
@@ -1166,7 +1203,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     Boolean(effectiveFlipEvent) ||
     (!casterBreakEvent &&
       !showArenaScene &&
-      !isPreviewHolding &&
+      !isCardPlayHolding &&
       (isOpponentDraw || (isDeductionHolding && pendingDeduction?.seat === oppSeat)));
 
   // Snapshot pre-event fighters & standing wall contenders AFTER event effects have run
@@ -1193,7 +1230,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       showArenaScene &&
       defenceState.open &&
       !effectiveFlipEvent &&
-      !isPreviewHolding;
+      !isCardPlayHolding;
 
     const readyForDrawing =
       (match.phase === 'draw' || match.phase === 'counter-draw') &&
@@ -1201,7 +1238,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       !showArenaScene &&
       !showOpponentCardScene &&
       !effectiveFlipEvent &&
-      !isPreviewHolding &&
+      !isCardPlayHolding &&
       !isDeductionHolding;
 
     if (!readyForReaction && !readyForDrawing) return;
@@ -1237,7 +1274,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     showOpponentCardScene,
     defenceState.open,
     effectiveFlipEvent,
-    isPreviewHolding,
+    isCardPlayHolding,
     isDeductionHolding,
     socket,
   ]);
@@ -1252,9 +1289,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   // Clear, unambiguous phase pill for header feedback under latency
   const phaseBadge = useMemo(() => {
     if (match.phase === 'intro') return { label: 'MATCH INTRO', cls: 'bg-[#111] text-white' };
+    if (shatterSceneData) return { label: 'CARD SHATTERED!', cls: 'bg-[#fee2e2] text-[#991b1b]' };
     if (casterBreakEvent) return { label: 'CARD SHATTERED!', cls: 'bg-[#fee2e2] text-[#991b1b]' };
     if (effectiveFlipEvent) return { label: 'REVEALING CARD', cls: 'bg-[#fef3c7] text-[#92400e]' };
-    if (isPreviewHolding) {
+    if (isCardPlayHolding) {
       return amIPreviewCaster
         ? {
             label: activePreview?.unlocked ? 'SWIPE TO UNLEASH' : 'PREVIEW LOCKED',
@@ -1284,9 +1322,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     }
     return { label: 'IN DUEL', cls: 'bg-[#f4f4f5] text-[#111]' };
   }, [
+    shatterSceneData,
     casterBreakEvent,
     effectiveFlipEvent,
-    isPreviewHolding,
+    isCardPlayHolding,
     amIPreviewCaster,
     activePreview?.unlocked,
     isDeductionHolding,
@@ -1354,20 +1393,19 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         onComplete={() => {}}
       />
 
-      {/* Synchronized Server-Authoritative Spell Card Preview (6s lock, Caster-only swipe) */}
-      <PhenoFlashOverlay
-        data={phenoFlashData}
+      {/* Dedicated Card-Playing Scene (Morph -> Tabletop Slam -> Zoom Preview / Shatter) */}
+      <CardPlayScene
+        data={activeCardPlayData}
         maxDurationSec={0}
-        canDismiss={amIPreviewCaster}
+        canDismiss={amIPreviewCaster && !shatterSceneData}
         externalLockSecondsLeft={
-          activePreview ? Math.ceil(activePreview.lockRemainingMs / 1000) : 0
+          activePreview ? Math.min(6, Math.ceil(activePreview.lockRemainingMs / 1000)) : 0
         }
-        externalLockTotalSec={
-          activePreview ? Math.ceil(activePreview.lockTotalMs / 1000) : 6
-        }
+        externalLockTotalSec={6}
         deferHideUntilCleared
         waitingForCasterName={activePreview?.casterName}
         onDismiss={handleCasterDismissPreview}
+        onShatterComplete={handleShatterSceneComplete}
       />
 
       {/* Restored Time's Up Invalid / Non-Solid Glyph Deduction & Forfeit Round Popup */}
@@ -1429,7 +1467,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           {/* PANEL 1 (LEFT): DRAFTING TABLE OR OPPONENT CARD-BACK SCENE */}
           <section
             aria-hidden={showArenaScene}
-            className={`flex-none w-1/2 h-full min-h-0 flex flex-col overflow-y-auto overflow-x-clip overscroll-contain transition-colors duration-200 ${
+            className={`flex-none w-1/2 min-w-0 h-full min-h-0 flex flex-col overflow-y-auto overflow-x-clip overscroll-contain transition-colors duration-200 ${
               showArenaScene ? 'pointer-events-none ' : ''
             }${(match.drawingSeat ?? match.activePlayer) === 0 ? 'bg-[#fff8f8]' : 'bg-[#f4f8ff]'}`}
           >
@@ -1443,7 +1481,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             />
 
             {/* Online Match Header */}
-            <header className="w-full border-b-[3px] border-[#111] bg-white px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0">
+            <header
+              className={`w-full border-b-[3px] border-[#111] bg-white px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 transition-opacity duration-150 ${
+                isCardPlayHolding ? 'opacity-0 pointer-events-none' : 'opacity-100'
+              }`}
+            >
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
@@ -1498,7 +1540,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             </header>
 
             {showOpponentCardScene ? (
-              <main className="flex-1 flex items-center justify-center p-3 sm:p-5">
+              <main
+                className={`flex-1 flex items-center justify-center p-3 sm:p-5 transition-opacity duration-150 ${
+                  isCardPlayHolding ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                }`}
+              >
                 <OpponentCardBackScene
                   opponentSeat={oppSeat}
                   opponentName={oppName}
@@ -1513,7 +1559,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 />
               </main>
             ) : (
-              <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-3 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
+              <main
+                className={`flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-3 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start transition-opacity duration-150 ${
+                  isCardPlayHolding ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                }`}
+              >
                 <div className="lg:col-span-6 flex flex-col items-center gap-2 sm:gap-3">
                   {/* Counter Mode Intel */}
                   {isCounterDraft && match.pendingIncoming && (
@@ -1602,15 +1652,9 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     highlightedSlots={highlightedSlots}
                     disabled={!isMyDraw || castSubmitting || Boolean(casterBreakEvent)}
                     shaking={false}
-                    slamming={castSubmitting && !casterBreakEvent}
-                    breaking={Boolean(casterBreakEvent)}
-                    breakReason={
-                      casterBreakEvent
-                        ? casterBreakEvent.solid
-                          ? `Roll ${casterBreakEvent.roll.toFixed(1)}% > ${casterBreakEvent.requiredStability}% Stability`
-                          : 'Glyph fizzled'
-                        : null
-                    }
+                    slamming={false}
+                    breaking={false}
+                    breakReason={null}
                     onStrokesChange={(next) => dispatchHistory({ type: 'COMMIT', next })}
                     onToggleMode={handleToggleMode}
                     onPadInteract={() => setActiveIssueId(null)}
@@ -1689,7 +1733,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           {/* PANEL 2 (RIGHT): PRE-MOUNTED PERSISTENT ARENA SCENE (REACTION / CLASH / ROUND COMPLETE / VICTORY) */}
           <div
             aria-hidden={!showArenaScene}
-            className={`flex-none w-1/2 h-full relative overflow-clip${
+            className={`flex-none w-1/2 min-w-0 h-full relative overflow-clip${
               !showArenaScene ? ' pointer-events-none' : ''
             }`}
           >

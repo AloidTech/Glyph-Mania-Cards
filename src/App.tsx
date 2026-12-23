@@ -12,6 +12,7 @@ import { DiagnosticsTabs } from './components/DiagnosticsTabs';
 import { ErrorToastPopup } from './components/ErrorToastPopup';
 import { FloatingDrawToolbar } from './components/FloatingDrawToolbar';
 import { HomeScreen } from './components/HomeScreen';
+import { CardPlayScene } from './components/CardPlayScene';
 import { MatchIntroOverlay } from './components/MatchIntroOverlay';
 import {
   DEFAULT_MATCH_SETTINGS,
@@ -20,10 +21,7 @@ import {
 } from './components/MatchSetupModal';
 import { OnlineDuelView } from './components/OnlineDuelView';
 import { OnlineHubScreen } from './components/OnlineHubScreen';
-import {
-  PhenoFlashOverlay,
-  type PhenoFlashData,
-} from './components/PhenoFlashOverlay';
+import type { PhenoFlashData } from './components/PhenoFlashOverlay';
 import {
   ConcordanceBookIcon,
   DurationPixelIcon,
@@ -262,6 +260,7 @@ export default function App() {
 
   const padCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const readSeqRef = useRef(0);
+  const lastRecognizedStrokesRef = useRef<Stroke[] | null>(null);
   const defenceResolveRef = useRef<((choice: 'counter' | 'yield' | 'expired') => void) | null>(
     null,
   );
@@ -916,6 +915,7 @@ export default function App() {
   const runReadNow = useCallback(async (currentStrokes: Stroke[]) => {
     const seq = ++readSeqRef.current;
     if (currentStrokes.length === 0) {
+      lastRecognizedStrokesRef.current = null;
       setReading(null);
       return null;
     }
@@ -926,6 +926,7 @@ export default function App() {
     if (seq !== readSeqRef.current) return null;
 
     const ingested = ingestReading(raw);
+    lastRecognizedStrokesRef.current = currentStrokes;
     setReading(ingested);
     const st = recognizerRef.current!.getStatus();
     setRecognizerMode(st.mode);
@@ -2394,7 +2395,7 @@ export default function App() {
       resolved = forcedGlyph;
     } else {
       let latestReading = reading;
-      if (strokes.length > 0) {
+      if (strokes.length > 0 && (!reading || lastRecognizedStrokesRef.current !== strokes)) {
         latestReading = await runReadNow(strokes);
       }
       resolved = resolveGlyph(latestReading, movementMode);
@@ -2425,17 +2426,9 @@ export default function App() {
 
     setActiveIssueId(null);
     setPhase('playing');
-    setPhaseLine(activeCounter ? 'Placing counter card…' : 'Placing spell card…');
-    setCardSlamming(true);
+    setPhaseLine(activeCounter ? 'Playing counter card…' : 'Playing spell card…');
 
-    window.setTimeout(() => {
-      retroAudio.playCardSlam();
-      setRippleActive(true);
-    }, 440);
-    await sleep(820);
-    setRippleActive(false);
-
-    // Roll Staged Stability immediately after card slam
+    // Roll Staged Stability immediately so CardPlayScene can morph, slam, and shatter on impact if unstable
     const basis = createSideViewBasis(dir);
     const attempt = attemptCast(
       resolved,
@@ -2444,15 +2437,41 @@ export default function App() {
       basis,
     );
 
-    // Instability shatter -> retry while time remains; if time expired in counter mode, original spell resolves unopposed
+    // Instability shatter -> Morph -> Tabletop Slam -> Impact Shatter right on the playmat!
     if (!attempt.succeeded || !attempt.assembly) {
-      retroAudio.playShatter();
       setPhaseLine('Unstable glyph shattered!');
-      setBreakReason(
-        `Roll ${attempt.roll.toFixed(1)} > ${attempt.requiredStability}% (${resolved.stability.stageLabel})`,
-      );
-      setCardBreaking(true);
-      await sleep(2100);
+      const fallbackName = `${elVis.name} ${
+        resolved.forms.first
+          ? FORM_SPECS[resolved.forms.first].displayLabel
+          : resolved.movementMode === 'STATIONARY'
+            ? 'Ward'
+            : 'Bolt'
+      }`;
+      await waitForPhenoFlashDismiss({
+        id: `shatter-${Date.now()}`,
+        casterSeat: me,
+        originFace: 'draft-front',
+        shattered: true,
+        breakReason: `Roll ${attempt.roll.toFixed(1)} > ${attempt.requiredStability}% (${resolved.stability.stageLabel})`,
+        casterName: fightersRef.current[me].name,
+        opponentName: fightersRef.current[foe].name,
+        spellName: fallbackName,
+        element: el,
+        mode: resolved.movementMode,
+        isWall: resolved.movementMode === 'STATIONARY',
+        wallStrength: 0,
+        clashPower: 0,
+        isCounter: Boolean(activeCounter),
+        stage1Form: resolved.forms.first ?? 'base',
+        stage2Form: resolved.forms.last,
+        totalDamage: 0,
+        statusLabel: 'Instability Failure',
+        penetration: 0,
+        durationSec: 0,
+        roll: attempt.roll,
+        requiredStability: attempt.requiredStability,
+        strokes: [...strokesRef.current],
+      });
 
       if (turnTimeLeftSecRef.current <= 0) {
         if (activeCounter) {
@@ -2563,15 +2582,12 @@ export default function App() {
     if (activeCounter) {
       const resolution = resolvePhenomenonClash(activeCounter.incomingContender, contender);
 
-      // Swipeable Counter Phenomenon preview card (stays open until swiped away, max 60s)
-      retroAudio.playFlashWhoosh();
-      // Pan to Arena with BOTH characters hidden (pure phenomenon clash stage)
-      setHideCharacters(true);
-      setActionVisual(null);
+      // Card-Playing Scene (Morph -> Tabletop Slam -> Zoom Close-Up Preview -> Swipe to Unleash)
       setPhase('casting');
-      setAtArena(true);
       await waitForPhenoFlashDismiss({
         id: `flash-ctr-${Date.now()}`,
+        casterSeat: me,
+        originFace: 'draft-front',
         casterName: fightersRef.current[me].name,
         spellName: blueprintSummary.spellName,
         element: el,
@@ -2590,6 +2606,12 @@ export default function App() {
         requiredStability: attempt.requiredStability,
         strokes: [...strokesRef.current],
       });
+
+      // Pan to Arena with BOTH characters hidden (pure phenomenon clash stage)
+      setHideCharacters(true);
+      setActionVisual(null);
+      setAtArena(true);
+      await sleep(420);
 
       const clashId = `clash-${Date.now()}`;
 
@@ -2863,14 +2885,13 @@ export default function App() {
     // ═══════════════════════════════════════════════════════════
     // BRANCH B: INITIAL TURN CAST (PROJECTILE OR STATIONARY WALL)
     // ═══════════════════════════════════════════════════════════
-    // Swipeable Phenomenon Preview Card with generated spell name & Clash Power (max 60s)
-    // so the opponent can study it and plan their counter before swiping it away!
-    retroAudio.playFlashWhoosh();
+    // Card-Playing Scene (Morph -> Tabletop Slam -> Zoom Close-Up Preview -> Swipe to Unleash)
     setHideCharacters(false);
     setPhase('casting');
-    setAtArena(true);
     await waitForPhenoFlashDismiss({
       id: `flash-${Date.now()}`,
+      casterSeat: me,
+      originFace: 'draft-front',
       casterName: fightersRef.current[me].name,
       opponentName: fightersRef.current[foe].name,
       spellName: blueprintSummary.spellName,
@@ -2890,6 +2911,9 @@ export default function App() {
       requiredStability: attempt.requiredStability,
       strokes: [...strokesRef.current],
     });
+
+    setAtArena(true);
+    await sleep(420);
 
     const actionId = `act-${Date.now()}`;
     const recoilPx = Math.round(casterRecoilImpulse.x * 0.9);
@@ -3114,11 +3138,12 @@ export default function App() {
         onComplete={() => setIntroOpen(false)}
       />
 
-      {/* Swipeable Pre-Manifestation Phenomenon Preview Card (6s) */}
-      <PhenoFlashOverlay
+      {/* Dedicated Card-Playing Scene (Morph -> Tabletop Slam -> Zoom Close-Up Preview / Shatter) */}
+      <CardPlayScene
         data={screen === 'match' ? phenoFlash : null}
         maxDurationSec={6}
         onDismiss={handleDismissPhenoFlash}
+        onShatterComplete={handleDismissPhenoFlash}
       />
 
       {/* Timeout Invalid Glyph / Auto-Pruning Stability Deduction Modal (pauses until choice clicked) */}
@@ -3325,7 +3350,7 @@ export default function App() {
         <section
           ref={draftingScrollRef}
           aria-hidden={atArena}
-          className={`flex-none w-1/2 h-full flex flex-col overflow-y-auto overflow-x-clip overscroll-contain transition-colors duration-200 ${
+          className={`flex-none w-1/2 min-w-0 h-full flex flex-col overflow-y-auto overflow-x-clip overscroll-contain transition-colors duration-200 ${
             atArena ? 'pointer-events-none ' : ''
           }${activePlayer === 0 ? 'bg-[#fff8f8]' : 'bg-[#f4f8ff]'}`}
         >
@@ -3336,7 +3361,9 @@ export default function App() {
             style={{ backgroundColor: activePlayer === 0 ? '#d62828' : '#1d4ed8' }}
           />
           <header
-            className={`w-full border-b-[3px] transition-colors duration-200 ${
+            className={`w-full border-b-[3px] transition-opacity duration-150 ${
+              phenoFlash ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
+            }${
               activePlayer === 0
                 ? 'border-[#d62828] bg-[#fef2f2]/90'
                 : 'border-[#1d4ed8] bg-[#eff6ff]/90'
@@ -3425,9 +3452,9 @@ export default function App() {
           </header>
 
           <main
-            className={`flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-3 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start ${
-              tutorialActive ? 'pb-60 sm:pb-52' : ''
-            }`}
+            className={`flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-3 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start transition-opacity duration-150 ${
+              phenoFlash ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
+            }${tutorialActive ? 'pb-60 sm:pb-52' : ''}`}
           >
             <div className="lg:col-span-6 flex flex-col items-center gap-2 sm:gap-3">
               <div className="w-full max-w-[316px] sm:max-w-[348px] flex sm:hidden items-center justify-between gap-2">
@@ -3712,7 +3739,7 @@ export default function App() {
         {/* ══════════════ SCENE 2: SIDE-VIEW ARENA ══════════════ */}
         <div
           aria-hidden={!atArena}
-          className={`flex-none w-1/2 h-full relative overflow-clip${
+          className={`flex-none w-1/2 min-w-0 h-full relative overflow-clip${
             !atArena ? ' pointer-events-none' : ''
           }`}
         >
