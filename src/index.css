@@ -719,6 +719,48 @@ summary.expandable-summary::-webkit-details-marker {
   animation: table-shockwave-ring 840ms steps(10, end) forwards;
 }
 
+@keyframes clash-word-slam {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(2.15) rotate(-5deg);
+  }
+  42% {
+    opacity: 1;
+    transform: translate3d(0, 3px, 0) scale(0.92) rotate(1.5deg);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.06) rotate(-0.8deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes clash-sub-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-clash-word-1 {
+  animation: clash-word-slam 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-clash-word-2 {
+  animation: clash-word-slam 340ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.animate-clash-sub-in {
+  animation: clash-sub-in 260ms cubic-bezier(0.16, 1, 0.3, 1) 300ms both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .scene-pan {
     transition-duration: 1ms;
@@ -765,7 +807,11 @@ summary.expandable-summary::-webkit-details-marker {
   .animate-card-charge-sheen,
   .animate-table-slam-shake,
   .animate-table-burst-rays,
-  .animate-table-shockwave-ring {
+  .animate-table-shockwave-ring,
+  .animate-clash-word-1,
+  .animate-clash-word-2,
+  .animate-clash-sub-in {
     animation-duration: 1ms;
+    animation-delay: 0ms;
   }
 }

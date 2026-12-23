@@ -277,6 +277,7 @@ export interface ClashContender {
   durationSec: number;
   stage1Blueprint: IPhenomenonBlueprint;
   stage2Blueprint: IPhenomenonBlueprint | null;
+  strokes?: Stroke[];
 }
 
 export type ClashOutcome =

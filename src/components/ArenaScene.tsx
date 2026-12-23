@@ -21,6 +21,7 @@ import type {
   ElementId,
   FormKey,
   MovementMode,
+  Stroke,
   WizardReactionState,
 } from '../engine/types';
 import { ExpandableText } from './ExpandableText';
@@ -47,6 +48,8 @@ export interface ActiveWallState {
   turnsRemaining: number;
   /** Full ClashContender snapshot so standing Stationary phenomena clash through the exact same matrix. */
   contender?: ClashContender;
+  /** Optional raw drawn glyph strokes for stylized arcane circle rendering. */
+  strokes?: Stroke[];
 }
 
 export interface ArenaFighterState {
@@ -84,6 +87,8 @@ export interface ArenaActionVisual {
     | 'idle';
   recoilOffset: number;
   surged?: boolean;
+  /** Optional raw drawn glyph strokes for stylized arcane circle rendering. */
+  strokes?: Stroke[];
 }
 
 export interface ArenaClashVisual {
@@ -758,34 +763,38 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           </div>
         )}
 
-        {/* Minimized Active Player Health Bar (Hidden in character-free Clash Cinema) */}
-        {!hideCharacters && (
-          <div className={`absolute top-3 sm:top-4 z-20 ${activePlayer === 0 ? 'left-3 sm:left-4' : 'right-3 sm:right-4'}`}>
+        {/* Unified Top HUD Bar: Active Player Health Bar + Arena Corner Controls (zero-overlap flexbox) */}
+        <div
+          className={`pointer-events-none absolute inset-x-2 sm:inset-x-4 top-2 sm:top-4 z-30 flex items-start justify-between gap-2 ${
+            activePlayer === 0 ? 'flex-row' : 'flex-row-reverse'
+          }`}
+        >
+          {!hideCharacters ? (
             <div
-              className={`w-[min(56vw,202px)] border-[3px] bg-white/95 px-2.5 py-1.5 ${
+              className={`pointer-events-auto min-w-0 flex-1 max-w-[176px] sm:max-w-[210px] border-[3px] bg-white/95 px-2 py-1 sm:px-2.5 sm:py-1.5 ${
                 activePlayer === 0
                   ? 'border-[#d62828] pixel-shadow-red'
                   : 'border-[#1d4ed8] pixel-shadow-blue'
               }`}
               style={{
-                borderTopWidth: '6px',
+                borderTopWidth: '5px',
                 borderTopColor: activePlayer === 0 ? '#d62828' : '#1d4ed8',
               }}
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start justify-between gap-1.5">
                 <div className="min-w-0 flex-1">
                   <ExpandableText
                     text={`P${activePlayer + 1} · ${selfFighter.name}`}
-                    className={`font-px text-[8px] leading-snug ${
+                    className={`font-px text-[7px] sm:text-[8px] leading-snug ${
                       activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
                     }`}
                   />
                 </div>
-                <span className="font-px text-[8px] tabular-nums text-[#111] shrink-0">
+                <span className="font-px text-[7px] sm:text-[8px] tabular-nums text-[#111] shrink-0">
                   {selfFighter.hp}/{selfFighter.maxHp}
                 </span>
               </div>
-              <div className="mt-1 h-2.5 border-2 border-[#111] bg-[#f4f4f5]">
+              <div className="mt-1 h-2 sm:h-2.5 border-2 border-[#111] bg-[#f4f4f5]">
                 <div
                   className={`h-full transition-all duration-200 ${
                     activePlayer === 0 ? 'bg-[#d62828]' : 'bg-[#1d4ed8]'
@@ -796,7 +805,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
               {(selfFighter.activeWall ||
                 selfFighter.pendingStunSec > 0 ||
                 selfFighter.statuses.length > 0) && (
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[14px] leading-none">
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] sm:text-[14px] leading-none">
                   {selfFighter.activeWall && (
                     <span className="text-[#1e3a8a] font-bold tabular-nums">
                       Guard PWR {selfGuardPower} · {selfFighter.activeWall.turnsRemaining}T
@@ -818,125 +827,155 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 </div>
               )}
             </div>
-          </div>
-        )}
+          ) : (
+            <div />
+          )}
 
-        {/* Arena Corner Controls: Camera Mode + Home + Enter / Exit Fullscreen */}
-        <div
-          className={`absolute top-3 sm:top-4 z-30 flex items-center gap-2 ${
-            activePlayer === 0 ? 'right-3 sm:right-4' : 'left-3 sm:left-4'
-          }`}
-        >
-          {threeVfxReady && (
+          {/* Arena Corner Controls: Camera Mode + Home + Enter / Exit Fullscreen */}
+          <div className="pointer-events-auto shrink-0 flex items-center gap-1.5 sm:gap-2">
+            {threeVfxReady && (
+              <button
+                type="button"
+                onClick={() => setCameraMode((prev) => (prev === 'cinema' ? 'side' : 'cinema'))}
+                aria-label={cameraMode === 'cinema' ? 'Switch to Side View Camera' : 'Switch to 3D Cinema Camera'}
+                title={cameraMode === 'cinema' ? 'Switch to Side View Camera' : 'Switch to 3D Cinema Camera'}
+                className="border-[3px] border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] px-2 py-1.5 sm:px-2.5 sm:py-2 pixel-shadow-sm flex items-center gap-1 cursor-pointer"
+              >
+                <span className="font-px text-[7px] sm:text-[8px] whitespace-nowrap">
+                  {cameraMode === 'cinema' ? '3D Cam' : 'Side Cam'}
+                </span>
+              </button>
+            )}
+            {onGoHome && (
+              <button
+                type="button"
+                onClick={onGoHome}
+                aria-label="Return to Home Screen"
+                title="Return to Home Screen"
+                className="border-[3px] border-[#111] bg-white/95 hover:bg-[#f4f4f5] text-[#111] p-1.5 sm:p-2 pixel-shadow-sm flex items-center gap-1.5 cursor-pointer"
+              >
+                <HomePixelIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">Home</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setCameraMode((prev) => (prev === 'cinema' ? 'side' : 'cinema'))}
-              aria-label={cameraMode === 'cinema' ? 'Switch to Side View Camera' : 'Switch to 3D Cinema Camera'}
-              title={cameraMode === 'cinema' ? 'Switch to Side View Camera' : 'Switch to 3D Cinema Camera'}
-              className="border-[3px] border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] px-2.5 py-2 pixel-shadow-sm flex items-center gap-1.5 cursor-pointer"
+              onClick={onToggleFullscreen}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              className="border-[3px] border-[#111] bg-white/95 hover:bg-[#f4f4f5] text-[#111] p-1.5 sm:p-2 pixel-shadow-sm flex items-center gap-1.5 cursor-pointer"
             >
-              <span className="font-px text-[8px] whitespace-nowrap">
-                {cameraMode === 'cinema' ? '3D Cam' : 'Side Cam'}
+              <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">
+                {isFullscreen ? 'Exit Full' : 'Fullscreen'}
               </span>
             </button>
-          )}
-          {onGoHome && (
-            <button
-              type="button"
-              onClick={onGoHome}
-              aria-label="Return to Home Screen"
-              title="Return to Home Screen"
-              className="border-[3px] border-[#111] bg-white/95 hover:bg-[#f4f4f5] text-[#111] p-2 pixel-shadow-sm flex items-center gap-1.5 cursor-pointer"
-            >
-              <HomePixelIcon className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">Home</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onToggleFullscreen}
-            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-            title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-            className="border-[3px] border-[#111] bg-white/95 hover:bg-[#f4f4f5] text-[#111] p-2 pixel-shadow-sm flex items-center gap-1.5 cursor-pointer"
-          >
-            <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-4 h-4 shrink-0" />
-            <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">
-              {isFullscreen ? 'Exit Full' : 'Fullscreen'}
-            </span>
-          </button>
+          </div>
         </div>
 
-        {/* Clash Interaction Readout Plate */}
+        {/* Kinetic Unboxed Clash Typography ("CLASH!" -> "CLASH" / "WON!") */}
         {clashVisual &&
           (clashVisual.phase === 'clash-lock' ||
             clashVisual.phase === 'resolve-nullify' ||
             clashVisual.phase === 'resolve-breach' ||
             clashVisual.phase === 'resolve-surge' ||
-            clashVisual.phase === 'resolve-standoff') && (
-            <div className="pointer-events-none absolute inset-x-3 top-3 sm:top-4 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(94%,580px)]">
+            clashVisual.phase === 'resolve-standoff') &&
+          (() => {
+            const isLock = clashVisual.phase === 'clash-lock';
+            const isWin =
+              clashVisual.phase === 'resolve-breach' || clashVisual.phase === 'resolve-surge';
+            const isSurge = clashVisual.phase === 'resolve-surge';
+            const isWallBlock =
+              clashVisual.resolution.outcome === 'COUNTER_WALL_NULLIFY' ||
+              clashVisual.resolution.outcome === 'INCOMING_WALL_NULLIFY';
+            const winnerContender =
+              clashVisual.resolution.winnerSide === 'incoming'
+                ? clashVisual.incoming
+                : clashVisual.counter;
+            const winnerSeat = winnerContender.casterId;
+            const winnerName = fighters[winnerSeat].name;
+
+            const secondWord = isWin
+              ? 'WON!'
+              : clashVisual.phase === 'resolve-standoff'
+                ? 'EVEN!'
+                : isWallBlock
+                  ? 'BLOCKED!'
+                  : 'DRAW!';
+
+            const accentColor = isLock
+              ? clashVisual.resolution.elementInteraction.tintColor
+              : isSurge
+                ? '#facc15'
+                : isWin
+                  ? winnerSeat === 0
+                    ? '#ef4444'
+                    : '#3b82f6'
+                  : clashVisual.phase === 'resolve-standoff'
+                    ? '#fde047'
+                    : '#38bdf8';
+
+            const subLine = isLock
+              ? `${ELEMENT_VISUALS[clashVisual.incoming.element].name} VS ${ELEMENT_VISUALS[clashVisual.counter.element].name}`
+              : isWin
+                ? `${winnerName}${isSurge ? ' · SURGE +35%' : ''}`
+                : clashVisual.resolution.headline;
+
+            const heavyOutline =
+              '-3px -3px 0 #111, 3px -3px 0 #111, -3px 3px 0 #111, 3px 3px 0 #111, 0 -3px 0 #111, 0 3px 0 #111, -3px 0 0 #111, 3px 0 0 #111, 0 6px 0 #111';
+            const subOutline =
+              '-2px -2px 0 #111, 2px -2px 0 #111, -2px 2px 0 #111, 2px 2px 0 #111, 0 3px 0 #111';
+
+            return (
               <div
-                className="border-[4px] border-[#111] bg-white/95 px-4 py-3 pixel-shadow text-[#111]"
-                style={{
-                  borderTopWidth: '6px',
-                  borderTopColor:
-                    clashVisual.phase === 'resolve-surge'
-                      ? '#f59e0b'
-                      : clashVisual.resolution.elementInteraction.tintColor,
-                }}
+                key={`${clashVisual.id}-${clashVisual.phase}`}
+                className="pointer-events-none absolute inset-x-3 top-[13%] sm:top-[11%] z-30 flex flex-col items-center text-center select-none"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-px text-[10px] sm:text-[11px] text-[#111]">
-                    {clashVisual.phase === 'clash-lock'
-                      ? clashVisual.resolution.elementInteraction.reactionTitle
-                      : clashVisual.resolution.headline}
-                  </span>
-                  <span className="text-[16px] text-[#555] tabular-nums">
-                    {ELEMENT_VISUALS[clashVisual.incoming.element].name} vs{' '}
-                    {ELEMENT_VISUALS[clashVisual.counter.element].name} · ×
-                    {clashVisual.resolution.elementInteraction.overcomeRatio.toFixed(2)} req
-                  </span>
-                </div>
-
-                <div className="mt-2 grid grid-cols-2 gap-2.5 border-t-2 border-[#e5e5e5] pt-2 text-[16px] tabular-nums">
-                  <div className="min-w-0">
-                    <div className="flex items-start gap-1.5 font-bold text-[#111] leading-snug">
-                      <ElementPixelIcon element={clashVisual.incoming.element} className="w-4 h-4 shrink-0 mt-0.5" />
-                      <span className="break-words">{clashVisual.incoming.spellName}</span>
+                {isLock ? (
+                  <>
+                    <div
+                      className="animate-clash-word-1 font-px uppercase tracking-wider leading-none text-[30px] sm:text-[46px] md:text-[58px] text-white"
+                      style={{
+                        textShadow: `${heavyOutline}, 0 10px 0 ${accentColor}`,
+                      }}
+                    >
+                      CLASH!
                     </div>
-                    <div className="text-[15px] text-[#555]">
-                      PWR{' '}
-                      <strong className="text-[#111]">
-                        {clashVisual.resolution.incomingEffectivePower}
-                      </strong>{' '}
-                      · {FORM_SPECS[clashVisual.incoming.stage1Form].displayLabel}
-                      {clashVisual.incoming.mode === 'STATIONARY' ? ' · Guard ×1.35' : ''}
+                    <div
+                      className="animate-clash-sub-in mt-2.5 font-px uppercase tracking-widest text-[9px] sm:text-[11px] text-white"
+                      style={{ textShadow: subOutline }}
+                    >
+                      {subLine}
                     </div>
-                  </div>
-
-                  <div className="min-w-0 text-right">
-                    <div className="flex items-start justify-end gap-1.5 font-bold text-[#111] leading-snug">
-                      <span className="break-words">{clashVisual.counter.spellName}</span>
-                      <ElementPixelIcon element={clashVisual.counter.element} className="w-4 h-4 shrink-0 mt-0.5" />
+                  </>
+                ) : (
+                  <>
+                    <div
+                      className="animate-clash-word-1 font-px uppercase tracking-widest leading-none text-[22px] sm:text-[32px] md:text-[40px] text-white"
+                      style={{ textShadow: heavyOutline }}
+                    >
+                      CLASH
                     </div>
-                    <div className="text-[15px] text-[#555]">
-                      PWR{' '}
-                      <strong className="text-[#111]">
-                        {clashVisual.resolution.counterEffectivePower}
-                      </strong>{' '}
-                      · {FORM_SPECS[clashVisual.counter.stage1Form].displayLabel}
-                      {clashVisual.counter.mode === 'STATIONARY' ? ' · Guard ×1.35' : ''}
+                    <div
+                      className="animate-clash-word-2 mt-1.5 sm:mt-2 font-px uppercase tracking-wider leading-none text-[34px] sm:text-[54px] md:text-[68px]"
+                      style={{
+                        color: accentColor,
+                        textShadow: `${heavyOutline}, 0 9px 0 #111`,
+                      }}
+                    >
+                      {secondWord}
                     </div>
-                  </div>
-                </div>
-
-                <div className="mt-1.5 text-[16px] text-[#333] leading-snug">
-                  {clashVisual.phase === 'clash-lock'
-                    ? `${clashVisual.resolution.counterFormInteraction.note} · ${clashVisual.resolution.elementInteraction.summary}`
-                    : clashVisual.resolution.detailLine}
-                </div>
+                    <div
+                      className="animate-clash-sub-in mt-2.5 font-px uppercase tracking-wider text-[9px] sm:text-[11px] text-white"
+                      style={{ textShadow: subOutline }}
+                    >
+                      {subLine}
+                    </div>
+                  </>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
         {/* Minimal Transient Caption (dropped below corner HUD on mobile to prevent overlap) */}
         {transientCaption && !clashVisual && (

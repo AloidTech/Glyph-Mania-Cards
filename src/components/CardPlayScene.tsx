@@ -74,6 +74,27 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const [localLockSecondsLeft, setLocalLockSecondsLeft] = useState(
     Math.max(0, Math.ceil(unlockDelaySec)),
   );
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.visualViewport?.width ?? window.innerWidth : 960,
+    h: typeof window !== 'undefined' ? window.visualViewport?.height ?? window.innerHeight : 720,
+  }));
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncViewport = () => {
+      setViewportSize({
+        w: Math.round(window.visualViewport?.width ?? window.innerWidth),
+        h: Math.round(window.visualViewport?.height ?? window.innerHeight),
+      });
+    };
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    window.visualViewport?.addEventListener('resize', syncViewport);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+      window.visualViewport?.removeEventListener('resize', syncViewport);
+    };
+  }, []);
 
   const dragStateRef = useRef<{
     pointerId: number;
@@ -403,9 +424,17 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     setDragOffset({ x: 0, y: 0 });
   };
 
+  // Auto-fit the tabletop playmat + card cleanly to the live screen height (zooms out on shorter/landscape screens)
+  const sceneFitScale = clamp(
+    Math.min((viewportSize.h - 24) / 648, (viewportSize.w - 16) / 416),
+    0.42,
+    1,
+  );
+  const effectiveTabletopScale = TABLETOP_SCALE * sceneFitScale;
+
   // Project screen-space drag onto the tilted 3D tabletop plane with physical lift & perspective banking
-  const tableDragX = dragOffset.x / TABLETOP_SCALE;
-  const rawTableDragY = dragOffset.y / (TABLETOP_SCALE * TABLETOP_COS_TILT);
+  const tableDragX = dragOffset.x / effectiveTabletopScale;
+  const rawTableDragY = dragOffset.y / (effectiveTabletopScale * TABLETOP_COS_TILT);
   // Allow full upward flick forward onto the arena, gentle resistance if pulled downward
   const tableDragY = rawTableDragY > 0 ? rawTableDragY * 0.42 : rawTableDragY * 0.92;
   const dragMag = Math.hypot(dragOffset.x, dragOffset.y);
@@ -418,26 +447,31 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const yawZ = -0.8 + clamp(dragOffset.x * 0.045, -18, 18);
 
   // Dramatic 3D camera turn + subtle parallax tilt while swiping
-  let cameraTransform =
-    'rotateX(62deg) rotateY(-32deg) rotateZ(16deg) translate3d(-22px, 42px, -70px) scale(0.76)';
+  let cameraTransform = `rotateX(62deg) rotateY(-32deg) rotateZ(16deg) translate3d(-22px, 42px, -70px) scale(${(
+    0.76 * sceneFitScale
+  ).toFixed(3)})`;
   let cameraTransition = 'transform 880ms cubic-bezier(0.22, 1, 0.36, 1)';
 
   if (stage === 'entry') {
     cameraTransition = 'none';
   } else if (stage === 'lift') {
-    cameraTransform =
-      'rotateX(56deg) rotateY(-27deg) rotateZ(13.5deg) translate3d(-14px, 30px, -48px) scale(0.80)';
+    cameraTransform = `rotateX(56deg) rotateY(-27deg) rotateZ(13.5deg) translate3d(-14px, 30px, -48px) scale(${(
+      0.8 * sceneFitScale
+    ).toFixed(3)})`;
     cameraTransition = 'transform 880ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'slam-impact') {
-    cameraTransform =
-      'rotateX(36deg) rotateY(-11deg) rotateZ(5.5deg) translate3d(-5px, 14px, -18px) scale(0.85)';
+    cameraTransform = `rotateX(36deg) rotateY(-11deg) rotateZ(5.5deg) translate3d(-5px, 14px, -18px) scale(${(
+      0.85 * sceneFitScale
+    ).toFixed(3)})`;
     cameraTransition = 'transform 440ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'shattered' || stage === 'zoom-in' || stage === 'preview-ready') {
     const parallaxX = stage === 'preview-ready' ? clamp(dragOffset.x * 0.018, -5, 5) : 0;
     const parallaxY = stage === 'preview-ready' ? clamp(-dragOffset.y * 0.016, -4, 5) : 0;
     cameraTransform = `rotateX(${(19 + parallaxY).toFixed(2)}deg) rotateY(${(
       -2.5 + parallaxX
-    ).toFixed(2)}deg) rotateZ(1deg) translate3d(0, 4px, 0px) scale(${TABLETOP_SCALE})`;
+    ).toFixed(2)}deg) rotateZ(1deg) translate3d(0, 4px, 0px) scale(${effectiveTabletopScale.toFixed(
+      3,
+    )})`;
     cameraTransition =
       stage === 'preview-ready' && dragging
         ? 'none'
@@ -550,7 +584,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       onPointerMove={handleStagePointerMove}
       onPointerUp={handleStagePointerEnd}
       onPointerCancel={handleStagePointerEnd}
-      className={`fixed inset-0 z-50 flex items-center justify-center overflow-hidden p-3 select-none touch-none ${
+      className={`fixed inset-0 h-[100dvh] w-full z-50 flex items-center justify-center overflow-hidden p-2 sm:p-3 select-none touch-none ${
         isInteractiveNow ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'
       }`}
       style={{ perspective: '920px' }}

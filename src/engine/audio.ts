@@ -176,6 +176,16 @@ class RetroAudioEngine {
     this.beep(520, 260, 0.16, 'sawtooth', 0.08, 0.14);
   }
 
+  public playClashBeat(intense = true): void {
+    const jitter = 0.86 + Math.random() * 0.34;
+    if (intense) {
+      this.beep(190 * jitter, 92 * jitter, 0.075, 'sawtooth', 0.065, 0);
+      this.beep(540 * jitter, 280 * jitter, 0.055, 'square', 0.045, 0.012);
+    } else {
+      this.beep(240 * jitter, 140 * jitter, 0.06, 'triangle', 0.045, 0);
+    }
+  }
+
   public playClashNullify(): void {
     this.beep(640, 260, 0.18, 'triangle', 0.09, 0);
     this.beep(420, 190, 0.22, 'sine', 0.08, 0.08);

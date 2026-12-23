@@ -1808,6 +1808,7 @@ export default function App() {
       stage2Form: null,
       phase: 'launching',
       recoilOffset: 0,
+      strokes: rivalStrokes,
     });
     await sleep(ARENA_LAUNCH_MS + 40);
     if (!tutorialActiveRef.current) return;
@@ -2444,11 +2445,10 @@ export default function App() {
         });
         const clashId = `standing-clash-${Date.now()}`;
 
-        // Cut via shutter-wipe into a character-free Clash Cutscene so standing-wall clashes
-        // follow the exact same choreography as live Counter Clashes without jarring pops
+        // Cut via shutter-wipe into Clash Cinema with both 3D wizards visible in the arena
         await playSceneCut('WALL CLASH!', elVis.primaryColor, () => {
           setActivePlayer(casterIdx);
-          setHideCharacters(true);
+          setHideCharacters(false);
           setPhase('resolving');
           setActionVisual(null);
           setClashVisual({
@@ -2568,6 +2568,7 @@ export default function App() {
                 phase: 'resuming-impact',
                 recoilOffset: 0,
                 surged: effectiveSurged,
+                strokes: contender.strokes,
               },
         );
         await sleep(ARENA_RESUME_MS);
@@ -2584,6 +2585,7 @@ export default function App() {
           phase: 'resuming-impact',
           recoilOffset: 0,
           surged: effectiveSurged,
+          strokes: contender.strokes,
         });
         await sleep(ARENA_RESUME_MS + 20);
       }
@@ -2848,6 +2850,7 @@ export default function App() {
           stage2Form: ctx.incomingContender.stage2Form,
           phase: 'stationary-pulse',
           recoilOffset: 0,
+          strokes: ctx.incomingContender.strokes,
         });
         await sleep(1250);
       } else {
@@ -3047,7 +3050,8 @@ export default function App() {
       contender,
       castTimeSec: matchSettingsRef.current.castTimeSec,
     });
-    contender = wallPolicy.adjustedContender;
+    const castStrokes = [...strokesRef.current];
+    contender = { ...wallPolicy.adjustedContender, strokes: castStrokes };
     consecutiveWallCastsRef.current = wallPolicy.nextGlobalWallCasts;
     setFighters((prev) => {
       const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
@@ -3148,17 +3152,17 @@ export default function App() {
         strokes: [...strokesRef.current],
       });
 
-      // Pan to Arena with BOTH characters hidden (pure phenomenon clash stage)
-      setHideCharacters(true);
+      // Pan to Arena with both 3D wizards visible for Clash Cinema
+      setHideCharacters(false);
       setActionVisual(null);
       setAtArena(true);
       await sleep(420);
 
       const clashId = `clash-${Date.now()}`;
 
-      // Step 1: Cut cleanly into the character-free Clash Cutscene where ONLY the Counter manifests first
+      // Step 1: Cut cleanly into Clash Cinema where the Counter manifests first
       await playSceneCut('COUNTER CLASH!', elVis.primaryColor, () => {
-        setHideCharacters(true);
+        setHideCharacters(false);
         setActionVisual(null);
         setClashVisual({
           id: clashId,
@@ -3473,6 +3477,7 @@ export default function App() {
       stage2Form,
       phase: 'spawning',
       recoilOffset: 0,
+      strokes: castStrokes,
     });
     await sleep(1500);
     setCastingPlayer(null);
@@ -3663,7 +3668,7 @@ export default function App() {
       className={
         screen === 'home' || screen === 'online-hub' || screen === 'online-lobby'
           ? 'min-h-[100dvh] w-full bg-white text-[#111]'
-          : 'h-[100dvh] w-full overflow-clip bg-white text-[#111]'
+          : 'fixed inset-0 h-[100dvh] w-full overflow-clip bg-white text-[#111]'
       }
     >
       {/* Start Match Settings Modal */}

@@ -504,7 +504,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           setClashVisual({
             id: `clash-${ev.seq}`,
             incoming,
-            counter: c,
+            counter: { ...c, strokes: ev.strokes },
             resolution: clash,
             phase: 'counter-manifest',
           });
@@ -584,6 +584,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               stage2Form: c.stage2Form,
               phase: 'spawning',
               recoilOffset: 0,
+              strokes: ev.strokes,
             });
             schedule(() => {
               retroAudio.playWard();
@@ -610,6 +611,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             stage2Form: c.stage2Form,
             phase: 'launching',
             recoilOffset: 0,
+            strokes: ev.strokes,
           });
           schedule(() => {
             setActionVisual((prev) => (prev ? { ...prev, phase: 'hover' } : null));
@@ -1827,7 +1829,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               transientCaption={transientCaption}
               actionVisual={actionVisual}
               clashVisual={clashVisual}
-              hideCharacters={Boolean(clashVisual)}
+              hideCharacters={false}
               floatingTexts={floatingTexts}
               defenceState={defenceState}
               nextTurnPrompt={{

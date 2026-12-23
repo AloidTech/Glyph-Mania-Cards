@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ElementId, FormKey } from './types';
+import type { ElementId, FormKey, Stroke } from './types';
 
 export type SpellArchetype = 'orb' | 'beam' | 'crescent' | 'vortex';
 export type SpellNoiseKind = 'flames' | 'voronoi' | 'swirl';
@@ -246,26 +246,144 @@ export const SPELL_FRAGMENT_SHADER = /* glsl */ `
     float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), max(0.5, uFresnel));
     float combined = clamp(energy * 0.85 + fresnel * 0.62, 0.0, 1.0);
 
-    float alpha = smoothstep(uDissolve, uDissolve + 0.22, combined);
-    if (alpha < 0.04) discard;
-
-    float edgeHot =
-      smoothstep(uDissolve + 0.22, uDissolve + 0.04, combined) * step(0.02, uDissolve);
-
     vec3 edgeCol = mix(uColorEdge, vec3(0.92, 0.35, 0.05), uSurge * 0.45);
     vec3 midCol = mix(uColorMid, vec3(0.99, 0.78, 0.12), uSurge * 0.55);
     vec3 coreCol = mix(uColorCore, vec3(1.0, 0.99, 0.88), uSurge * 0.65);
 
-    vec3 col = mix(edgeCol, midCol, smoothstep(0.16, 0.62, combined));
-    col = mix(col, coreCol, clamp(smoothstep(0.58, 0.92, combined) + edgeHot * 0.75, 0.0, 1.0));
-
     if (uIsCore > 0.5) {
-      col = mix(midCol, coreCol, 0.72) * (uGlow * 1.08);
-      gl_FragColor = vec4(col, alpha * 0.98 * uOpacity);
+      // Solid opaque incandescent inner core: completely blocks the background & clash rays behind it!
+      float coreFade = 1.0 - smoothstep(0.56, 0.94, uDissolve);
+      if (coreFade * uOpacity < 0.05) discard;
+      vec3 coreGrad = mix(edgeCol, midCol, smoothstep(0.08, 0.52, combined));
+      coreGrad = mix(coreGrad, coreCol, smoothstep(0.36, 0.84, combined));
+      vec3 col = mix(coreGrad, coreCol, 0.35) * (uGlow * 1.06);
+      gl_FragColor = vec4(col, clamp(coreFade * uOpacity, 0.0, 1.0));
     } else {
-      col *= uGlow * (0.88 + fresnel * 0.72);
-      gl_FragColor = vec4(col, alpha * 0.88 * uOpacity);
+      // Crisp, opaque turbulent outer energy shell (hard pixel cutout — zero ghostly translucency)
+      float alpha = smoothstep(uDissolve, uDissolve + 0.09, combined);
+      if (alpha < 0.35) discard;
+      float solidAlpha = smoothstep(0.35, 0.58, alpha);
+      float edgeHot =
+        smoothstep(uDissolve + 0.22, uDissolve + 0.04, combined) * step(0.02, uDissolve);
+      vec3 col = mix(edgeCol, midCol, smoothstep(0.16, 0.62, combined));
+      col = mix(col, coreCol, clamp(smoothstep(0.58, 0.92, combined) + edgeHot * 0.75, 0.0, 1.0));
+      col *= uGlow * (0.9 + fresnel * 0.68);
+      gl_FragColor = vec4(col, solidAlpha * uOpacity);
     }
+  }
+`;
+
+/**
+ * Outer-silhouette-only inverted-hull ink shader for volumetric spells (orb, beam, vortex).
+ * Renders behind the spell with NO internal dissolve-hole discards so spells get a crisp
+ * outer retro pixel border without outlining noise holes inside the spell.
+ */
+export const SPELL_OUTLINE_VERTEX_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform sampler2D uMap;
+  uniform vec2 uScroll;
+  uniform float uDisplace;
+  uniform float uOutlineWidth;
+
+  void main() {
+    vec2 sUv = uv + uScroll * uTime;
+    float n = texture2D(uMap, sUv).r;
+    vec3 pos = position + normal * ((n - 0.5) * uDisplace + uOutlineWidth);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+  }
+`;
+
+export const SPELL_OUTLINE_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uOpacity;
+  uniform float uDissolve;
+
+  void main() {
+    float fade = (1.0 - smoothstep(0.32, 0.78, uDissolve)) * uOpacity;
+    if (fade < 0.05) discard;
+    gl_FragColor = vec4(0.08, 0.07, 0.11, fade * 0.94);
+  }
+`;
+
+/**
+ * Full-screen Radial Clash Light-Rays Shader:
+ * Draws erratic multi-layer starburst rays of light across the ENTIRE scene
+ * (sky, ground, pillars, wizards) while spells, portals, shockwaves, and clash particles
+ * render cleanly on top via higher renderOrder! Colors are pulled exclusively from the
+ * two clashing spells' color palettes and reshuffled on every clash beat.
+ */
+export const CLASH_RAYS_VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.9999, 1.0);
+  }
+`;
+
+export const CLASH_RAYS_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uIntensity;
+  uniform float uBeatSeed;
+  uniform float uAspect;
+  uniform vec2 uCenter;
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform vec3 uColorC;
+  uniform vec3 uColorD;
+
+  varying vec2 vUv;
+
+  float hash1(float n) {
+    return fract(sin(n * 127.1 + 311.7) * 43758.5453123);
+  }
+
+  void main() {
+    if (uIntensity < 0.01) discard;
+
+    vec2 delta = vUv - uCenter;
+    delta.x *= max(0.35, uAspect);
+    float dist = length(delta);
+    float angle = atan(delta.y, delta.x);
+
+    // Three layered starburst ray bands that snap erratically per beat + pulse continuously
+    float rot1 = uBeatSeed * 3.7 + uTime * 0.55;
+    float rot2 = -uBeatSeed * 5.3 - uTime * 0.9;
+    float rot3 = uBeatSeed * 8.1 + uTime * 1.45;
+
+    float a1 = angle + rot1;
+    float a2 = angle + rot2;
+    float a3 = angle + rot3;
+
+    // Wide bold anime impact beams (irregular angular widths via beat-seeded harmonic warp)
+    float warp = sin(angle * 3.0 + uBeatSeed * 6.2831) * 0.24;
+    float wideWave = sin((a1 + warp) * 7.0) * 0.5 + 0.5;
+    float wideRay = smoothstep(0.46, 0.56, wideWave);
+
+    // Mid sharp radial shards
+    float midSector = floor((a2 + 3.14159265) / 6.2831853 * 22.0);
+    float midRand = hash1(midSector + uBeatSeed * 19.3);
+    float midWave = sin(a2 * 11.0 + midRand * 2.4) * 0.5 + 0.5;
+    float midRay = smoothstep(0.58, 0.68, midWave) * step(0.28, midRand);
+
+    // Fine blazing speed-line needles
+    float fineSector = floor((a3 + 3.14159265) / 6.2831853 * 44.0);
+    float fineRand = hash1(fineSector + uBeatSeed * 31.7);
+    float fineRay = smoothstep(0.76, 0.84, sin(a3 * 22.0 + fineRand * 3.1) * 0.5 + 0.5)
+      * step(0.42, fineRand);
+
+    // Subtle radial energy streak pulse outward from the clash point
+    float streakPulse = 0.88 + 0.12 * sin(dist * 16.0 - uTime * 24.0 + uBeatSeed * 5.0);
+
+    // Combine all 4 clashing-spell colors across the full-screen starburst rays
+    vec3 col = mix(uColorA, uColorB, wideRay);
+    col = mix(col, uColorC, clamp(midRay * 0.92, 0.0, 1.0));
+    col = mix(col, uColorD, clamp(fineRay * 0.95, 0.0, 1.0));
+
+    // Blazing core flare right around the clash convergence point
+    float centerFlare = smoothstep(0.42, 0.0, dist);
+    col = mix(col, uColorD * 1.18, centerFlare * 0.65);
+    col *= streakPulse;
+
+    gl_FragColor = vec4(col, clamp(uIntensity, 0.0, 0.98));
   }
 `;
 
@@ -289,6 +407,7 @@ export const BLIT_FRAGMENT_SHADER = /* glsl */ `
   uniform float uPaletteSteps;
   uniform float uFlash;
   uniform float uUseDepthOutline;
+  uniform float uOutlineStrength;
   uniform float uCameraNear;
   uniform float uCameraFar;
 
@@ -314,8 +433,8 @@ export const BLIT_FRAGMENT_SHADER = /* glsl */ `
       col = floor(col * uPaletteSteps + 0.5) / uPaletteSteps;
     }
 
-    // Crisp 1-texel retro pixel-art ink outline around 3D silhouettes (wizards, spells, pillars)
-    if (uUseDepthOutline > 0.5) {
+    // Crisp 1-texel retro pixel-art ink outline around 3D silhouettes (fades behind full-scene clash light rays)
+    if (uUseDepthOutline > 0.5 && uOutlineStrength > 0.04) {
       float dC = linearizeDepth(texture2D(tDepth, vUv).r);
       if (dC < uCameraFar * 0.55) {
         float dL = linearizeDepth(texture2D(tDepth, vUv + vec2(-uTexelSize.x, 0.0)).r);
@@ -325,7 +444,7 @@ export const BLIT_FRAGMENT_SHADER = /* glsl */ `
         float maxDiff = max(max(dL - dC, dR - dC), max(dU - dC, dD - dC));
         float threshold = max(0.42, dC * 0.065);
         if (maxDiff > threshold) {
-          col = mix(col, vec3(0.08, 0.07, 0.10), 0.78);
+          col = mix(col, vec3(0.08, 0.07, 0.10), 0.78 * clamp(uOutlineStrength, 0.0, 1.0));
         }
       }
     }
@@ -539,9 +658,204 @@ function createHexSigilTexture(size = 128): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Generates a stylized arcane magic circle texture whose interior emblem is
+ * the player's actual drawn glyph strokes from the card, framed cleanly inside
+ * a double concentric circle boundary with radial rune notches & corner diamonds.
+ */
+export function createDrawnGlyphCircleTexture(
+  strokes: Stroke[] | undefined,
+  size = 192,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const c = size / 2;
+    ctx.clearRect(0, 0, size, size);
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    ctx.lineCap = 'square';
+    ctx.lineJoin = 'miter';
+
+    // Outer double concentric circle boundary
+    ctx.lineWidth = Math.max(3, size * 0.028);
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.455, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = Math.max(1.8, size * 0.014);
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.395, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 16 radial rune tick notches + 4 cardinal arcane diamonds along the ring band
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const r0 = size * 0.395;
+      const r1 = size * 0.455;
+      if (i % 4 === 0) {
+        const rm = (r0 + r1) * 0.5;
+        const dx = c + Math.cos(a) * rm;
+        const dy = c + Math.sin(a) * rm;
+        const d = size * 0.028;
+        ctx.beginPath();
+        ctx.moveTo(dx, dy - d);
+        ctx.lineTo(dx + d, dy);
+        ctx.lineTo(dx, dy + d);
+        ctx.lineTo(dx - d, dy);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.lineWidth = i % 2 === 0 ? Math.max(2.4, size * 0.018) : Math.max(1.4, size * 0.011);
+        ctx.beginPath();
+        ctx.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
+        ctx.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
+        ctx.stroke();
+      }
+    }
+
+    // Subtle inner containment ring framing the drawn glyph
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = Math.max(1.2, size * 0.01);
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.345, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const validStrokes = (strokes ?? []).filter((s) => s.points && s.points.length > 0);
+    if (validStrokes.length > 0) {
+      // Compute tight bounding box of the player's drawn card glyph
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const s of validStrokes) {
+        for (const p of s.points) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+      }
+      const spanX = Math.max(0.18, maxX - minX);
+      const spanY = Math.max(0.18, maxY - minY);
+      const midX = (minX + maxX) * 0.5;
+      const midY = (minY + maxY) * 0.5;
+      const maxSpan = Math.max(spanX, spanY);
+      // Fit cleanly inside the inner circle boundary (diameter ~0.58 of canvas)
+      const scale = (size * 0.54) / maxSpan;
+      const mapPt = (px: number, py: number) => ({
+        x: c + (px - midX) * scale,
+        y: c + (py - midY) * scale,
+      });
+
+      // Clip interior cleanly to the inner circle boundary so strokes never escape the circle
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(c, c, size * 0.335, 0, Math.PI * 2);
+      ctx.clip();
+
+      const traceStylizedStrokes = () => {
+        for (const stroke of validStrokes) {
+          const pts = stroke.points.map((p) => mapPt(p.x, p.y));
+          if (pts.length === 1) {
+            ctx.beginPath();
+            ctx.arc(pts[0].x, pts[0].y, ctx.lineWidth * 0.65, 0, Math.PI * 2);
+            ctx.fill();
+            continue;
+          }
+          // Subsample slightly so wobbly hand strokes become crisp runic segments
+          const step = Math.max(1, Math.floor(pts.length / 28));
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = step; i < pts.length - 1; i += step) {
+            ctx.lineTo(pts[i].x, pts[i].y);
+          }
+          const last = pts[pts.length - 1];
+          ctx.lineTo(last.x, last.y);
+          ctx.stroke();
+        }
+      };
+
+      // Pass 1: Soft outer arcane glow halo
+      ctx.save();
+      ctx.globalAlpha = 0.38;
+      ctx.lineWidth = Math.max(6, size * 0.056);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      traceStylizedStrokes();
+      ctx.restore();
+
+      // Pass 2: Razor-sharp stylized calligraphic runic ink core
+      ctx.save();
+      ctx.globalAlpha = 1.0;
+      ctx.lineWidth = Math.max(3, size * 0.028);
+      ctx.lineCap = 'square';
+      ctx.lineJoin = 'miter';
+      traceStylizedStrokes();
+      ctx.restore();
+
+      // Pass 3: Luminous diamond rune terminals at stroke start/end points
+      const nodeR = Math.max(2.6, size * 0.022);
+      for (const stroke of validStrokes) {
+        const start = mapPt(stroke.points[0].x, stroke.points[0].y);
+        const end = mapPt(
+          stroke.points[stroke.points.length - 1].x,
+          stroke.points[stroke.points.length - 1].y,
+        );
+        for (const pt of [start, end]) {
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y - nodeR);
+          ctx.lineTo(pt.x + nodeR, pt.y);
+          ctx.lineTo(pt.x, pt.y + nodeR);
+          ctx.lineTo(pt.x - nodeR, pt.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    } else {
+      // Fallback arcane hexagram when no custom strokes exist
+      ctx.lineWidth = Math.max(2.2, size * 0.019);
+      for (let t = 0; t < 2; t++) {
+        ctx.beginPath();
+        for (let i = 0; i < 3; i++) {
+          const a = (i * Math.PI * 2) / 3 + (t * Math.PI) / 3 - Math.PI / 2;
+          const px = c + Math.cos(a) * size * 0.32;
+          const py = c + Math.sin(a) * size * 0.32;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(c, c - size * 0.09);
+      ctx.lineTo(c + size * 0.09, c);
+      ctx.lineTo(c, c + size * 0.09);
+      ctx.lineTo(c - size * 0.09, c);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export class SpellStudioTextureCache {
   private readonly noiseMap: Record<SpellNoiseKind, THREE.DataTexture>;
   readonly sigilTexture: THREE.CanvasTexture;
+  private readonly glyphCircleCache = new Map<string, THREE.CanvasTexture>();
 
   constructor() {
     this.noiseMap = {
@@ -556,11 +870,36 @@ export class SpellStudioTextureCache {
     return this.noiseMap[kind];
   }
 
+  /** Returns a cached stylized drawn-glyph magic circle CanvasTexture (falls back to default sigil). */
+  getGlyphCircleTexture(cacheKey: string, strokes: Stroke[] | undefined): THREE.CanvasTexture {
+    if (!strokes || strokes.length === 0) {
+      return this.sigilTexture;
+    }
+    const existing = this.glyphCircleCache.get(cacheKey);
+    if (existing) return existing;
+
+    // Keep bounded cache size (evict oldest beyond 12 casts)
+    if (this.glyphCircleCache.size >= 12) {
+      const oldestKey = this.glyphCircleCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.glyphCircleCache.get(oldestKey)?.dispose();
+        this.glyphCircleCache.delete(oldestKey);
+      }
+    }
+    const tex = createDrawnGlyphCircleTexture(strokes, 192);
+    this.glyphCircleCache.set(cacheKey, tex);
+    return tex;
+  }
+
   dispose(): void {
     this.noiseMap.flames.dispose();
     this.noiseMap.voronoi.dispose();
     this.noiseMap.swirl.dispose();
     this.sigilTexture.dispose();
+    for (const tex of this.glyphCircleCache.values()) {
+      tex.dispose();
+    }
+    this.glyphCircleCache.clear();
   }
 }
 
@@ -665,17 +1004,46 @@ export function buildArchetypeGeometry(recipe: SpellModelRecipe, scale = 1): THR
   return lathe;
 }
 
+export function getSpellElementPaletteHexes(element: ElementId): string[] {
+  const p = SPELL_ELEMENT_PRESETS[element];
+  return [p.colorCore, p.colorMid, p.colorEdge, p.particleCore, p.particleMid];
+}
+
+export function createClashRaysMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: CLASH_RAYS_VERTEX_SHADER,
+    fragmentShader: CLASH_RAYS_FRAGMENT_SHADER,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 0 },
+      uBeatSeed: { value: 0 },
+      uAspect: { value: 16 / 9 },
+      uCenter: { value: new THREE.Vector2(0.5, 0.5) },
+      uColorA: { value: new THREE.Color('#b91c1c') },
+      uColorB: { value: new THREE.Color('#ff6a00') },
+      uColorC: { value: new THREE.Color('#0ea5e9') },
+      uColorD: { value: new THREE.Color('#fff7b2') },
+    },
+  });
+}
+
 export function createSpellShaderMaterial(
   preset: SpellEffectPreset,
   noiseTexture: THREE.Texture,
   isCore: boolean,
+  doubleSided = false,
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     vertexShader: SPELL_VERTEX_SHADER,
     fragmentShader: SPELL_FRAGMENT_SHADER,
     transparent: true,
-    depthWrite: isCore,
-    side: THREE.DoubleSide,
+    // Keep depthWrite false so internal noise edges never punch depth cliffs into tDepth,
+    // while opaque core & aura alpha (1.0) completely block the background and clash light rays!
+    depthWrite: false,
+    side: doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     blending: THREE.NormalBlending,
     uniforms: {
       uTime: { value: 0 },
@@ -695,11 +1063,34 @@ export function createSpellShaderMaterial(
   });
 }
 
+export function createSpellOutlineMaterial(
+  preset: SpellEffectPreset,
+  noiseTexture: THREE.Texture,
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: SPELL_OUTLINE_VERTEX_SHADER,
+    fragmentShader: SPELL_OUTLINE_FRAGMENT_SHADER,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uMap: { value: noiseTexture },
+      uScroll: { value: new THREE.Vector2(preset.scrollX, preset.scrollY) },
+      uDisplace: { value: 0.55 * preset.volatility },
+      uOutlineWidth: { value: 0.06 },
+      uOpacity: { value: 1.0 },
+      uDissolve: { value: preset.dissolve },
+    },
+  });
+}
+
 export interface DualShellSpellRig {
   group: THREE.Group;
   /** Inner body pivot so orbs spin around their center while group stays anchored at back tail (z = 0). */
   bodyPivot: THREE.Group;
   materials: THREE.ShaderMaterial[];
+  outlineMat: THREE.ShaderMaterial | null;
   accentRing: THREE.Mesh;
   accentMat: THREE.MeshBasicMaterial;
   archetype: SpellArchetype;
@@ -709,10 +1100,11 @@ export interface DualShellSpellRig {
 }
 
 /**
- * Builds a complete back-anchored (z = 0) 3-part Spell Studio 3D spell rig:
- * 1) Inner incandescent core shell (0.64 scale, depthWrite true, tight displacement)
- * 2) Outer turbulent energy aura shell (1.0 scale, Fresnel rim + dissolve)
- * 3) Secondary elemental energy ring (encircling orb/crescent; anchored at back tail for beam/vortex)
+ * Builds a complete back-anchored (z = 0) Spell Studio 3D spell rig:
+ * 0) Optional BackSide outer-silhouette ink hull (renderOrder 10 — zero hole outlines)
+ * 1) Solid opaque incandescent inner core shell (renderOrder 11 — blocks background & clash rays completely)
+ * 2) Crisp opaque turbulent outer energy aura shell (renderOrder 12 — Fresnel rim + hard cutout flames)
+ * 3) Secondary elemental energy ring (renderOrder 13)
  */
 export function createDualShellSpellRig(
   form: FormKey | 'base',
@@ -722,33 +1114,42 @@ export function createDualShellSpellRig(
   const recipe = FORM_MODEL_RECIPES[form] ?? FORM_MODEL_RECIPES.dash;
   const preset = SPELL_ELEMENT_PRESETS[element];
   const noiseTex = textures.getNoise(preset.noise);
+  const isOpenRibbon = recipe.archetype === 'crescent';
 
   const group = new THREE.Group();
   const bodyPivot = new THREE.Group();
-  const coreGeo = buildArchetypeGeometry(recipe, 0.64);
+  const coreGeo = buildArchetypeGeometry(recipe, isOpenRibbon ? 0.88 : 0.82);
   const auraGeo = buildArchetypeGeometry(recipe, 1.0);
 
-  // Align inner core inside back-anchored aura shell
+  // Align inner opaque core cleanly inside back-anchored aura shell so nothing bleeds through
   if (recipe.archetype === 'orb') {
     bodyPivot.position.z = recipe.radius;
   } else if (recipe.archetype === 'crescent') {
     auraGeo.computeBoundingBox();
     coreGeo.computeBoundingBox();
     const auraSpan = auraGeo.boundingBox ? auraGeo.boundingBox.max.z - auraGeo.boundingBox.min.z : recipe.length;
-    const coreSpan = coreGeo.boundingBox ? coreGeo.boundingBox.max.z - coreGeo.boundingBox.min.z : recipe.length * 0.64;
-    coreGeo.translate(0, 0, (auraSpan - coreSpan) * 0.42);
+    const coreSpan = coreGeo.boundingBox ? coreGeo.boundingBox.max.z - coreGeo.boundingBox.min.z : recipe.length * 0.88;
+    coreGeo.translate(0, 0, (auraSpan - coreSpan) * 0.45);
   } else {
-    // Beam & vortex core stretches to ~88% of aura length from the same z = 0 back anchor
-    coreGeo.scale(1, 1, 1.36);
+    // Beam & vortex opaque core stretches to ~94% of aura length from the same z = 0 back anchor
+    coreGeo.scale(1, 1, 1.15);
   }
 
-  const coreMat = createSpellShaderMaterial(preset, noiseTex, true);
-  const auraMat = createSpellShaderMaterial(preset, noiseTex, false);
+  const coreMat = createSpellShaderMaterial(preset, noiseTex, true, isOpenRibbon);
+  const auraMat = createSpellShaderMaterial(preset, noiseTex, false, isOpenRibbon);
+
+  let outlineMat: THREE.ShaderMaterial | null = null;
+  if (!isOpenRibbon) {
+    outlineMat = createSpellOutlineMaterial(preset, noiseTex);
+    const outlineMesh = new THREE.Mesh(auraGeo, outlineMat);
+    outlineMesh.renderOrder = 10;
+    bodyPivot.add(outlineMesh);
+  }
 
   const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-  coreMesh.renderOrder = 1;
+  coreMesh.renderOrder = 11;
   const auraMesh = new THREE.Mesh(auraGeo, auraMat);
-  auraMesh.renderOrder = 2;
+  auraMesh.renderOrder = 12;
 
   bodyPivot.add(coreMesh, auraMesh);
 
@@ -767,22 +1168,20 @@ export function createDualShellSpellRig(
   const accentMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(preset.colorCore),
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.96,
     depthWrite: false,
   });
   const accentRing = new THREE.Mesh(ringGeo, accentMat);
-  accentRing.renderOrder = 3;
+  accentRing.renderOrder = 13;
   if (recipe.archetype === 'crescent') {
     accentRing.rotation.y = Math.PI / 2;
     accentRing.position.z = recipe.length * 0.44;
     accentRing.scale.set(0.85, 0.85, 0.85);
     group.add(bodyPivot, accentRing);
   } else if (recipe.archetype === 'orb') {
-    // Orbit around the orb's center (inside bodyPivot at z = recipe.radius)
     bodyPivot.add(accentRing);
     group.add(bodyPivot);
   } else {
-    // Place outer ring cleanly at the back anchor (z = 0.08) of beams, lances, and vortex drills
     accentRing.position.z = 0.08;
     group.add(bodyPivot, accentRing);
   }
@@ -791,6 +1190,7 @@ export function createDualShellSpellRig(
     group,
     bodyPivot,
     materials: [coreMat, auraMat],
+    outlineMat,
     accentRing,
     accentMat,
     archetype: recipe.archetype,
@@ -802,6 +1202,7 @@ export function createDualShellSpellRig(
       ringGeo.dispose();
       coreMat.dispose();
       auraMat.dispose();
+      outlineMat?.dispose();
       accentMat.dispose();
     },
   };
@@ -824,6 +1225,11 @@ export function updateSpellRigUniforms(
     u.uDissolve.value = dissolve;
     u.uOpacity.value = opacity;
     u.uSurge.value = surgeVal;
+  }
+  if (rig.outlineMat) {
+    rig.outlineMat.uniforms.uTime.value = elapsedSec;
+    rig.outlineMat.uniforms.uDissolve.value = dissolve;
+    rig.outlineMat.uniforms.uOpacity.value = opacity;
   }
   rig.accentMat.opacity = Math.max(0, Math.min(0.95, opacity * (1 - dissolve * 0.9)));
 }
