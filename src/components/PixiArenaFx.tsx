@@ -1,9 +1,18 @@
 import React, { useEffect, useRef } from 'react';
 import { Application, BlurFilter, Graphics, TextureStyle } from 'pixi.js';
+import {
+  ARENA_LAUNCH_MS,
+  ARENA_RESUME_MS,
+  evalLaunchSurgeU,
+  getClashRunwayPoints,
+  getDefaultMageWorldX,
+  getSpellRunwayPoints,
+  getWallWorldX,
+  type ArenaCameraState,
+} from '../engine/arenaRunway';
 import type {
   ElementId,
   FormKey,
-  MovementMode,
   WizardReactionState,
 } from '../engine/types';
 import type {
@@ -22,6 +31,9 @@ interface PixiArenaFxProps {
   wizardReactions: [WizardReactionState, WizardReactionState];
   mageLRef: React.RefObject<HTMLDivElement | null>;
   mageRRef: React.RefObject<HTMLDivElement | null>;
+  cameraRef: React.RefObject<ArenaCameraState>;
+  /** When false, 3D SpellStudioArenaLayer renders spells/walls/summons while Pixi retains ground shadows, bursts & character status FX. */
+  renderSpells?: boolean;
 }
 
 type ParticleLayer = 'back' | 'front';
@@ -144,6 +156,8 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
   wizardReactions,
   mageLRef,
   mageRRef,
+  cameraRef,
+  renderSpells = true,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const appRef = useRef<Application | null>(null);
@@ -163,12 +177,15 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
   hideCharsRef.current = hideCharacters;
   const reactionsRef = useRef(wizardReactions);
   reactionsRef.current = wizardReactions;
+  const renderSpellsRef = useRef(renderSpells);
+  renderSpellsRef.current = renderSpells;
 
   const lastActionKeyRef = useRef('');
   const lastClashKeyRef = useRef('');
   const spawnStartRef = useRef(performance.now());
   const flightStartRef = useRef(performance.now());
   const resumeStartRef = useRef(performance.now());
+  const stage2StartRef = useRef(performance.now());
   const impactStartRef = useRef(performance.now());
   const clashPhaseStartRef = useRef(performance.now());
 
@@ -181,38 +198,25 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
 
     if (!clashVisual || !hostRef.current) return;
     const rect = hostRef.current.getBoundingClientRect();
-    const fw = rect.width;
-    const fh = rect.height;
+    const fw = Math.max(1, rect.width);
+    const fh = Math.max(1, rect.height);
     const groundY = fh * 0.62;
     const midY = fh * 0.44;
     const { incoming, counter, resolution } = clashVisual;
-    const incDir = incoming.casterId === 0 ? 1 : -1;
-
-    const getVisibleDefenderWallX = (ownerId: 0 | 1, fallbackX: number) => {
-      if (hideCharsRef.current || ownerId === activePlayerRef.current) return fallbackX;
-      const el = ownerId === 0 ? mageLRef.current : mageRRef.current;
-      if (!el) return fallbackX;
-      const r = el.getBoundingClientRect();
-      const anchorX = r.left + r.width * 0.5 - rect.left;
-      const towardCenter = ownerId === 0 ? 1 : -1;
-      const clearance = fw < 520 ? 72 : 96;
-      return Math.max(76, Math.min(fw - 76, anchorX + towardCenter * clearance));
-    };
-
-    const incWallX = getVisibleDefenderWallX(
+    const cam = cameraRef.current;
+    const p0X = cam?.p0WorldX ?? getDefaultMageWorldX(0, fw);
+    const p1X = cam?.p1WorldX ?? getDefaultMageWorldX(1, fw);
+    const clPts = getClashRunwayPoints(
       incoming.casterId,
-      incDir > 0 ? fw * 0.28 : fw * 0.72,
-    );
-    const ctrWallX = getVisibleDefenderWallX(
+      incoming.mode,
       counter.casterId,
-      incDir > 0 ? fw * 0.72 : fw * 0.28,
+      counter.mode,
+      fw,
+      p0X,
+      p1X,
+      hideCharsRef.current,
     );
-    const clashX =
-      counter.mode === 'STATIONARY' && incoming.mode === 'PROJECTILE'
-        ? ctrWallX
-        : incoming.mode === 'STATIONARY' && counter.mode === 'PROJECTILE'
-          ? incWallX
-          : fw * 0.5;
+    const { incDir, ctrStartX, ctrWallX, clashX } = clPts;
     const clashY =
       incoming.mode === 'STATIONARY' || counter.mode === 'STATIONARY' ? groundY - 72 : midY;
 
@@ -288,8 +292,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
     };
 
     if (clashVisual.phase === 'counter-manifest') {
-      const ctrX =
-        counter.mode === 'STATIONARY' ? ctrWallX : incDir > 0 ? fw * 0.84 : fw * 0.16;
+      const ctrX = counter.mode === 'STATIONARY' ? ctrWallX : ctrStartX;
       emitLayeredBurst(ctrX, counter.mode === 'STATIONARY' ? groundY - 40 : midY, ctrPal, ctrPal, 22, 5.6);
     } else if (clashVisual.phase === 'clash-lock') {
       emitLayeredBurst(clashX, clashY, incPal, ctrPal, 46, 9.6);
@@ -326,7 +329,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
       const winPal = resolution.winnerSide === 'incoming' ? incPal : ctrPal;
       emitLayeredBurst(clashX, clashY, winPal, winPal, 64, 11.8, true);
     }
-  }, [clashVisual, mageLRef, mageRRef]);
+  }, [clashVisual, mageLRef, mageRRef, cameraRef]);
 
   // Emit layered action particle bursts on spell cast / impact transitions
   useEffect(() => {
@@ -336,15 +339,17 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
 
     if (!actionVisual || !hostRef.current) return;
     const hostRect = hostRef.current.getBoundingClientRect();
+    const fw = Math.max(1, hostRect.width);
+    const fh = Math.max(1, hostRect.height);
+    const cam = cameraRef.current;
+    const p0X = cam?.p0WorldX ?? getDefaultMageWorldX(0, fw);
+    const p1X = cam?.p1WorldX ?? getDefaultMageWorldX(1, fw);
 
-    const getAnchor = (idx: 0 | 1, fx: number, fy: number) => {
+    const getMageY = (idx: 0 | 1, fy: number) => {
       const el = idx === 0 ? mageLRef.current : mageRRef.current;
-      if (!el) return { x: hostRect.width * (idx === 0 ? 0.14 : 0.86), y: hostRect.height * 0.5 };
+      if (!el || el.offsetHeight <= 0) return fh * 0.5;
       const r = el.getBoundingClientRect();
-      return {
-        x: r.left + r.width * fx - hostRect.left,
-        y: r.top + r.height * fy - hostRect.top,
-      };
+      return r.top + r.height * fy - hostRect.top;
     };
 
     const spawnBurst = (
@@ -459,57 +464,59 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
       }
     };
 
-    const getOrigin = (caster: 0 | 1, target: 0 | 1, mode: MovementMode) => {
-      const targetPos = getAnchor(target, 0.5, 0.56);
-      const dir = caster === 0 ? 1 : -1;
-      const edgeFrac = mode === 'STATIONARY' ? 0.14 : 0.1;
-      return {
-        x:
-          dir > 0
-            ? Math.max(72, hostRect.width * edgeFrac)
-            : Math.min(hostRect.width - 72, hostRect.width * (1 - edgeFrac)),
-        y: mode === 'STATIONARY' ? hostRect.height * 0.62 - 64 : targetPos.y,
-      };
-    };
+    const pts = getSpellRunwayPoints(
+      actionVisual.caster,
+      actionVisual.target,
+      actionVisual.mode,
+      fw,
+      p0X,
+      p1X,
+      hideCharsRef.current,
+    );
+    const targetY = getMageY(actionVisual.target, 0.54);
+    const originY = actionVisual.mode === 'STATIONARY' ? fh * 0.62 - 64 : targetY;
 
     if (actionVisual.phase === 'spawning') {
       spawnStartRef.current = performance.now();
-      const o = getOrigin(actionVisual.caster, actionVisual.target, actionVisual.mode);
-      spawnBurst(o.x, o.y, actionVisual.element, actionVisual.stage1Form, 0.75);
+      spawnBurst(pts.fromX, originY, actionVisual.element, actionVisual.stage1Form, 0.75);
     } else if (actionVisual.phase === 'launching') {
       flightStartRef.current = performance.now();
-      const o = getOrigin(actionVisual.caster, actionVisual.target, actionVisual.mode);
-      spawnBurst(o.x, o.y, actionVisual.element, actionVisual.stage1Form, 0.9);
+      spawnBurst(pts.fromX, originY, actionVisual.element, actionVisual.stage1Form, 0.9);
     } else if (actionVisual.phase === 'resuming-impact') {
       resumeStartRef.current = performance.now();
     } else if (actionVisual.phase === 'impact') {
       impactStartRef.current = performance.now();
-      const hitPos = getAnchor(actionVisual.target, 0.5, 0.54);
       spawnBurst(
-        hitPos.x,
-        hitPos.y,
+        pts.toX,
+        targetY,
         actionVisual.element,
         actionVisual.stage1Form,
         actionVisual.surged ? 1.85 : 1.45,
       );
     } else if (actionVisual.phase === 'wave-sustain') {
-      const hitPos = getAnchor(actionVisual.target, 0.5, 0.54);
-      spawnBurst(hitPos.x, hitPos.y, actionVisual.element, 'whirl', 1.3);
-    } else if (actionVisual.phase === 'stage2') {
-      impactStartRef.current = performance.now();
-      const pos = getAnchor(actionVisual.target, 0.5, 0.54);
+      spawnBurst(pts.toX, targetY, actionVisual.element, 'whirl', 1.3);
+    } else if (actionVisual.phase === 'stage2-approach') {
+      stage2StartRef.current = performance.now();
       spawnBurst(
-        pos.x,
-        pos.y,
+        pts.stage2StartX,
+        getMageY(actionVisual.target, 0.56),
         actionVisual.element,
         actionVisual.stage2Form ?? actionVisual.stage1Form,
-        1.75,
+        0.72,
+      );
+    } else if (actionVisual.phase === 'stage2') {
+      impactStartRef.current = performance.now();
+      spawnBurst(
+        pts.toX,
+        targetY,
+        actionVisual.element,
+        actionVisual.stage2Form ?? actionVisual.stage1Form,
+        actionVisual.surged ? 1.9 : 1.75,
       );
     } else if (actionVisual.phase === 'stationary-pulse') {
-      const o = getOrigin(actionVisual.caster, actionVisual.target, 'STATIONARY');
-      spawnBurst(o.x, o.y, actionVisual.element, actionVisual.stage1Form, 1.35);
+      spawnBurst(pts.fromX, fh * 0.62 - 64, actionVisual.element, actionVisual.stage1Form, 1.35);
     }
-  }, [actionVisual, mageLRef, mageRRef]);
+  }, [actionVisual, mageLRef, mageRRef, cameraRef]);
 
   // PixiJS v8 WebGL Renderer Lifecycle
   useEffect(() => {
@@ -695,6 +702,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
         alpha = 1,
         whiteFlash = false,
       ) => {
+        if (!renderSpellsRef.current) return;
         const sx = snap(x);
         const sy = snap(y);
         const pal = ELEMENT_PALETTES[element];
@@ -860,6 +868,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
         progress: number,
         now: number,
       ) => {
+        if (!renderSpellsRef.current) return;
         const pal = ELEMENT_PALETTES[element];
         const sx = snap(x);
         const sy = snap(y);
@@ -922,6 +931,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
 
         // Dithered pixel ground shadow + tight core luminance (replaces giant blurred pillar)
         drawGroundShadowDither(sx, gy, pal, 42, 0.9);
+        if (!renderSpellsRef.current) return;
         pxCoreGlow(sx, gy - wallHeight * 0.5, 28, pal.bright, 0.18);
 
         // Grounded pixel plinth with stepped bevel
@@ -1028,6 +1038,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
       };
 
       const drawPowerSurgeHalo = (x: number, y: number, now: number) => {
+        if (!renderSpellsRef.current) return;
         const sx = snap(x);
         const sy = snap(y);
         const cel = stepClock(now, 14);
@@ -1066,6 +1077,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
         incEl: ElementId,
         ctrEl: ElementId,
       ) => {
+        if (!renderSpellsRef.current) return;
         const sx = snap(x);
         const sy = snap(y);
         const tint = hexToNum(tintHex);
@@ -1137,7 +1149,6 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
         const curReactions = reactionsRef.current;
 
         for (const idx of [0, 1] as const) {
-          if (idx === curActive) continue;
           const fighter = curFighters[idx];
           const reaction = curReactions[idx];
           const center = getAnchor(idx, 0.5, 0.54);
@@ -1190,10 +1201,11 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
             // Spawn back-layer soot smoke + front-layer color-ramping embers
             if (Math.random() < (isFlail ? 0.55 : 0.28)) {
               const isSoot = Math.random() < 0.35;
+              const statusScroll = cameraRef.current?.scrollPx ?? 0;
               particlesRef.current.push({
                 layer: isSoot ? 'back' : 'front',
                 kind: isSoot ? 'smoke' : 'ember',
-                x: center.x + rnd(-24, 24),
+                x: center.x + statusScroll + rnd(-24, 24),
                 y: isSoot ? head.y + rnd(-4, 14) : center.y + rnd(-16, 24),
                 vx: rnd(-0.7, 0.7),
                 vy: -rnd(isSoot ? 1.0 : 1.8, isSoot ? 2.2 : 3.8),
@@ -1242,10 +1254,11 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
             }
 
             if (Math.random() < (isShiver ? 0.45 : 0.22)) {
+              const statusScroll = cameraRef.current?.scrollPx ?? 0;
               particlesRef.current.push({
                 layer: 'front',
                 kind: 'droplet',
-                x: center.x + rnd(-24, 24),
+                x: center.x + statusScroll + rnd(-24, 24),
                 y: center.y + rnd(-22, 10),
                 vx: rnd(-0.6, 0.6),
                 vy: rnd(0.8, 2.4),
@@ -1380,10 +1393,11 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
             // Spawn layered back dust + front razor wind flecks
             if (Math.random() < (isPushbackBurst ? 0.62 : 0.26)) {
               const isDust = Math.random() < 0.45;
+              const statusScroll = cameraRef.current?.scrollPx ?? 0;
               particlesRef.current.push({
                 layer: isDust ? 'back' : 'front',
                 kind: isDust ? 'dust' : 'blade',
-                x: isDust ? feet.x + rnd(-16, 16) : center.x - pushDir * rnd(18, 34),
+                x: (isDust ? feet.x + rnd(-16, 16) : center.x - pushDir * rnd(18, 34)) + statusScroll,
                 y: isDust ? feet.y - rnd(4, 14) : center.y + rnd(-28, 22),
                 vx: pushDir * rnd(isPushbackBurst ? 4.2 : 2.2, isPushbackBurst ? 7.8 : 4.2),
                 vy: isDust ? -rnd(0.6, 1.8) : rnd(-0.8, 0.8),
@@ -1405,10 +1419,11 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
 
           // ── 5. BLEEDING: Stepped crimson splash flecks ──
           if (hasBleed && Math.random() < 0.24) {
+            const statusScroll = cameraRef.current?.scrollPx ?? 0;
             particlesRef.current.push({
               layer: 'front',
               kind: 'droplet',
-              x: center.x + rnd(-18, 18),
+              x: center.x + statusScroll + rnd(-18, 18),
               y: center.y + rnd(-12, 18),
               vx: rnd(-0.6, 0.6),
               vy: rnd(0.8, 2.2),
@@ -1447,40 +1462,30 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
         frontCrispG.clear();
 
         const curFighters = fightersRef.current;
-        const curActive = activePlayerRef.current;
         const act = actionRef.current;
         const clash = clashRef.current;
+        const cam = cameraRef.current;
+        const scrollPx = cam?.scrollPx ?? 0;
+        const p0X = cam?.p0WorldX ?? getDefaultMageWorldX(0, fw);
+        const p1X = cam?.p1WorldX ?? getDefaultMageWorldX(1, fw);
+        const toScreenX = (wx: number) => wx - scrollPx;
 
         if (clash) {
           const { incoming, counter, resolution, phase } = clash;
           const elapsed = now - clashPhaseStartRef.current;
-          const incDir = incoming.casterId === 0 ? 1 : -1;
-          const ctrDir = -incDir;
-          const incStartX = incDir > 0 ? Math.max(76, fw * 0.14) : Math.min(fw - 76, fw * 0.86);
-          const ctrStartX = ctrDir > 0 ? Math.max(76, fw * 0.14) : Math.min(fw - 76, fw * 0.86);
-          const getClashWallX = (ownerId: 0 | 1, fallbackX: number) => {
-            if (hideCharsRef.current || ownerId === curActive) return fallbackX;
-            const defAnchor = getAnchor(ownerId, 0.5, 0.56);
-            const towardCenter = ownerId === 0 ? 1 : -1;
-            const clearance = fw < 520 ? 72 : 96;
-            return Math.max(76, Math.min(fw - 76, defAnchor.x + towardCenter * clearance));
-          };
-          const incWallX = getClashWallX(
+          const clPts = getClashRunwayPoints(
             incoming.casterId,
-            incDir > 0 ? fw * 0.28 : fw * 0.72,
-          );
-          const ctrWallX = getClashWallX(
+            incoming.mode,
             counter.casterId,
-            incDir > 0 ? fw * 0.72 : fw * 0.28,
+            counter.mode,
+            fw,
+            p0X,
+            p1X,
+            hideCharsRef.current,
           );
+          const { incDir, ctrDir, incStartX, ctrStartX, incWallX, ctrWallX, clashX } = clPts;
           const incIsWall = incoming.mode === 'STATIONARY';
           const ctrIsWall = counter.mode === 'STATIONARY';
-          const clashX =
-            ctrIsWall && !incIsWall
-              ? ctrWallX
-              : incIsWall && !ctrIsWall
-                ? incWallX
-                : fw * 0.5;
           const clashY = incIsWall || ctrIsWall ? groundY - 72 : midY;
 
           const incPal = ELEMENT_PALETTES[incoming.element];
@@ -1489,10 +1494,11 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
           if (phase === 'counter-manifest') {
             const u = Math.min(1, elapsed / 1150);
             if (ctrIsWall) {
-              drawSummonCircle(ctrWallX, groundY - 24, counter.element, u, now);
-              drawVerticalWall(ctrWallX, groundY, counter.stage1Form, counter.element, now, u);
+              drawSummonCircle(toScreenX(ctrWallX), groundY - 24, counter.element, u, now);
+              drawVerticalWall(toScreenX(ctrWallX), groundY, counter.stage1Form, counter.element, now, u);
             } else {
-              drawSummonCircle(ctrStartX, midY, counter.element, u, now);
+              const sx = toScreenX(ctrStartX);
+              drawSummonCircle(sx, midY, counter.element, u, now);
               if (Math.random() < 0.75) {
                 const ang = Math.random() * Math.PI * 2;
                 const dist = rnd(40, 74);
@@ -1519,9 +1525,9 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
                 });
               }
               const sc = u < 0.78 ? 0.25 + (u / 0.78) * 0.92 : 1.17 - ((u - 0.78) / 0.22) * 0.17;
-              drawGroundShadowDither(ctrStartX, groundY, ctrPal, 38, 0.85);
+              drawGroundShadowDither(sx, groundY, ctrPal, 38, 0.85);
               drawPhenomenonShape(
-                ctrStartX,
+                sx,
                 midY,
                 counter.stage1Form,
                 counter.element,
@@ -1536,21 +1542,21 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
             const easeU = u * u * (3 - 2 * u);
 
             if (incIsWall && ctrIsWall) {
-              drawVerticalWall(ctrWallX, groundY, counter.stage1Form, counter.element, now, 1);
-              drawVerticalWall(incWallX, groundY, incoming.stage1Form, incoming.element, now, easeU);
+              drawVerticalWall(toScreenX(ctrWallX), groundY, counter.stage1Form, counter.element, now, 1);
+              drawVerticalWall(toScreenX(incWallX), groundY, incoming.stage1Form, incoming.element, now, easeU);
             } else if (ctrIsWall && !incIsWall) {
-              drawVerticalWall(ctrWallX, groundY, counter.stage1Form, counter.element, now, 1);
-              const ix = incStartX + (clashX - incDir * 28 - incStartX) * easeU;
+              drawVerticalWall(toScreenX(ctrWallX), groundY, counter.stage1Form, counter.element, now, 1);
+              const ix = toScreenX(incStartX + (clashX - incDir * 28 - incStartX) * easeU);
               drawGroundShadowDither(ix, groundY, incPal, 34, 0.85);
               drawPhenomenonShape(ix, clashY, incoming.stage1Form, incoming.element, now, incDir);
             } else if (incIsWall && !ctrIsWall) {
-              drawVerticalWall(incWallX, groundY, incoming.stage1Form, incoming.element, now, 1);
-              const cx = ctrStartX + (clashX - ctrDir * 28 - ctrStartX) * easeU;
+              drawVerticalWall(toScreenX(incWallX), groundY, incoming.stage1Form, incoming.element, now, 1);
+              const cx = toScreenX(ctrStartX + (clashX - ctrDir * 28 - ctrStartX) * easeU);
               drawGroundShadowDither(cx, groundY, ctrPal, 34, 0.85);
               drawPhenomenonShape(cx, clashY, counter.stage1Form, counter.element, now, ctrDir);
             } else {
-              const ix = incStartX + (clashX - incDir * 24 - incStartX) * easeU;
-              const cx = ctrStartX + (clashX - ctrDir * 24 - ctrStartX) * easeU;
+              const ix = toScreenX(incStartX + (clashX - incDir * 24 - incStartX) * easeU);
+              const cx = toScreenX(ctrStartX + (clashX - ctrDir * 24 - ctrStartX) * easeU);
               drawGroundShadowDither(ix, groundY, incPal, 32, 0.85);
               drawGroundShadowDither(cx, groundY, ctrPal, 32, 0.85);
               drawPhenomenonShape(ix, midY, incoming.stage1Form, incoming.element, now, incDir);
@@ -1568,13 +1574,13 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
             const push = easeInCubic(Math.min(1, elapsed / 1100)) * winnerBias;
             const whiteFlash = elapsed < 65;
 
-            drawGroundShadowDither(clashX + push, groundY, incPal, 58, 0.95);
+            drawGroundShadowDither(toScreenX(clashX + push), groundY, incPal, 58, 0.95);
 
             if (ctrIsWall) {
-              drawVerticalWall(ctrWallX + jitter * 0.5, groundY, counter.stage1Form, counter.element, now, 1);
+              drawVerticalWall(toScreenX(ctrWallX + jitter * 0.5), groundY, counter.stage1Form, counter.element, now, 1);
             } else {
               drawPhenomenonShape(
-                clashX - ctrDir * 20 + jitter + push,
+                toScreenX(clashX - ctrDir * 20 + jitter + push),
                 clashY,
                 counter.stage1Form,
                 counter.element,
@@ -1587,10 +1593,10 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
             }
 
             if (incIsWall) {
-              drawVerticalWall(incWallX - jitter * 0.5, groundY, incoming.stage1Form, incoming.element, now, 1);
+              drawVerticalWall(toScreenX(incWallX - jitter * 0.5), groundY, incoming.stage1Form, incoming.element, now, 1);
             } else {
               drawPhenomenonShape(
-                clashX - incDir * 20 - jitter + push,
+                toScreenX(clashX - incDir * 20 - jitter + push),
                 clashY,
                 incoming.stage1Form,
                 incoming.element,
@@ -1603,7 +1609,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
             }
 
             drawClashShockwave(
-              clashX + push,
+              toScreenX(clashX + push),
               clashY,
               now,
               elapsed,
@@ -1643,22 +1649,23 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
                 resolution.outcome === 'DUAL_WALL_OVERLOAD') &&
               resolution.survivingCounterWallHp > 0
             ) {
-              drawVerticalWall(ctrWallX, groundY, counter.stage1Form, counter.element, now, 1);
+              drawVerticalWall(toScreenX(ctrWallX), groundY, counter.stage1Form, counter.element, now, 1);
             } else if (
               (resolution.outcome === 'INCOMING_WALL_NULLIFY' ||
                 resolution.outcome === 'DUAL_WALL_OVERLOAD') &&
               resolution.survivingIncomingWallHp > 0
             ) {
-              drawVerticalWall(incWallX, groundY, incoming.stage1Form, incoming.element, now, 1);
+              drawVerticalWall(toScreenX(incWallX), groundY, incoming.stage1Form, incoming.element, now, 1);
             } else {
               // Crisp expanding pixel dissipation ring (replaces blurred white circle)
               const u = Math.min(1, elapsed / 850);
               if (u < 0.92) {
                 const rad = snap(18 + easeOutExpo(u) * 52);
                 const dotCount = 12;
+                const clashSX = toScreenX(clashX);
                 for (let i = 0; i < dotCount; i++) {
                   const a = (i / dotCount) * Math.PI * 2;
-                  const rx = clashX + Math.cos(a) * rad;
+                  const rx = clashSX + Math.cos(a) * rad;
                   const ry = clashY + Math.sin(a) * rad;
                   const sz = u < 0.5 ? 8 : 4;
                   pxFine(frontCrispG, rx - sz / 2, ry - sz / 2, sz, sz, INK);
@@ -1668,29 +1675,30 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
             }
           } else if (phase === 'resolve-standoff') {
             if (resolution.survivingIncomingWallHp > 0) {
-              drawVerticalWall(incWallX, groundY, incoming.stage1Form, incoming.element, now, 1);
+              drawVerticalWall(toScreenX(incWallX), groundY, incoming.stage1Form, incoming.element, now, 1);
             }
             if (resolution.survivingCounterWallHp > 0) {
-              drawVerticalWall(ctrWallX, groundY, counter.stage1Form, counter.element, now, 1);
+              drawVerticalWall(toScreenX(ctrWallX), groundY, counter.stage1Form, counter.element, now, 1);
             }
           } else if (phase === 'resolve-breach' || phase === 'resolve-surge') {
             const isIncomingWinner = resolution.winnerSide === 'incoming';
             const win = isIncomingWinner ? incoming : counter;
             const winPal = ELEMENT_PALETTES[win.element];
             const winDir = isIncomingWinner ? incDir : ctrDir;
-            const targetEdgeX = winDir > 0 ? fw * 0.9 : fw * 0.1;
+            const targetWorldX = winDir > 0 ? p1X : p0X;
             const u = Math.min(1, elapsed / 850);
-            const wx = clashX + (targetEdgeX - clashX) * easeOutQuad(u);
+            const wx = clashX + (targetWorldX - clashX) * easeOutQuad(u);
+            const sx = toScreenX(wx);
             const wy = midY;
             const whiteFlash = elapsed < 65;
 
-            drawGroundShadowDither(wx, groundY, winPal, 46, 0.9);
+            drawGroundShadowDither(sx, groundY, winPal, 46, 0.9);
 
             if (phase === 'resolve-surge') {
-              drawPowerSurgeHalo(wx, wy, now);
+              drawPowerSurgeHalo(sx, wy, now);
             }
             drawPhenomenonShape(
-              wx,
+              sx,
               wy,
               win.stage1Form,
               win.element,
@@ -1740,18 +1748,9 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
               ) {
                 continue;
               }
-              const isCasterSide = fighter.id === curActive;
-              let wallX: number;
-              if (isCasterSide) {
-                wallX = fighter.id === 0 ? Math.max(54, fw * 0.14) : Math.min(fw - 54, fw * 0.86);
-              } else {
-                const defAnchor = getAnchor(fighter.id, 0.5, 0.56);
-                const towardCenter = fighter.id === 0 ? 1 : -1;
-                const clearance = fw < 520 ? 72 : 96;
-                wallX = Math.max(76, Math.min(fw - 76, defAnchor.x + towardCenter * clearance));
-              }
+              const wallX = getWallWorldX(fighter.id, fw, p0X, p1X, hideCharsRef.current);
               drawVerticalWall(
-                wallX,
+                toScreenX(wallX),
                 groundY,
                 fighter.activeWall.form,
                 fighter.activeWall.element,
@@ -1762,23 +1761,36 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
           }
 
           if (act && act.phase !== 'idle' && act.phase !== 'fizzle') {
-            const dir = act.caster === 0 ? 1 : -1;
-            const to = getAnchor(act.target, 0.5, 0.56);
-            const edgeFrac = act.mode === 'STATIONARY' ? 0.14 : 0.1;
+            const pts = getSpellRunwayPoints(
+              act.caster,
+              act.target,
+              act.mode,
+              fw,
+              p0X,
+              p1X,
+              hideCharsRef.current,
+            );
+            const { dir } = pts;
+            const toAnchor = getAnchor(act.target, 0.5, 0.56);
             const from = {
-              x: dir > 0 ? Math.max(64, fw * edgeFrac) : Math.min(fw - 64, fw * (1 - edgeFrac)),
-              y: act.mode === 'STATIONARY' ? groundY - 64 : to.y,
+              x: pts.fromX,
+              y: act.mode === 'STATIONARY' ? groundY - 64 : toAnchor.y,
             };
-            const hoverPos = { x: fw * 0.5, y: to.y };
+            const to = {
+              x: pts.toX,
+              y: toAnchor.y,
+            };
+            const hoverPos = { x: pts.hoverX, y: toAnchor.y };
             const actPal = ELEMENT_PALETTES[act.element];
 
             if (act.phase === 'spawning') {
               const u = Math.min(1, (now - spawnStartRef.current) / 1450);
+              const fromSX = toScreenX(from.x);
               if (act.mode === 'STATIONARY') {
-                drawSummonCircle(from.x, groundY - 24, act.element, u, now);
-                drawVerticalWall(from.x, groundY, act.stage1Form, act.element, now, u);
+                drawSummonCircle(fromSX, groundY - 24, act.element, u, now);
+                drawVerticalWall(fromSX, groundY, act.stage1Form, act.element, now, u);
               } else {
-                drawSummonCircle(from.x, from.y, act.element, u, now);
+                drawSummonCircle(fromSX, from.y, act.element, u, now);
                 if (Math.random() < 0.78) {
                   const ang = Math.random() * Math.PI * 2;
                   const dist = rnd(42, 76);
@@ -1805,9 +1817,9 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
                   });
                 }
                 const sc = u < 0.78 ? 0.22 + (u / 0.78) * 0.94 : 1.16 - ((u - 0.78) / 0.22) * 0.16;
-                drawGroundShadowDither(from.x, groundY, actPal, 38, 0.85);
+                drawGroundShadowDither(fromSX, groundY, actPal, 38, 0.85);
                 drawPhenomenonShape(
-                  from.x,
+                  fromSX,
                   from.y,
                   act.stage1Form,
                   act.element,
@@ -1819,7 +1831,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
               }
             } else if (act.mode === 'STATIONARY') {
               if (!curFighters[act.caster].activeWall) {
-                drawVerticalWall(from.x, groundY, act.stage1Form, act.element, now, 1);
+                drawVerticalWall(toScreenX(from.x), groundY, act.stage1Form, act.element, now, 1);
               }
             } else if (
               act.phase === 'launching' ||
@@ -1829,16 +1841,19 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
               let bx: number;
               let by: number;
               if (act.phase === 'resuming-impact') {
-                const u = Math.min(1, (now - resumeStartRef.current) / 300);
+                const u = Math.min(1, (now - resumeStartRef.current) / ARENA_RESUME_MS);
                 const easeU = u * u;
                 bx = hoverPos.x + (to.x - hoverPos.x) * easeU;
                 by = hoverPos.y + (to.y - hoverPos.y) * easeU;
               } else {
-                const u =
-                  act.phase === 'hover' ? 1 : Math.min(1, (now - flightStartRef.current) / 680);
-                bx = from.x + (hoverPos.x - from.x) * easeOutQuad(u);
-                by = from.y + (hoverPos.y - from.y) * easeOutQuad(u);
+                const surgeU =
+                  act.phase === 'hover'
+                    ? 1
+                    : evalLaunchSurgeU(now - flightStartRef.current, ARENA_LAUNCH_MS);
+                bx = from.x + (hoverPos.x - from.x) * surgeU;
+                by = from.y + (hoverPos.y - from.y) * Math.max(0, surgeU);
               }
+              const bsx = toScreenX(bx);
               if (Math.random() < 0.72) {
                 const isBack = Math.random() < 0.32;
                 particlesRef.current.push({
@@ -1870,11 +1885,11 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
                   shrink: true,
                 });
               }
-              drawGroundShadowDither(bx, groundY, actPal, 38, 0.85);
+              drawGroundShadowDither(bsx, groundY, actPal, 38, 0.85);
               if (act.surged) {
-                drawPowerSurgeHalo(bx, by, now);
+                drawPowerSurgeHalo(bsx, by, now);
               }
-              drawPhenomenonShape(bx, by, act.stage1Form, act.element, now, dir, act.surged ? 1.18 : 1);
+              drawPhenomenonShape(bsx, by, act.stage1Form, act.element, now, dir, act.surged ? 1.18 : 1);
             } else if (act.phase === 'impact') {
               // 2-frame white-hot pixel starburst flash right on impact!
               const impElapsed = now - impactStartRef.current;
@@ -1882,7 +1897,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
                 const starArm = impElapsed < 65 ? 40 : 26;
                 drawPixelStar(
                   frontCrispG,
-                  to.x,
+                  toScreenX(to.x),
                   to.y,
                   starArm,
                   actPal.ink,
@@ -1892,7 +1907,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
               }
             } else if (act.phase === 'wave-sustain') {
               const cel = stepClock(now, 12);
-              const sweepX = to.x + Math.round(Math.sin(cel * 0.7) * 18);
+              const sweepSX = toScreenX(to.x + Math.round(Math.sin(cel * 0.7) * 18));
               if (Math.random() < 0.74) {
                 particlesRef.current.push({
                   layer: 'front',
@@ -1915,30 +1930,151 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
                   shrink: true,
                 });
               }
-              drawGroundShadowDither(sweepX, groundY, actPal, 48, 0.9);
-              drawPhenomenonShape(sweepX, to.y, 'whirl', act.element, now, dir, 1.05);
+              drawGroundShadowDither(sweepSX, groundY, actPal, 48, 0.9);
+              drawPhenomenonShape(sweepSX, to.y, 'whirl', act.element, now, dir, 1.05);
+            } else if (act.phase === 'stage2-approach' && act.stage2Form) {
+              // Appear ahead of the target on the runway, materialize cleanly, then accelerate forward to strike!
+              const stage2Start = {
+                x: pts.stage2StartX,
+                y: to.y,
+              };
+              const elapsed = Math.max(0, now - stage2StartRef.current);
+              const FORM_MS = 220;
+              const FLY_MS = 320;
+
+              if (elapsed < FORM_MS) {
+                const uForm = Math.min(1, elapsed / FORM_MS);
+                const coilX = stage2Start.x - dir * Math.sin(uForm * Math.PI) * 8;
+                const coilSX = toScreenX(coilX);
+                drawSummonCircle(toScreenX(stage2Start.x), stage2Start.y, act.element, uForm, now);
+                if (Math.random() < 0.72) {
+                  const ang = Math.random() * Math.PI * 2;
+                  const dist = rnd(28, 52);
+                  const speed = rnd(2.0, 3.8);
+                  particlesRef.current.push({
+                    layer: 'front',
+                    kind: 'spark',
+                    x: stage2Start.x + Math.cos(ang) * dist,
+                    y: stage2Start.y + Math.sin(ang) * dist,
+                    vx: -Math.cos(ang) * speed,
+                    vy: -Math.sin(ang) * speed,
+                    g: 0,
+                    drag: 0.94,
+                    life: rnd(180, 300),
+                    age: 0,
+                    size: pick([4, 8]),
+                    w: 0,
+                    h: 0,
+                    ramp: act.surged ? [WHITE, GOLD_CORE, GOLD_LIGHT, GOLD_MID] : actPal.sparkRamp,
+                    ink: actPal.ink,
+                    outline: true,
+                    glowCore: true,
+                    shrink: true,
+                  });
+                }
+                const sc = (0.42 + uForm * 0.68) * (act.surged ? 1.12 : 1);
+                drawGroundShadowDither(coilSX, groundY, actPal, 40, 0.85);
+                if (act.surged) {
+                  drawPowerSurgeHalo(coilSX, stage2Start.y, now);
+                }
+                drawPhenomenonShape(
+                  coilSX,
+                  stage2Start.y,
+                  act.stage2Form,
+                  act.element,
+                  now,
+                  dir,
+                  sc,
+                  Math.min(1, 0.45 + uForm * 0.65),
+                );
+              } else {
+                const uFly = Math.min(1, (elapsed - FORM_MS) / FLY_MS);
+                const easeU = uFly * uFly;
+                const bx = stage2Start.x + (to.x - stage2Start.x) * easeU;
+                const by = stage2Start.y + (to.y - stage2Start.y) * easeU;
+                const bsx = toScreenX(bx);
+                if (Math.random() < 0.8) {
+                  const isBack = Math.random() < 0.3;
+                  const isLinear = act.stage2Form === 'dash' || act.stage2Form === 'condense';
+                  particlesRef.current.push({
+                    layer: isBack ? 'back' : 'front',
+                    kind: isBack ? 'smoke' : isLinear ? 'blade' : 'spark',
+                    x: bx - dir * rnd(8, 22),
+                    y: by + rnd(-14, 14),
+                    vx: -dir * rnd(1.8, 4.2),
+                    vy: rnd(-0.6, 0.6),
+                    g: 0,
+                    drag: 0.95,
+                    life: rnd(180, 360),
+                    age: 0,
+                    size: pick([4, 8]),
+                    w: !isBack && isLinear ? 14 : 0,
+                    h: !isBack && isLinear ? 4 : 0,
+                    ramp: act.surged
+                      ? [WHITE, GOLD_CORE, GOLD_LIGHT, GOLD_MID]
+                      : isBack
+                        ? actPal.smokeRamp
+                        : actPal.sparkRamp,
+                    ink: actPal.ink,
+                    outline: !isBack,
+                    glowCore: !isBack && Math.random() < 0.4,
+                    shrink: true,
+                  });
+                }
+                drawGroundShadowDither(bsx, groundY, actPal, 42, 0.88);
+                if (act.surged) {
+                  drawPowerSurgeHalo(bsx, by, now);
+                }
+                drawPhenomenonShape(
+                  bsx,
+                  by,
+                  act.stage2Form,
+                  act.element,
+                  now,
+                  dir,
+                  act.surged ? 1.18 : 1.08,
+                );
+              }
             } else if (act.phase === 'stage2' && act.stage2Form) {
+              // Crisp white-hot impact flash & burst right as the flying Stage 2 shape connects
               const impElapsed = now - impactStartRef.current;
-              drawGroundShadowDither(to.x, groundY, actPal, 46, 0.9);
-              drawPhenomenonShape(
-                to.x,
-                to.y,
-                act.stage2Form,
-                act.element,
-                now,
-                dir,
-                1.12,
-                1,
-                impElapsed < 65,
-              );
+              const toSX = toScreenX(to.x);
+              if (impElapsed < 170) {
+                const fadeAlpha =
+                  impElapsed < 70 ? 1 : Math.max(0, 1 - (impElapsed - 70) / 100);
+                drawGroundShadowDither(toSX, groundY, actPal, 46, 0.85 * fadeAlpha);
+                drawPhenomenonShape(
+                  toSX,
+                  to.y,
+                  act.stage2Form,
+                  act.element,
+                  now,
+                  dir,
+                  impElapsed < 70 ? 1.16 : 1.04,
+                  fadeAlpha,
+                  impElapsed < 70,
+                );
+              }
+              if (impElapsed < 160) {
+                const starArm = impElapsed < 70 ? 44 : 28;
+                drawPixelStar(
+                  frontCrispG,
+                  toSX,
+                  to.y,
+                  starArm,
+                  actPal.ink,
+                  impElapsed < 70 ? WHITE : actPal.bright,
+                  WHITE,
+                );
+              }
             }
           }
 
-          // Live layered elemental status & knockdown VFX over defending wizard
+          // Live layered elemental status & knockdown VFX over visible wizards
           drawCharacterStatusFx(now);
         }
 
-        // Update & render layered pixel particles (palette-ramped + stepped pixel shrinking!)
+        // Update & render layered pixel particles (world-space X translated by camera scrollPx!)
         particlesRef.current = particlesRef.current.filter((p) => {
           p.age += dt * 16.67;
           return p.age < p.life;
@@ -1958,8 +2094,9 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
           const sizeScale = !p.shrink ? 1 : norm < 0.55 ? 1 : norm < 0.82 ? 0.65 : 0.4;
           const pw = Math.max(4, snap((p.w || p.size) * sizeScale));
           const ph = Math.max(4, snap((p.h || p.size) * sizeScale));
-          const sx = snap(p.x);
+          const sx = snap(p.x - scrollPx);
           const sy = snap(p.y);
+          if (sx < -48 || sx > fw + 48) continue;
           const g = p.layer === 'back' ? backCrispG : frontCrispG;
           const alpha = p.layer === 'back' ? (norm < 0.7 ? 0.85 : 0.55) : 1;
 
@@ -1988,7 +2125,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
         }
       }
     };
-  }, [mageLRef, mageRRef]);
+  }, [mageLRef, mageRRef, cameraRef]);
 
   // Pause WebGL ticker while off-screen on the Drawing Page to keep mobile GPU & ML inference crisp
   useEffect(() => {

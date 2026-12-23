@@ -194,13 +194,15 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
 
   return (
     <div
+      draggable={false}
+      onDragStart={(e) => e.preventDefault()}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
       className={`relative ${
         tabletopMode ? 'w-[min(86vw,336px)]' : 'w-[min(90vw,356px)]'
-      } max-h-[95dvh] flex flex-col border-[4px] border-white bg-[#111113] text-white overflow-hidden touch-pan-y ${className}`}
+      } max-h-[95dvh] flex flex-col border-[4px] border-white bg-[#111113] text-white overflow-hidden touch-none select-none ${className}`}
       style={{
         boxShadow: tabletopMode
           ? `0 0 0 3px #111, 0 5px 0 ${data.shattered ? '#991b1b' : accentColor}, 0 8px 0 #09090b`

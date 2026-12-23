@@ -18,9 +18,16 @@ export interface CardPlaySceneProps {
 }
 
 type SceneStage = 'entry' | 'lift' | 'slam-impact' | 'shattered' | 'zoom-in' | 'preview-ready';
+type SwipeExitDir = null | 'left' | 'right' | 'up';
 
-const SWIPE_DISMISS_PX = 90;
-const SWIPE_VELOCITY_PX_PER_MS = 0.55;
+const SWIPE_DISMISS_X_PX = 76;
+const SWIPE_DISMISS_UP_PX = 72;
+const SWIPE_VELOCITY_PX_PER_MS = 0.42;
+const TABLETOP_SCALE = 0.91;
+const TABLETOP_TILT_RAD = (19 * Math.PI) / 180;
+const TABLETOP_COS_TILT = Math.cos(TABLETOP_TILT_RAD);
+
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
 const LEFT_HALF_CLIP =
   'polygon(0% 0%, 52% 0%, 46% 18%, 55% 34%, 44% 52%, 56% 70%, 47% 86%, 52% 100%, 0% 100%)';
@@ -59,16 +66,26 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const [stage, setStage] = useState<SceneStage>('entry');
   const [impactShakeKey, setImpactShakeKey] = useState(0);
   const [showImpactBurst, setShowImpactBurst] = useState(false);
-  const [dragX, setDragX] = useState(0);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
-  const [exitDir, setExitDir] = useState<null | -1 | 1>(null);
+  const [exitDir, setExitDir] = useState<SwipeExitDir>(null);
   const [releasing, setReleasing] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(maxDurationSec);
   const [localLockSecondsLeft, setLocalLockSecondsLeft] = useState(
     Math.max(0, Math.ceil(unlockDelaySec)),
   );
 
-  const dragStartRef = useRef<{ x: number; time: number; pointerId: number } | null>(null);
+  const dragStateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startTime: number;
+    lastX: number;
+    lastY: number;
+    lastTime: number;
+    vx: number;
+    vy: number;
+  } | null>(null);
   const previewReadyAtRef = useRef<number>(0);
   const dismissedRef = useRef(false);
   const onDismissRef = useRef(onDismiss);
@@ -96,18 +113,20 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     if (useExternalLock && lockSecondsLeft > 0 && releasing) {
       setReleasing(false);
       dismissedRef.current = false;
-      setDragX(0);
+      setDragOffset({ x: 0, y: 0 });
       setExitDir(null);
     }
   }, [useExternalLock, lockSecondsLeft, releasing]);
 
   const triggerDismiss = useCallback(
-    (dir: -1 | 1 = 1) => {
+    (dir: Exclude<SwipeExitDir, null> = 'right') => {
       if (dismissedRef.current) return;
       dismissedRef.current = true;
+      dragStateRef.current = null;
       setDragging(false);
+      retroAudio.playCardShuffle();
       if (deferHideUntilCleared) {
-        setDragX(0);
+        setDragOffset({ x: 0, y: 0 });
         setReleasing(true);
         onDismissRef.current();
         return;
@@ -115,7 +134,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       setExitDir(dir);
       window.setTimeout(() => {
         onDismissRef.current();
-      }, 240);
+      }, 250);
     },
     [deferHideUntilCleared],
   );
@@ -124,8 +143,8 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   useEffect(() => {
     if (!data) {
       dismissedRef.current = false;
-      dragStartRef.current = null;
-      setDragX(0);
+      dragStateRef.current = null;
+      setDragOffset({ x: 0, y: 0 });
       setDragging(false);
       setExitDir(null);
       setReleasing(false);
@@ -135,8 +154,8 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     }
 
     dismissedRef.current = false;
-    dragStartRef.current = null;
-    setDragX(0);
+    dragStateRef.current = null;
+    setDragOffset({ x: 0, y: 0 });
     setDragging(false);
     setExitDir(null);
     setReleasing(false);
@@ -234,7 +253,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
         setSecondsLeft(rem);
         if (elapsedSec >= maxDurationSec) {
           window.clearInterval(intervalId);
-          triggerDismiss(1);
+          triggerDismiss('right');
         }
       } else if (needsLocalLockTick && elapsedSec >= unlockDelaySec) {
         window.clearInterval(intervalId);
@@ -250,10 +269,13 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
         e.preventDefault();
-        triggerDismiss(1);
+        triggerDismiss('right');
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        triggerDismiss(-1);
+        triggerDismiss('left');
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        triggerDismiss('up');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -275,46 +297,127 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       ? Math.max(0, Math.min(100, ((lockTotalSec - lockSecondsLeft) / lockTotalSec) * 100))
       : 100;
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  // Unified flat screen-space pointer handlers on the outer dialog stage so
+  // swiping directly on the 3D-transformed card or playmat NEVER loses hit-testing or capture.
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isInteractiveNow || dismissedRef.current) return;
-    if (performance.now() - previewReadyAtRef.current < 200) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragStartRef.current = { x: e.clientX, time: performance.now(), pointerId: e.pointerId };
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (performance.now() - previewReadyAtRef.current < 160) return;
+    if (dragStateRef.current) return;
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events without active pointer capture support
+    }
+    const now = performance.now();
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: now,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      lastTime: now,
+      vx: 0,
+      vy: 0,
+    };
     setDragging(true);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const start = dragStartRef.current;
-    if (!start || !isInteractiveNow || dismissedRef.current) return;
-    setDragX(e.clientX - start.x);
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || !isInteractiveNow || dismissedRef.current) {
+      return;
+    }
+    const now = performance.now();
+    const dt = Math.max(4, now - drag.lastTime);
+    const instVx = (e.clientX - drag.lastX) / dt;
+    const instVy = (e.clientY - drag.lastY) / dt;
+    drag.vx = drag.vx * 0.45 + instVx * 0.55;
+    drag.vy = drag.vy * 0.45 + instVy * 0.55;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+    drag.lastTime = now;
+
+    setDragOffset({
+      x: e.clientX - drag.startX,
+      y: e.clientY - drag.startY,
+    });
   };
 
-  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
-    const start = dragStartRef.current;
-    if (!start || dismissedRef.current) return;
-    dragStartRef.current = null;
+  const handleStagePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || dismissedRef.current) return;
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+
+    dragStateRef.current = null;
     setDragging(false);
+
     if (!isInteractiveNow) {
-      setDragX(0);
+      setDragOffset({ x: 0, y: 0 });
       return;
     }
 
-    const dx = e.clientX - start.x;
-    const dt = Math.max(16, performance.now() - start.time);
-    const velocity = Math.abs(dx) / dt;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    const totalDist = Math.hypot(dx, dy);
+    const dt = Math.max(16, performance.now() - drag.startTime);
+    const avgVx = dx / dt;
+    const avgVy = dy / dt;
+    const peakVx = Math.abs(drag.vx) > Math.abs(avgVx) ? drag.vx : avgVx;
+    const peakVy = Math.abs(drag.vy) > Math.abs(avgVy) ? drag.vy : avgVy;
 
+    // 1. Horizontal swipe/flick left or right
     if (
-      Math.abs(dx) >= SWIPE_DISMISS_PX ||
-      (Math.abs(dx) >= 36 && velocity >= SWIPE_VELOCITY_PX_PER_MS) ||
-      (Math.abs(dx) < 12 && dt < 320)
+      Math.abs(dx) >= SWIPE_DISMISS_X_PX ||
+      (Math.abs(dx) >= 34 && Math.abs(peakVx) >= SWIPE_VELOCITY_PX_PER_MS)
     ) {
-      triggerDismiss(dx < -12 ? -1 : 1);
-    } else {
-      setDragX(0);
+      triggerDismiss(dx < 0 ? 'left' : 'right');
+      return;
     }
+
+    // 2. Forward / upward flick onto the duel arena
+    if (
+      dy <= -SWIPE_DISMISS_UP_PX ||
+      (dy <= -32 && peakVy <= -SWIPE_VELOCITY_PX_PER_MS)
+    ) {
+      triggerDismiss('up');
+      return;
+    }
+
+    // 3. Clean quick tap anywhere to unleash
+    if (totalDist < 12 && dt < 300) {
+      triggerDismiss('right');
+      return;
+    }
+
+    // Otherwise spring smoothly back onto the playmat
+    setDragOffset({ x: 0, y: 0 });
   };
 
-  // Dramatic 3D camera turn: steep low side-corner angle -> mid-turn slam -> zoomed-in tabletop top view
+  // Project screen-space drag onto the tilted 3D tabletop plane with physical lift & perspective banking
+  const tableDragX = dragOffset.x / TABLETOP_SCALE;
+  const rawTableDragY = dragOffset.y / (TABLETOP_SCALE * TABLETOP_COS_TILT);
+  // Allow full upward flick forward onto the arena, gentle resistance if pulled downward
+  const tableDragY = rawTableDragY > 0 ? rawTableDragY * 0.42 : rawTableDragY * 0.92;
+  const dragMag = Math.hypot(dragOffset.x, dragOffset.y);
+  const dragNorm = clamp(dragMag / 140, 0, 1);
+
+  // Physical lift off the playmat when grabbed/swiped + 3D perspective bank & pitch
+  const liftZ = dragging ? 16 + dragNorm * 42 : 7;
+  const bankY = clamp(dragOffset.x * 0.13, -30, 30);
+  const pitchX = clamp(-dragOffset.y * 0.095, -22, 26);
+  const yawZ = -0.8 + clamp(dragOffset.x * 0.045, -18, 18);
+
+  // Dramatic 3D camera turn + subtle parallax tilt while swiping
   let cameraTransform =
     'rotateX(62deg) rotateY(-32deg) rotateZ(16deg) translate3d(-22px, 42px, -70px) scale(0.76)';
   let cameraTransition = 'transform 880ms cubic-bezier(0.22, 1, 0.36, 1)';
@@ -330,17 +433,25 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       'rotateX(36deg) rotateY(-11deg) rotateZ(5.5deg) translate3d(-5px, 14px, -18px) scale(0.85)';
     cameraTransition = 'transform 440ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'shattered' || stage === 'zoom-in' || stage === 'preview-ready') {
-    cameraTransform =
-      'rotateX(19deg) rotateY(-2.5deg) rotateZ(1deg) translate3d(0, 4px, 0px) scale(0.91)';
+    const parallaxX = stage === 'preview-ready' ? clamp(dragOffset.x * 0.018, -5, 5) : 0;
+    const parallaxY = stage === 'preview-ready' ? clamp(-dragOffset.y * 0.016, -4, 5) : 0;
+    cameraTransform = `rotateX(${(19 + parallaxY).toFixed(2)}deg) rotateY(${(
+      -2.5 + parallaxX
+    ).toFixed(2)}deg) rotateZ(1deg) translate3d(0, 4px, 0px) scale(${TABLETOP_SCALE})`;
     cameraTransition =
-      stage === 'shattered'
-        ? 'transform 760ms cubic-bezier(0.16, 1, 0.3, 1)'
-        : 'transform 900ms cubic-bezier(0.22, 1, 0.36, 1)';
+      stage === 'preview-ready' && dragging
+        ? 'none'
+        : stage === 'shattered'
+          ? 'transform 760ms cubic-bezier(0.16, 1, 0.3, 1)'
+          : stage === 'preview-ready'
+            ? 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)'
+            : 'transform 900ms cubic-bezier(0.22, 1, 0.36, 1)';
   }
 
-  // Physical card lift / slam / settle / on-table slide transform
-  let cardTransform =
-    `translate3d(-32px, 48px, 190px) rotateX(-24deg) rotateY(${showBackFaceFlip ? 198 : 18}deg) rotateZ(-10deg) scale(1.04)`;
+  // Physical card lift / slam / settle / 3D perspective swipe & fling trajectory
+  let cardTransform = `translate3d(-32px, 48px, 190px) rotateX(-24deg) rotateY(${
+    showBackFaceFlip ? 198 : 18
+  }deg) rotateZ(-10deg) scale(1.04)`;
   let cardTransition = 'none';
 
   if (stage === 'lift') {
@@ -356,31 +467,63 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       'translate3d(0, -10px, 6px) rotateX(0deg) rotateY(0deg) rotateZ(-0.8deg) scale(1)';
     cardTransition = 'transform 900ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'preview-ready') {
-    cardTransform =
-      exitDir !== null
-        ? `translate3d(${exitDir * 145}%, -24px, 8px) rotateZ(${exitDir * 11}deg)`
-        : `translate3d(${dragX}px, ${(-10 - Math.abs(dragX) * 0.04).toFixed(1)}px, 7px) rotateZ(${(
-            -0.8 +
-            dragX * 0.032
-          ).toFixed(2)}deg)`;
+    if (exitDir === 'left' || exitDir === 'right') {
+      const sign = exitDir === 'left' ? -1 : 1;
+      cardTransform = `translate3d(${sign * 165}%, ${(tableDragY - 36).toFixed(
+        1,
+      )}px, 92px) rotateX(14deg) rotateY(${sign * 36}deg) rotateZ(${sign * 17}deg) scale(0.92)`;
+    } else if (exitDir === 'up') {
+      cardTransform = `translate3d(${(tableDragX * 1.25).toFixed(
+        1,
+      )}px, -155%, 145px) rotateX(40deg) rotateY(${clamp(dragOffset.x * 0.08, -16, 16).toFixed(
+        1,
+      )}deg) rotateZ(${clamp(dragOffset.x * 0.03, -10, 10).toFixed(1)}deg) scale(0.84)`;
+    } else {
+      cardTransform = `translate3d(${tableDragX.toFixed(1)}px, ${(-10 + tableDragY).toFixed(
+        1,
+      )}px, ${liftZ.toFixed(1)}px) rotateX(${pitchX.toFixed(2)}deg) rotateY(${bankY.toFixed(
+        2,
+      )}deg) rotateZ(${yawZ.toFixed(2)}deg) scale(${(1 + dragNorm * 0.03).toFixed(3)})`;
+    }
     cardTransition = dragging
       ? 'none'
-      : 'transform 240ms cubic-bezier(0.16, 1, 0.3, 1)';
+      : 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)';
   }
 
-  // Contact shadow tracks the card physically across the tabletop (GPU transform & opacity only)
+  // Contact shadow tracks the lifted card physically across the felt playmat
+  const shadowLiftOffsetX = dragging ? bankY * 0.45 : 0;
+  const shadowLiftOffsetY = dragging ? 10 + dragNorm * 18 : 0;
+  const shadowScale = dragging ? 1.0 + dragNorm * 0.1 : 0.98;
   const shadowTransform =
     stage === 'entry'
       ? 'translate3d(-24px, 54px, -12px) scale(0.88)'
       : stage === 'lift'
         ? 'translate3d(-14px, 34px, -12px) scale(0.90)'
         : stage === 'preview-ready'
-          ? exitDir !== null
-            ? `translate3d(${exitDir * 145}%, -4px, -12px) scale(0.98)`
-            : `translate3d(${dragX}px, -4px, -12px) scale(0.98)`
+          ? exitDir === 'left' || exitDir === 'right'
+            ? `translate3d(${exitDir === 'left' ? -165 : 165}%, 8px, -12px) scale(1.06)`
+            : exitDir === 'up'
+              ? `translate3d(${(tableDragX * 1.1).toFixed(1)}px, -145%, -12px) scale(0.92)`
+              : `translate3d(${(tableDragX + shadowLiftOffsetX).toFixed(1)}px, ${(
+                  -4 +
+                  tableDragY +
+                  shadowLiftOffsetY
+                ).toFixed(1)}px, -12px) rotateZ(${(yawZ * 0.7).toFixed(2)}deg) scale(${shadowScale.toFixed(
+                  3,
+                )})`
           : 'translate3d(0px, -4px, -12px) scale(0.98)';
   const shadowOpacity =
-    stage === 'shattered' ? 0 : stage === 'entry' || stage === 'lift' ? 0.56 : 0.44;
+    stage === 'shattered' || exitDir !== null
+      ? 0
+      : stage === 'entry' || stage === 'lift'
+        ? 0.56
+        : dragging
+          ? Math.max(0.2, 0.42 - dragNorm * 0.18)
+          : 0.44;
+
+  // Dynamic specular sheen across the tilted card face while swiping in 3D perspective
+  const sheenOpacity = stage === 'preview-ready' && dragging ? clamp(dragNorm * 0.34, 0, 0.34) : 0;
+  const sheenAngle = 115 + bankY * 1.6 - pitchX * 1.2;
 
   const deckBackBg = isCrimsonCaster ? 'bg-[#2b1014]' : 'bg-[#0f1d3a]';
   const deckHeaderBg = isCrimsonCaster ? 'bg-[#d62828]' : 'bg-[#1d4ed8]';
@@ -394,8 +537,8 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       : lockSecondsLeft > 0
         ? `LOCKED · ${lockSecondsLeft}S`
         : hasTimer
-          ? `← SLIDE CARD ON TABLE · ${secondsLeft}S →`
-          : '← SLIDE CARD ON TABLE TO UNLEASH →';
+          ? `← SWIPE OR FLICK CARD · ${secondsLeft}S →`
+          : '← SWIPE OR FLICK CARD TO UNLEASH →';
 
   return (
     <div
@@ -403,29 +546,30 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`Playing Card: ${data.spellName}`}
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden p-3 select-none"
+      onPointerDown={handleStagePointerDown}
+      onPointerMove={handleStagePointerMove}
+      onPointerUp={handleStagePointerEnd}
+      onPointerCancel={handleStagePointerEnd}
+      className={`fixed inset-0 z-50 flex items-center justify-center overflow-hidden p-3 select-none touch-none ${
+        isInteractiveNow ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'
+      }`}
       style={{ perspective: '920px' }}
     >
       {/* Lightweight atmospheric wooden/felt tabletop backdrop (no blur filters) */}
       <div
-        className="absolute inset-0 transition-opacity duration-200 ease-out"
+        className="pointer-events-none absolute inset-0 transition-opacity duration-200 ease-out"
         style={{
           opacity: exitDir !== null ? 0 : 1,
           background: isCrimsonCaster
             ? 'repeating-linear-gradient(90deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 2px, transparent 2px, transparent 74px), radial-gradient(circle at 50% 44%, #3c1c20 0%, #171316 62%, #09090b 100%)'
             : 'repeating-linear-gradient(90deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 2px, transparent 2px, transparent 74px), radial-gradient(circle at 50% 44%, #182745 0%, #11131a 62%, #09090b 100%)',
         }}
-        onClick={() => {
-          if (isInteractiveNow && performance.now() - previewReadyAtRef.current >= 220) {
-            triggerDismiss(1);
-          }
-        }}
       />
 
       {/* Tabletop Shake Wrapper */}
       <div
         key={`shake-${impactShakeKey}`}
-        className={`relative flex items-center justify-center w-full h-full ${
+        className={`pointer-events-none relative flex items-center justify-center w-full h-full ${
           impactShakeKey > 0 ? 'animate-table-slam-shake' : ''
         }`}
         style={{ transformStyle: 'preserve-3d' }}
@@ -440,15 +584,9 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             willChange: 'transform',
           }}
         >
-          {/* Rounded Duel Playmat resting underneath the card (crisp pixel edges, no 60px blur shadows) */}
+          {/* Rounded Duel Playmat resting underneath the card */}
           <div
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerEnd}
-            onPointerCancel={handlePointerEnd}
-            className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(92vw,394px)] h-[min(138vw,620px)] rounded-[22px] border-[4px] ${
-              isInteractiveNow ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'
-            }`}
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(92vw,394px)] h-[min(138vw,620px)] rounded-[22px] border-[4px]"
             style={{
               transform: 'translateZ(-16px)',
               borderColor: isCrimsonCaster ? '#d62828' : '#1d4ed8',
@@ -529,7 +667,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             <div className="w-[112px] h-[158px]" />
           </div>
 
-          {/* Pre-feathered Contact Shadow (zero filter: blur — 100% GPU transform & opacity) */}
+          {/* Pre-feathered Contact Shadow (tracks lifted card across the 3D playmat) */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -inset-2 rounded-[14px]"
@@ -580,7 +718,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             </>
           )}
 
-          {/* Physical Spell Card lying on the Tabletop (no bolted footer/chrome) */}
+          {/* Physical Spell Card lying on the Tabletop */}
           <div
             className="relative"
             style={{
@@ -597,15 +735,23 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                 tabletopMode
                 showFooter={false}
                 showProgressBar={false}
-                className={
-                  !isInteractiveNow ? 'cursor-default' : dragging ? 'cursor-grabbing' : 'cursor-grab'
-                }
                 style={{ opacity: stage === 'shattered' ? 0 : 1 }}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerEnd}
-                onPointerCancel={handlePointerEnd}
               />
+
+              {/* Perspective tilt highlight sheen while swiping the lifted card */}
+              {stage === 'preview-ready' && !data.shattered && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-20"
+                  style={{
+                    opacity: sheenOpacity,
+                    background: `linear-gradient(${sheenAngle.toFixed(
+                      1,
+                    )}deg, transparent 22%, rgba(255,255,255,0.68) 49%, ${accentColor}88 55%, transparent 78%)`,
+                    transition: dragging ? 'none' : 'opacity 200ms ease-out',
+                  }}
+                />
+              )}
 
               {/* Lightweight opacity-only charge sheen for caster card entry */}
               {!isSealedBack && stage === 'lift' && (
@@ -619,7 +765,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
               )}
             </div>
 
-            {/* Static 3D Back Face for Online Opponent Unseal Flip (pure GPU transform, zero extra canvas) */}
+            {/* Static 3D Back Face for Online Opponent Unseal Flip */}
             {isSealedBack && (
               <div
                 aria-hidden="true"

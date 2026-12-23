@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { LogOut, Wifi } from 'lucide-react';
+import { ARENA_LAUNCH_MS, ARENA_RESUME_MS } from '../engine/arenaRunway';
 import { retroAudio } from '../engine/audio';
 import type { GlyphRecognizer } from '../engine/glyphRecognizer';
 import { resolveGlyph, shouldPopupErrorLive } from '../engine/glyphResolver';
@@ -616,7 +617,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             setFrozenFighters(null);
             setReactionControlsReady(true);
             setArenaPlaybackActive(false);
-          }, 680);
+          }, ARENA_LAUNCH_MS + 40);
         });
         return;
       }
@@ -961,6 +962,76 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     }
 
     // Standard unopposed hit (no standing wall)
+    const hasStage2 = Boolean(ev.contender.stage2Form && !ev.blockedByWall && ev.damage > 0);
+    if (!ev.blockedByWall && ev.damage > 0) {
+      // Hold pre-hit HP while Stage 1 streaks from hover into target
+      setFrozenFighters([
+        { ...prevArenaFightersRef.current[0] },
+        { ...prevArenaFightersRef.current[1] },
+      ]);
+      setActionVisual({
+        id: `hit-${ev.seq}`,
+        caster: ev.attackerSeat,
+        target: ev.defenderSeat,
+        element: ev.contender.element,
+        mode: ev.contender.mode,
+        stage1Form: ev.contender.stage1Form,
+        stage2Form: ev.contender.stage2Form,
+        phase: 'resuming-impact',
+        recoilOffset: 0,
+      });
+
+      const impactAt = ARENA_RESUME_MS;
+      schedule(() => {
+        setActionVisual((prev) => (prev ? { ...prev, phase: 'impact' } : null));
+        retroAudio.playImpact();
+        if (!hasStage2) {
+          setFrozenFighters(null);
+          const label =
+            ev.stunSec > 0
+              ? `-${ev.damage} (-${formatSecondsShort(ev.stunSec)} STUN)`
+              : `-${ev.damage}`;
+          pushHitFloat(ev.defenderSeat, label, '#d62828', 1450);
+          triggerDefenderHitReaction(Date.now());
+          return;
+        }
+        // When Stage 2 is present, show Stage 1 impact reaction first, then fly Stage 2 in before final HP drop!
+        triggerDefenderHitReaction(Date.now());
+      }, impactAt);
+
+      if (hasStage2) {
+        schedule(() => {
+          retroAudio.playConjure();
+          setTransientCaption(
+            `Stage 2 · ${FORM_SPECS[ev.contender.stage2Form!].displayLabel}`,
+          );
+          setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2-approach' } : null));
+        }, impactAt + 520);
+        schedule(() => {
+          retroAudio.playCast();
+        }, impactAt + 740);
+        schedule(() => {
+          setFrozenFighters(null);
+          retroAudio.playStage2();
+          setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2' } : null));
+          const label =
+            ev.stunSec > 0
+              ? `-${ev.damage} (-${formatSecondsShort(ev.stunSec)} STUN)`
+              : `-${ev.damage}`;
+          pushHitFloat(ev.defenderSeat, label, '#d62828', 1500);
+          triggerDefenderHitReaction(Date.now());
+        }, impactAt + 1060);
+      }
+
+      schedule(() => {
+        setActionVisual(null);
+        setTransientCaption(null);
+        setFrozenFighters(null);
+        setArenaPlaybackActive(false);
+      }, hasStage2 ? impactAt + 2050 : impactAt + 1550);
+      return;
+    }
+
     setFrozenFighters(null);
     setActionVisual({
       id: `hit-${ev.seq}`,
@@ -977,14 +1048,6 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     if (ev.blockedByWall) {
       retroAudio.playClashNullify();
       setTransientCaption('STANDING WALL NULLIFIED ATTACK!');
-    } else if (ev.damage > 0) {
-      retroAudio.playImpact();
-      const label =
-        ev.stunSec > 0
-          ? `-${ev.damage} (-${formatSecondsShort(ev.stunSec)} STUN)`
-          : `-${ev.damage}`;
-      pushHitFloat(ev.defenderSeat, label, '#d62828', 1450);
-      triggerDefenderHitReaction(Date.now());
     }
 
     schedule(() => {

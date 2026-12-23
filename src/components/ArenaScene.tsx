@@ -1,5 +1,19 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ELEMENT_VISUALS, FORM_SPECS, formatSecondsShort } from '../engine/sigilRegistry';
+import {
+  ARENA_LAUNCH_MS,
+  ARENA_RESUME_MS,
+  ARENA_RUNWAY_SPAN,
+  clampCameraScroll,
+  easeOutQuad,
+  evalLaunchSurgeU,
+  getClashRunwayPoints,
+  getDefaultMageWorldX,
+  getMaxCameraScroll,
+  getRunwayWidth,
+  getSpellRunwayPoints,
+  type ArenaCameraState,
+} from '../engine/arenaRunway';
 import type {
   ActiveStatusEffect,
   ClashContender,
@@ -11,6 +25,7 @@ import type {
 } from '../engine/types';
 import { ExpandableText } from './ExpandableText';
 import { PixiArenaFx } from './PixiArenaFx';
+import { SpellStudioArenaLayer } from './SpellStudioArenaLayer';
 import {
   ElementPixelIcon,
   FullscreenPixelIcon,
@@ -59,6 +74,7 @@ export interface ArenaActionVisual {
     | 'resuming-impact'
     | 'impact'
     | 'wave-sustain'
+    | 'stage2-approach'
     | 'stage2'
     | 'stationary-pulse'
     | 'fizzle'
@@ -247,9 +263,271 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   onRestart,
   onGoHome,
 }) => {
+  const viewportRef = useRef<HTMLElement | null>(null);
   const cameraLayerRef = useRef<HTMLDivElement | null>(null);
+  const parallaxSkyRef = useRef<HTMLDivElement | null>(null);
+  const worldTrackRef = useRef<HTMLDivElement | null>(null);
   const mageLRef = useRef<HTMLDivElement | null>(null);
   const mageRRef = useRef<HTMLDivElement | null>(null);
+  const [threeVfxReady, setThreeVfxReady] = useState(true);
+
+  const cameraRef = useRef<ArenaCameraState>({
+    scrollPx: 0,
+    targetScrollPx: 0,
+    viewW: 960,
+    viewH: 540,
+    runwayW: 960 * ARENA_RUNWAY_SPAN,
+    p0WorldX: getDefaultMageWorldX(0, 960),
+    p1WorldX: getDefaultMageWorldX(1, 960),
+  });
+
+  // Live refs for the 60fps side-scrolling camera controller (zero React re-renders)
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const activePlayerRef = useRef(activePlayer);
+  activePlayerRef.current = activePlayer;
+  const castingPlayerRef = useRef(castingPlayer);
+  castingPlayerRef.current = castingPlayer;
+  const hitPlayerRef = useRef(hitPlayer);
+  hitPlayerRef.current = hitPlayer;
+  const hideCharsRef = useRef(hideCharacters);
+  hideCharsRef.current = hideCharacters;
+  const actionRef = useRef(actionVisual);
+  actionRef.current = actionVisual;
+  const clashRef = useRef(clashVisual);
+  clashRef.current = clashVisual;
+  const floatingTextsRef = useRef(floatingTexts);
+  floatingTextsRef.current = floatingTexts;
+  const nextTurnOpenRef = useRef(nextTurnPrompt.open);
+  nextTurnOpenRef.current = nextTurnPrompt.open;
+
+  const lastFocusedSideRef = useRef<0 | 1>(activePlayer);
+  const wasActiveRef = useRef(false);
+  const lastActionKeyRef = useRef('');
+  const lastClashKeyRef = useRef('');
+  const camPhaseStartRef = useRef({
+    launch: performance.now(),
+    resume: performance.now(),
+    stage2: performance.now(),
+    clash: performance.now(),
+  });
+
+  useEffect(() => {
+    const key = actionVisual ? `${actionVisual.id}-${actionVisual.phase}` : '';
+    if (key === lastActionKeyRef.current) return;
+    lastActionKeyRef.current = key;
+    if (!actionVisual) return;
+
+    const now = performance.now();
+    if (actionVisual.phase === 'launching') {
+      camPhaseStartRef.current.launch = now;
+    } else if (actionVisual.phase === 'resuming-impact') {
+      camPhaseStartRef.current.resume = now;
+    } else if (actionVisual.phase === 'stage2-approach') {
+      camPhaseStartRef.current.stage2 = now;
+    }
+
+    if (
+      actionVisual.phase === 'impact' ||
+      actionVisual.phase === 'wave-sustain' ||
+      actionVisual.phase === 'stage2-approach' ||
+      actionVisual.phase === 'stage2'
+    ) {
+      lastFocusedSideRef.current = actionVisual.target;
+    } else if (actionVisual.phase === 'spawning' || actionVisual.phase === 'stationary-pulse') {
+      lastFocusedSideRef.current = actionVisual.caster;
+    }
+  }, [actionVisual]);
+
+  useEffect(() => {
+    const key = clashVisual ? `${clashVisual.id}-${clashVisual.phase}` : '';
+    if (key === lastClashKeyRef.current) return;
+    lastClashKeyRef.current = key;
+    if (clashVisual) {
+      camPhaseStartRef.current.clash = performance.now();
+    }
+  }, [clashVisual]);
+
+  useEffect(() => {
+    if (hitPlayer !== null) {
+      lastFocusedSideRef.current = hitPlayer;
+    }
+  }, [hitPlayer]);
+
+  useEffect(() => {
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const stepCamera = () => {
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const vp = viewportRef.current;
+      const worldEl = worldTrackRef.current;
+      const skyEl = parallaxSkyRef.current;
+      const cam = cameraRef.current;
+
+      if (vp) {
+        const vw = Math.max(1, vp.clientWidth);
+        const vh = Math.max(1, vp.clientHeight);
+        const prevVw = cam.viewW;
+        cam.viewW = vw;
+        cam.viewH = vh;
+        cam.runwayW = getRunwayWidth(vw);
+        if (Math.abs(prevVw - vw) > 1 && prevVw > 1) {
+          cam.scrollPx = Math.max(0, Math.min(getMaxCameraScroll(vw), (cam.scrollPx / prevVw) * vw));
+        }
+
+        const ml = mageLRef.current;
+        const mr = mageRRef.current;
+        cam.p0WorldX =
+          !hideCharsRef.current && ml && ml.offsetWidth > 0
+            ? ml.offsetLeft + ml.offsetWidth * 0.5
+            : getDefaultMageWorldX(0, vw);
+        cam.p1WorldX =
+          !hideCharsRef.current && mr && mr.offsetWidth > 0
+            ? mr.offsetLeft + mr.offsetWidth * 0.5
+            : getDefaultMageWorldX(1, vw);
+
+        const maxScroll = getMaxCameraScroll(vw);
+        const act = actionRef.current;
+        const cl = clashRef.current;
+
+        let targetScroll = lastFocusedSideRef.current === 0 ? 0 : maxScroll;
+        let dampLambda = 7.5;
+
+        if (cl) {
+          const clPts = getClashRunwayPoints(
+            cl.incoming.casterId,
+            cl.incoming.mode,
+            cl.counter.casterId,
+            cl.counter.mode,
+            vw,
+            cam.p0WorldX,
+            cam.p1WorldX,
+            hideCharsRef.current,
+          );
+          const elapsed = Math.max(0, now - camPhaseStartRef.current.clash);
+          if (cl.phase === 'counter-manifest') {
+            targetScroll =
+              cl.counter.mode === 'STATIONARY'
+                ? cl.counter.casterId === 0
+                  ? 0
+                  : maxScroll
+                : clampCameraScroll(clPts.ctrStartX, vw);
+            dampLambda = 8.5;
+          } else if (cl.phase === 'resolve-breach' || cl.phase === 'resolve-surge') {
+            const isIncWin = cl.resolution.winnerSide === 'incoming';
+            const winDir = isIncWin ? clPts.incDir : clPts.ctrDir;
+            const winTargetX = winDir > 0 ? cam.p1WorldX : cam.p0WorldX;
+            const u = easeOutQuad(Math.min(1, elapsed / 800));
+            const wx = clPts.clashX + (winTargetX - clPts.clashX) * u;
+            targetScroll = clampCameraScroll(wx + winDir * vw * 0.14, vw);
+            dampLambda = 13.0;
+          } else {
+            targetScroll = clampCameraScroll(clPts.clashX, vw);
+            dampLambda = 10.0;
+          }
+        } else if (act && act.phase !== 'idle' && act.phase !== 'fizzle') {
+          const pts = getSpellRunwayPoints(
+            act.caster,
+            act.target,
+            act.mode,
+            vw,
+            cam.p0WorldX,
+            cam.p1WorldX,
+            hideCharsRef.current,
+          );
+
+          if (act.phase === 'spawning') {
+            targetScroll =
+              act.mode === 'STATIONARY'
+                ? act.caster === 0
+                  ? 0
+                  : maxScroll
+                : clampCameraScroll(pts.fromX + pts.dir * vw * 0.24, vw);
+            dampLambda = 9.0;
+          } else if (act.phase === 'stationary-pulse') {
+            targetScroll = act.caster === 0 ? 0 : maxScroll;
+            dampLambda = 8.0;
+          } else if (act.phase === 'launching') {
+            const elapsed = Math.max(0, now - camPhaseStartRef.current.launch);
+            const surgeU = evalLaunchSurgeU(elapsed, ARENA_LAUNCH_MS);
+            const spellX = pts.fromX + (pts.hoverX - pts.fromX) * surgeU;
+            // Lead ahead slightly in direction of travel so the runway opens in front of the spell
+            targetScroll = clampCameraScroll(spellX + pts.dir * vw * 0.14, vw);
+            dampLambda = 12.5;
+          } else if (act.phase === 'hover') {
+            targetScroll = clampCameraScroll(pts.hoverX + pts.dir * vw * 0.06, vw);
+            dampLambda = 8.0;
+          } else if (act.phase === 'resuming-impact') {
+            const elapsed = Math.max(0, now - camPhaseStartRef.current.resume);
+            const u = Math.min(1, elapsed / ARENA_RESUME_MS);
+            const spellX = pts.hoverX + (pts.toX - pts.hoverX) * (u * u);
+            targetScroll = clampCameraScroll(spellX + pts.dir * vw * 0.16, vw);
+            dampLambda = 14.5;
+          } else if (act.phase === 'stage2-approach') {
+            const elapsed = Math.max(0, now - camPhaseStartRef.current.stage2);
+            if (elapsed < 220) {
+              targetScroll = clampCameraScroll(pts.toX - pts.dir * vw * 0.22, vw);
+              dampLambda = 9.5;
+            } else {
+              targetScroll = act.target === 0 ? 0 : maxScroll;
+              dampLambda = 14.0;
+            }
+          } else {
+            // impact, wave-sustain, stage2
+            targetScroll = act.target === 0 ? 0 : maxScroll;
+            dampLambda = 12.0;
+          }
+        } else {
+          // Idle / reaction / between turns
+          if (hitPlayerRef.current !== null) {
+            targetScroll = hitPlayerRef.current === 0 ? 0 : maxScroll;
+          } else if (castingPlayerRef.current !== null) {
+            targetScroll = castingPlayerRef.current === 0 ? 0 : maxScroll;
+          } else if (floatingTextsRef.current.length > 0) {
+            const latestTarget =
+              floatingTextsRef.current[floatingTextsRef.current.length - 1].target;
+            targetScroll = latestTarget === 0 ? 0 : maxScroll;
+          } else if (nextTurnOpenRef.current) {
+            targetScroll = lastFocusedSideRef.current === 0 ? 0 : maxScroll;
+          } else {
+            targetScroll = activePlayerRef.current === 0 ? 0 : maxScroll;
+            lastFocusedSideRef.current = activePlayerRef.current;
+          }
+          dampLambda = 6.5;
+        }
+
+        cam.targetScrollPx = Math.max(0, Math.min(maxScroll, targetScroll));
+
+        // Snap immediately when first entering Arena so the camera starts cleanly on the caster
+        if (activeRef.current && !wasActiveRef.current) {
+          cam.scrollPx = cam.targetScrollPx;
+        } else {
+          const alpha = 1 - Math.exp(-dampLambda * dt);
+          cam.scrollPx += (cam.targetScrollPx - cam.scrollPx) * alpha;
+          if (Math.abs(cam.targetScrollPx - cam.scrollPx) < 0.25) {
+            cam.scrollPx = cam.targetScrollPx;
+          }
+        }
+        wasActiveRef.current = activeRef.current;
+
+        if (worldEl) {
+          worldEl.style.transform = `translate3d(${-cam.scrollPx.toFixed(2)}px, 0, 0)`;
+        }
+        if (skyEl) {
+          skyEl.style.transform = `translate3d(${(-cam.scrollPx * 0.36).toFixed(2)}px, 0, 0)`;
+        }
+      }
+
+      rafId = requestAnimationFrame(stepCamera);
+    };
+
+    rafId = requestAnimationFrame(stepCamera);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
 
   useEffect(() => {
     const el = cameraLayerRef.current;
@@ -339,8 +617,8 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
     selfFighter.activeWall?.contender?.baseClashPower ?? selfFighter.wardShield;
 
   return (
-    <section className="relative w-full h-full overflow-clip bg-white select-none">
-      {/* Camera Shake Layer: wraps sky, castle, ground, wizards, PixiJS WebGL FX, and crimson impact flash */}
+    <section ref={viewportRef} className="relative w-full h-full overflow-clip bg-white select-none">
+      {/* Camera Shake Layer: wraps parallax sky, long scrolling runway, wizards, PixiJS FX, 3D Spell Studio VFX & impact flash */}
       <div ref={cameraLayerRef} className="absolute inset-0 will-change-transform">
         {flashArena && (
           <div
@@ -349,46 +627,62 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           />
         )}
 
-        {/* Retro Pixel Sky + Castle */}
-        <svg
-          className="absolute inset-0 w-full h-full"
-          viewBox="0 0 400 300"
-          preserveAspectRatio="xMidYMax slice"
+        {/* Parallax Distant Sky + Clouds + Wide Horizon Castles (scrolls at 0.36x camera speed) */}
+        <div
+          ref={parallaxSkyRef}
           aria-hidden="true"
+          className="pointer-events-none absolute top-0 bottom-[38%] left-0 will-change-transform"
+          style={{ width: `${Math.round((1 + (ARENA_RUNWAY_SPAN - 1) * 0.36) * 100)}%` }}
         >
-          <g fill="#ececec">
-            <rect x="30" y="40" width="60" height="12" />
-            <rect x="42" y="30" width="36" height="12" />
-            <rect x="18" y="52" width="84" height="8" />
-            <rect x="260" y="70" width="70" height="12" />
-            <rect x="274" y="60" width="40" height="12" />
-            <rect x="248" y="82" width="94" height="8" />
-          </g>
-          <g fill="#dedede" transform="translate(0,-24)">
-            <rect x="150" y="150" width="14" height="54" />
-            <rect x="146" y="142" width="22" height="10" />
-            <rect x="170" y="170" width="40" height="34" />
-            <rect x="176" y="164" width="8" height="6" />
-            <rect x="196" y="164" width="8" height="6" />
-            <rect x="214" y="156" width="14" height="48" />
-            <rect x="210" y="148" width="22" height="10" />
-            <rect x="180" y="184" width="12" height="20" fill="#cfcfcf" />
-          </g>
-        </svg>
+          <svg
+            className="w-full h-full"
+            viewBox="0 0 900 220"
+            preserveAspectRatio="xMidYMax slice"
+          >
+            {/* Layered retro pixel clouds spread across the wide sky */}
+            <g fill="#ececec">
+              <rect x="44" y="34" width="66" height="12" />
+              <rect x="58" y="24" width="38" height="12" />
+              <rect x="30" y="46" width="92" height="8" />
 
-        {/* Ground */}
-        <div className="absolute left-0 right-0 top-[calc(62%+4px)] bottom-0 bg-[#e9e9e9]">
-          <svg className="w-full h-full" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <pattern id="arena-dots" width="24" height="16" patternUnits="userSpaceOnUse">
-                <rect x="4" y="4" width="4" height="4" fill="#bdbdbd" />
-                <rect x="16" y="12" width="4" height="4" fill="#bdbdbd" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#arena-dots)" />
+              <rect x="278" y="56" width="76" height="12" />
+              <rect x="294" y="46" width="44" height="12" />
+              <rect x="262" y="68" width="104" height="8" />
+
+              <rect x="524" y="32" width="72" height="12" />
+              <rect x="540" y="22" width="40" height="12" />
+              <rect x="510" y="44" width="98" height="8" />
+
+              <rect x="748" y="60" width="74" height="12" />
+              <rect x="764" y="50" width="42" height="12" />
+              <rect x="734" y="72" width="98" height="8" />
+            </g>
+
+            {/* Distant pixel flank watchtowers + grand central duel citadel */}
+            <g fill="#e4e4e4">
+              {/* Left flank outpost */}
+              <rect x="130" y="156" width="16" height="64" />
+              <rect x="126" y="148" width="24" height="10" />
+              <rect x="150" y="176" width="28" height="44" />
+
+              {/* Right flank outpost */}
+              <rect x="742" y="156" width="16" height="64" />
+              <rect x="738" y="148" width="24" height="10" />
+              <rect x="710" y="176" width="28" height="44" />
+            </g>
+
+            <g fill="#dedede">
+              <rect x="404" y="138" width="16" height="82" />
+              <rect x="400" y="128" width="24" height="12" />
+              <rect x="426" y="162" width="48" height="58" />
+              <rect x="434" y="154" width="10" height="8" />
+              <rect x="456" y="154" width="10" height="8" />
+              <rect x="480" y="144" width="16" height="76" />
+              <rect x="476" y="134" width="24" height="12" />
+              <rect x="442" y="182" width="16" height="38" fill="#cfcfcf" />
+            </g>
           </svg>
         </div>
-        <div className="absolute left-0 right-0 top-[62%] h-[4px] bg-[#111]" />
 
         {/* Minimized Active Player Health Bar (Hidden in character-free Clash Cinema) */}
         {!hideCharacters && (
@@ -566,44 +860,71 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           </div>
         )}
 
-        {/* Arena Playfield */}
-        <div className="absolute inset-0">
-          {/* Edge Floating Text Anchor for Active Off-Screen Caster */}
-          <div
-            className={`pointer-events-none absolute top-[28%] z-30 ${
-              activePlayer === 0 ? 'left-3 sm:left-8' : 'right-3 sm:right-8'
-            }`}
-          >
-            {floatingTexts
-              .filter((ft) => ft.target === activePlayer)
-              .map((ft) => (
+        {/* Long-Runway Side-Scrolling World Track (260% wide: ground, distance pillars, both wizards) */}
+        <div
+          ref={worldTrackRef}
+          className="absolute inset-y-0 left-0 will-change-transform"
+          style={{ width: `${Math.round(ARENA_RUNWAY_SPAN * 100)}%` }}
+        >
+          {/* Scrolling Pixel Ground Plane */}
+          <div className="absolute left-0 right-0 top-[calc(62%+4px)] bottom-0 bg-[#e9e9e9]">
+            <svg className="w-full h-full" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <pattern id="arena-dots" width="24" height="16" patternUnits="userSpaceOnUse">
+                  <rect x="4" y="4" width="4" height="4" fill="#bdbdbd" />
+                  <rect x="16" y="12" width="4" height="4" fill="#bdbdbd" />
+                </pattern>
+              </defs>
+              <rect width="100%" height="100%" fill="url(#arena-dots)" />
+            </svg>
+          </div>
+          <div className="absolute left-0 right-0 top-[62%] h-[4px] bg-[#111]" />
+
+          {/* Crisp Retro Pixel Runway Landmarks & Distance Stones (emphasizes camera speed while tracking spells) */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+            {[20, 35, 50, 65, 80].map((pct) => {
+              const isCenter = pct === 50;
+              return (
                 <div
-                  key={ft.id}
-                  className={`animate-dmg-float-pop-edge absolute ${
-                    activePlayer === 0 ? 'left-0 origin-bottom-left' : 'right-0 origin-bottom-right'
-                  } whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[28px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate`}
-                  style={{
-                    color: ft.color,
-                    animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
-                  }}
+                  key={pct}
+                  className="absolute bottom-[38%] -translate-x-1/2 flex flex-col items-center"
+                  style={{ left: `${pct}%` }}
                 >
-                  {ft.text}
+                  <div
+                    className={`border-2 border-[#111]/35 bg-[#dcdcdc] ${
+                      isCenter ? 'w-5 h-7' : 'w-3 h-4'
+                    }`}
+                  />
+                  <div
+                    className={`bg-[#111]/25 ${isCenter ? 'w-9 h-[3px] mt-0.5' : 'w-5 h-[2px] mt-0.5'}`}
+                  />
                 </div>
-              ))}
+              );
+            })}
+            {[16, 28, 42, 58, 72, 84].map((pct) => (
+              <div
+                key={`ground-mark-${pct}`}
+                className="absolute top-[69%] -translate-x-1/2 flex items-center gap-1.5 opacity-45"
+                style={{ left: `${pct}%` }}
+              >
+                <span className="block w-3 h-1 bg-[#737373]" />
+                <span className="block w-1.5 h-1 bg-[#111]" />
+                <span className="block w-3 h-1 bg-[#737373]" />
+              </div>
+            ))}
           </div>
 
-          {/* Player 1 Wizard (anchored very close to left edge so incoming pheno hovers mid-screen) */}
+          {/* Player 1 Wizard (far-left end of the long runway) */}
           <div
             ref={mageLRef}
-            className={`absolute bottom-[38%] flex flex-col items-center gap-1 transition-all duration-300 ${
-              hideCharacters || activePlayer === 0
-                ? '-left-[180px] opacity-0 pointer-events-none'
-                : 'left-[3%] sm:left-[5%]'
+            className={`absolute bottom-[38%] flex flex-col items-center gap-1 transition-opacity duration-300 ${
+              hideCharacters
+                ? 'opacity-0 pointer-events-none left-[1.6%] sm:left-[2.3%]'
+                : 'left-[1.6%] sm:left-[2.3%]'
             }`}
             style={{
               transform:
                 !hideCharacters &&
-                activePlayer !== 0 &&
                 actionVisual &&
                 actionVisual.caster === 0 &&
                 actionVisual.recoilOffset !== 0
@@ -611,7 +932,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                   : undefined,
             }}
           >
-            {!hideCharacters && activePlayer !== 0 && (
+            {!hideCharacters && (
               <div className="pointer-events-none absolute bottom-full left-0 z-30 mb-3 sm:mb-4">
                 {floatingTexts
                   .filter((ft) => ft.target === 0)
@@ -653,18 +974,17 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             </div>
           </div>
 
-          {/* Player 2 Wizard (anchored very close to right edge so incoming pheno hovers mid-screen) */}
+          {/* Player 2 Wizard (far-right end of the long runway) */}
           <div
             ref={mageRRef}
-            className={`absolute bottom-[38%] flex flex-col items-center gap-1 transition-all duration-300 ${
-              hideCharacters || activePlayer === 1
-                ? '-right-[180px] opacity-0 pointer-events-none'
-                : 'right-[3%] sm:right-[5%]'
+            className={`absolute bottom-[38%] flex flex-col items-center gap-1 transition-opacity duration-300 ${
+              hideCharacters
+                ? 'opacity-0 pointer-events-none right-[1.6%] sm:right-[2.3%]'
+                : 'right-[1.6%] sm:right-[2.3%]'
             }`}
             style={{
               transform:
                 !hideCharacters &&
-                activePlayer !== 1 &&
                 actionVisual &&
                 actionVisual.caster === 1 &&
                 actionVisual.recoilOffset !== 0
@@ -672,7 +992,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                   : undefined,
             }}
           >
-            {!hideCharacters && activePlayer !== 1 && (
+            {!hideCharacters && (
               <div className="pointer-events-none absolute bottom-full right-0 z-30 mb-3 sm:mb-4">
                 {floatingTexts
                   .filter((ft) => ft.target === 1)
@@ -713,8 +1033,11 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
               </div>
             </div>
           </div>
+        </div>
 
-          {/* PixiJS v8 WebGL Arena FX Layer */}
+        {/* Viewport-Sized WebGL FX Layers (synchronized to cameraRef.current.scrollPx every frame) */}
+        <div className="pointer-events-none absolute inset-0">
+          {/* PixiJS v8 WebGL Arena FX Layer (Ground Shadows, Bursts & Character Status Overlays + 2D Fallback) */}
           <PixiArenaFx
             active={active}
             fighters={fighters}
@@ -725,6 +1048,22 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             wizardReactions={wizardReactions}
             mageLRef={mageLRef}
             mageRRef={mageRRef}
+            cameraRef={cameraRef}
+            renderSpells={!threeVfxReady}
+          />
+
+          {/* Spell Studio 3D Pixel VFX Layer (Dual-Shell Displaced Shaders, Hex Summon Rings, Palette Quantization) */}
+          <SpellStudioArenaLayer
+            active={active}
+            fighters={fighters}
+            activePlayer={activePlayer}
+            actionVisual={actionVisual}
+            clashVisual={clashVisual}
+            hideCharacters={hideCharacters}
+            mageLRef={mageLRef}
+            mageRRef={mageRRef}
+            cameraRef={cameraRef}
+            onReadyChange={setThreeVfxReady}
           />
         </div>
       </div>

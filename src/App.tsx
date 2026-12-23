@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { ARENA_LAUNCH_MS, ARENA_RESUME_MS } from './engine/arenaRunway';
 import {
   ArenaScene,
   type ArenaActionVisual,
@@ -1808,7 +1809,7 @@ export default function App() {
       phase: 'launching',
       recoilOffset: 0,
     });
-    await sleep(720);
+    await sleep(ARENA_LAUNCH_MS + 40);
     if (!tutorialActiveRef.current) return;
 
     setCastingPlayer(null);
@@ -2569,9 +2570,9 @@ export default function App() {
                 surged: effectiveSurged,
               },
         );
-        await sleep(300);
+        await sleep(ARENA_RESUME_MS);
       } else {
-        // Coming straight out of a Clash Cutscene: streak from mid-screen into the losing wizard at the edge
+        // Coming straight out of a Clash Cutscene: streak from mid-runway into the losing wizard
         setActionVisual({
           id: impactActionId,
           caster: casterIdx,
@@ -2584,7 +2585,7 @@ export default function App() {
           recoilOffset: 0,
           surged: effectiveSurged,
         });
-        await sleep(320);
+        await sleep(ARENA_RESUME_MS + 20);
       }
 
       let stage1Dealt = 0;
@@ -2716,8 +2717,31 @@ export default function App() {
       }
 
       if (spawnedStage2 && stage2Form) {
+        // 1. Materialize Stage 2 slightly in front of target & fly forward BEFORE dealing damage!
+        retroAudio.playConjure();
+        showTransientCaption(`Stage 2 · ${spawnedStage2.blueprint.name}`, 1200);
+        setActionVisual((prev) =>
+          prev
+            ? { ...prev, phase: 'stage2-approach', surged: effectiveSurged }
+            : {
+                id: `stage2-${Date.now()}`,
+                caster: casterIdx,
+                target: targetIdx,
+                element: el,
+                mode: 'PROJECTILE',
+                stage1Form,
+                stage2Form,
+                phase: 'stage2-approach',
+                recoilOffset: 0,
+                surged: effectiveSurged,
+              },
+        );
+        await sleep(220);
+        retroAudio.playCast();
+        await sleep(320);
+
+        // 2. Impact! Deal Stage 2 damage & trigger hit reactions right as the flying shape connects
         retroAudio.playStage2();
-        showTransientCaption(`Stage 2 · ${spawnedStage2.blueprint.name}`, 900);
         setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2' } : null));
 
         const s2Raw = Math.max(
@@ -3463,7 +3487,7 @@ export default function App() {
       setActionVisual((prev) =>
         prev ? { ...prev, phase: 'launching', recoilOffset: recoilPx } : null,
       );
-      await sleep(700);
+      await sleep(ARENA_LAUNCH_MS + 40);
       setActionVisual((prev) => (prev ? { ...prev, phase: 'hover', recoilOffset: 0 } : null));
     }
 
