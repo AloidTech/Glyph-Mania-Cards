@@ -9,6 +9,7 @@ import type {
   MovementMode,
   WizardReactionState,
 } from '../engine/types';
+import { ExpandableText } from './ExpandableText';
 import { PixiArenaFx } from './PixiArenaFx';
 import {
   ElementPixelIcon,
@@ -100,6 +101,8 @@ export interface ArenaDefenceState {
   incomingMode: MovementMode;
   incomingForm: FormKey;
   incomingClashPower: number;
+  untimed?: boolean;
+  disableTakeHit?: boolean;
 }
 
 interface ArenaSceneProps {
@@ -401,14 +404,15 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 borderTopColor: activePlayer === 0 ? '#d62828' : '#1d4ed8',
               }}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`font-px text-[8px] truncate ${
-                    activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
-                  }`}
-                >
-                  P{activePlayer + 1} · {selfFighter.name}
-                </span>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <ExpandableText
+                    text={`P${activePlayer + 1} · ${selfFighter.name}`}
+                    className={`font-px text-[8px] leading-snug ${
+                      activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
+                    }`}
+                  />
+                </div>
                 <span className="font-px text-[8px] tabular-nums text-[#111] shrink-0">
                   {selfFighter.hp}/{selfFighter.maxHp}
                 </span>
@@ -424,7 +428,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
               {(selfFighter.activeWall ||
                 selfFighter.pendingStunSec > 0 ||
                 selfFighter.statuses.length > 0) && (
-                <div className="mt-0.5 flex items-center gap-2 text-[14px] leading-none">
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[14px] leading-none">
                   {selfFighter.activeWall && (
                     <span className="text-[#1e3a8a] font-bold tabular-nums">
                       Guard PWR {selfGuardPower} · {selfFighter.activeWall.turnsRemaining}T
@@ -436,9 +440,12 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                     </span>
                   )}
                   {selfFighter.statuses[0] && (
-                    <span className="text-[#b45309] truncate">
-                      {selfFighter.statuses[0].label.split(' ')[0]}
-                    </span>
+                    <div className="min-w-0 max-w-full">
+                      <ExpandableText
+                        text={selfFighter.statuses[0].label}
+                        className="text-[#b45309] leading-tight"
+                      />
+                    </div>
                   )}
                 </div>
               )}
@@ -511,9 +518,9 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
 
                 <div className="mt-2 grid grid-cols-2 gap-2.5 border-t-2 border-[#e5e5e5] pt-2 text-[16px] tabular-nums">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-bold text-[#111] truncate">
-                      <ElementPixelIcon element={clashVisual.incoming.element} className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{clashVisual.incoming.spellName}</span>
+                    <div className="flex items-start gap-1.5 font-bold text-[#111] leading-snug">
+                      <ElementPixelIcon element={clashVisual.incoming.element} className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span className="break-words">{clashVisual.incoming.spellName}</span>
                     </div>
                     <div className="text-[15px] text-[#555]">
                       PWR{' '}
@@ -526,9 +533,9 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                   </div>
 
                   <div className="min-w-0 text-right">
-                    <div className="flex items-center justify-end gap-1.5 font-bold text-[#111] truncate">
-                      <span className="truncate">{clashVisual.counter.spellName}</span>
-                      <ElementPixelIcon element={clashVisual.counter.element} className="w-4 h-4 shrink-0" />
+                    <div className="flex items-start justify-end gap-1.5 font-bold text-[#111] leading-snug">
+                      <span className="break-words">{clashVisual.counter.spellName}</span>
+                      <ElementPixelIcon element={clashVisual.counter.element} className="w-4 h-4 shrink-0 mt-0.5" />
                     </div>
                     <div className="text-[15px] text-[#555]">
                       PWR{' '}
@@ -553,7 +560,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
         {/* Minimal Transient Caption (dropped below corner HUD on mobile to prevent overlap) */}
         {transientCaption && !clashVisual && (
           <div className="pointer-events-none absolute top-[72px] sm:top-4 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-24px)]">
-            <div className="border-2 border-[#111] bg-[#111]/85 text-white font-px text-[8px] sm:text-[8.5px] px-2.5 sm:px-3 py-1 sm:py-1.5 whitespace-nowrap truncate">
+            <div className="border-2 border-[#111] bg-[#111]/85 text-white font-px text-[8px] sm:text-[8.5px] leading-snug px-2.5 sm:px-3 py-1 sm:py-1.5 text-center break-words">
               {transientCaption}
             </div>
           </div>
@@ -764,11 +771,14 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           role="status"
           className="absolute inset-x-3 bottom-4 sm:bottom-6 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(94%,470px)] z-30 bg-white border-[4px] border-[#111] pixel-shadow p-3 sm:p-3.5"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="font-px text-[9px] sm:text-[10px] leading-relaxed text-[#111] truncate">
-              {defenceState.defenderName}: Counter or Yield
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <ExpandableText
+                text={`${defenceState.defenderName}: Counter or Yield`}
+                className="font-px text-[9px] sm:text-[10px] leading-relaxed text-[#111]"
+              />
             </div>
-            <span className="font-px text-[8px] text-[#555] tabular-nums whitespace-nowrap shrink-0">
+            <span className="font-px text-[8px] text-[#555] tabular-nums whitespace-nowrap shrink-0 mt-0.5">
               PWR {defenceState.incomingClashPower}
               {defenceState.incomingMode === 'STATIONARY' ? ' ×1.35' : ''}
             </span>
@@ -784,32 +794,44 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             </span>
           </div>
 
-          <div className="flex gap-1 my-2 sm:my-2.5">
-            {pips.map((i) => (
-              <span
-                key={i}
-                className={`flex-1 h-3 sm:h-3.5 border-2 border-[#111] ${
-                  i < defenceState.secondsLeft ? 'bg-[#111]' : 'bg-white'
-                }`}
-              />
-            ))}
-          </div>
+          {!defenceState.untimed && (
+            <div className="flex gap-1 my-2 sm:my-2.5">
+              {pips.map((i) => (
+                <span
+                  key={i}
+                  className={`flex-1 h-3 sm:h-3.5 border-2 border-[#111] ${
+                    i < defenceState.secondsLeft ? 'bg-[#111]' : 'bg-white'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
 
-          <div className="grid grid-cols-[auto_1fr_1fr] items-center gap-2 sm:gap-2.5">
-            <span className="font-px text-[13px] sm:text-[15px] min-w-[26px] sm:min-w-[34px] text-center tabular-nums text-[#111]">
-              {defenceState.secondsLeft}
-            </span>
+          <div
+            className={`grid items-center gap-2 sm:gap-2.5 ${
+              defenceState.untimed ? 'grid-cols-2 mt-2.5' : 'grid-cols-[auto_1fr_1fr]'
+            }`}
+          >
+            {!defenceState.untimed && (
+              <span className="font-px text-[13px] sm:text-[15px] min-w-[26px] sm:min-w-[34px] text-center tabular-nums text-[#111]">
+                {defenceState.secondsLeft}
+              </span>
+            )}
             <button
               type="button"
+              data-tutorial-target="arena-counter-btn"
               onClick={onCounterCast}
               className="pixel-btn w-full bg-[#d62828] hover:bg-[#b91c1c] text-white text-[7.5px] sm:text-[9px] leading-snug min-h-[44px] px-2 sm:px-2.5 py-1.5 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer"
             >
-              Counter Cast ({defenceState.counterDrawSec}s)
+              {defenceState.untimed
+                ? 'Counter Cast (No Timer)'
+                : `Counter Cast (${defenceState.counterDrawSec}s)`}
             </button>
             <button
               type="button"
               onClick={onTakeHit}
-              className="pixel-btn w-full bg-white hover:bg-[#f4f4f5] text-[#111] text-[7.5px] sm:text-[9px] leading-snug min-h-[44px] px-2 sm:px-2.5 py-1.5 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer"
+              disabled={Boolean(defenceState.disableTakeHit)}
+              className="pixel-btn w-full bg-white hover:bg-[#f4f4f5] text-[#111] text-[7.5px] sm:text-[9px] leading-snug min-h-[44px] px-2 sm:px-2.5 py-1.5 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {defenceState.incomingMode === 'STATIONARY' ? 'Let Guard Stand' : 'Take Hit'}
             </button>

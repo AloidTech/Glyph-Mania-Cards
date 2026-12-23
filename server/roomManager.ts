@@ -1444,14 +1444,14 @@ export class MultiplayerRoomManager {
       return;
     }
 
-    // Player forfeited / yielded or no valid Element core remained
+    // Player forfeited / yielded or no valid Effector sigil remained
     const oppSeat: 0 | 1 = seat.seat === 0 ? 1 : 0;
     if (ded.isCounterMode && match.pendingIncoming) {
       this.resolveTakeHit(
         room,
         ded.salvagedSolid
           ? `${seat.nickname} yielded counter after time expired.`
-          : `${seat.nickname}'s counter timed out with no valid Element core.`,
+          : `${seat.nickname}'s counter timed out with no valid Effector sigil.`,
       );
       return;
     }
@@ -1459,7 +1459,7 @@ export class MultiplayerRoomManager {
     match.eventSeq += 1;
     const detail = ded.salvagedSolid
       ? `${seat.nickname} forfeited the turn after time expired.`
-      : `${seat.nickname} ran out of time without a valid Element core — round forfeited.`;
+      : `${seat.nickname} ran out of time without a valid Effector sigil — round forfeited.`;
     this.concludeRound(room, oppSeat, 'ROUND FORFEITED', detail);
     this.broadcastRoomState(room);
   }
@@ -1537,7 +1537,7 @@ export class MultiplayerRoomManager {
           salvage.deductedSlots.length > 0 && salvagedSolid
             ? `Time up — salvaged ${salvage.salvagedGlyph.stability.totalPercent}% stability after trimming ${salvage.deductedSlots.map((d) => d.slot).join(', ')}.`
             : !salvagedSolid
-              ? 'Time expired without a valid Element core.'
+              ? 'Time expired without a valid Effector sigil.'
               : null;
 
         match.eventSeq += 1;

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MIN_SOLID_CONFIDENCE } from '../engine/sigilRegistry';
 import type { GlyphIssue, IngestedReading, ResolvedGlyph, SlotKey } from '../engine/types';
+import { ExpandableText } from './ExpandableText';
 
 interface DiagnosticsTabsProps {
   glyph: ResolvedGlyph;
@@ -278,10 +279,11 @@ export const DiagnosticsTabs: React.FC<DiagnosticsTabsProps> = ({
                           )}
                         </div>
                         <div className="min-w-0 flex-1 text-[11px] leading-tight">
-                          <div className="font-bold text-[#111] truncate">
-                            [{sg.slot}] {sg.displayLabel}
-                          </div>
-                          <div className="text-[#52525b] truncate">{sg.mlLabel}</div>
+                          <ExpandableText
+                            text={`[${sg.slot}] ${sg.displayLabel}`}
+                            className="font-bold text-[#111]"
+                          />
+                          <ExpandableText text={sg.mlLabel} className="text-[#52525b]" />
                           <div className="flex items-center justify-between mt-0.5 tabular-nums">
                             <span
                               className={

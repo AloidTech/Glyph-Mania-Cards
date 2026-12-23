@@ -93,10 +93,14 @@ export type GlyphIssueCode =
   | 'CLIPPED_SIGIL'
   | 'LOW_CONFIDENCE';
 
+export type IssuePopupTiming = 'on-play' | 'live';
+
 export interface GlyphIssue {
   id: string;
   code: GlyphIssueCode;
   severity: 'error' | 'warning';
+  /** Controls whether this issue pops up immediately while drawing or only when the player tries to play the card. */
+  popupTiming?: IssuePopupTiming;
   /** Slots whose boundary boxes should highlight when this error is clicked. */
   slots: SlotKey[];
   /** Plain-language guidance helping the player fix their glyph. */
@@ -108,7 +112,7 @@ export interface GlyphIssue {
 }
 
 export interface StabilityStageBreakdown {
-  /** Stage 1: +30% when a valid Element sigil is drawn in Center (C). */
+  /** Stage 1: +30% when a valid Effector sigil is drawn in Center (C). */
   elementPercent: number;
   /** Stage 2: +0% to +30% (+7.5% per valid Stationary cardinal anchor, 4 increments). */
   cardinalCount: number;

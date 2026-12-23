@@ -15,6 +15,7 @@ import type {
   SlotKey,
   Stroke,
 } from '../engine/types';
+import { ExpandableText } from './ExpandableText';
 import { ElementPixelIcon } from './PixelIcons';
 import { StabilityCrackOverlay } from './StabilityCrackOverlay';
 
@@ -37,6 +38,8 @@ interface SpellCardProps {
   slamming: boolean;
   breaking: boolean;
   breakReason: string | null;
+  /** Suppresses card stability cracks (e.g. early tutorial before Stability is introduced). */
+  disableCracks?: boolean;
   onStrokesChange: (next: Stroke[]) => void;
   onToggleMode: () => void;
   onPadInteract: () => void;
@@ -208,6 +211,7 @@ export const SpellCard: React.FC<SpellCardProps> = ({
   slamming,
   breaking,
   breakReason,
+  disableCracks = false,
   onStrokesChange,
   onToggleMode,
   onPadInteract,
@@ -531,7 +535,7 @@ export const SpellCard: React.FC<SpellCardProps> = ({
               <span>{elementVisual.name}</span>
             </>
           ) : (
-            <span className="opacity-75">No Element</span>
+            <span className="opacity-75">No Effector</span>
           )}
         </span>
       </div>
@@ -650,19 +654,25 @@ export const SpellCard: React.FC<SpellCardProps> = ({
       {/* Active Interactive Card (hidden while split halves animate apart) */}
       <div
         ref={cardFrameRef}
+        data-tutorial-target="spell-card"
         className={`relative w-full border-[4px] transition-colors duration-150 ${cardSurfaceClass} ${
           shaking ? 'animate-card-shake' : ''
         } ${slamming && !breaking ? 'animate-card-slam' : ''} ${
           shuffleGhostMode && !slamming && !breaking ? 'animate-card-shuffle-in' : ''
         } ${breaking ? 'opacity-0 pointer-events-none' : ''}`}
       >
-        {/* Progressive Stability Fracture Tells (only once strokes or element are drawn) */}
-        {(strokes.length > 0 || glyph.element) && (
+        {/* Progressive Stability Fracture Tells (hidden before stability is introduced in tutorial) */}
+        {!disableCracks && (strokes.length > 0 || glyph.element) && (
           <StabilityCrackOverlay stabilityPercent={glyph.stability.totalPercent} variant="card" />
         )}
         {/* Card Header */}
-        <div className={`flex items-center justify-between gap-2 px-2.5 py-1.5 sm:px-3 sm:py-2 ${cardHeaderClass}`}>
-          <span className="font-px text-[9.5px] sm:text-[10px] leading-tight truncate">{cardTitle}</span>
+        <div className={`flex items-start justify-between gap-2 px-2.5 py-1.5 sm:px-3 sm:py-2 ${cardHeaderClass}`}>
+          <div className="min-w-0 flex-1">
+            <ExpandableText
+              text={cardTitle}
+              className="font-px text-[9.5px] sm:text-[10px] leading-tight"
+            />
+          </div>
           <span className="font-px text-[8.5px] sm:text-[9px] flex items-center gap-1.5 shrink-0 whitespace-nowrap">
             {elementVisual ? (
               <>
@@ -670,7 +680,7 @@ export const SpellCard: React.FC<SpellCardProps> = ({
                 <span>{elementVisual.name}</span>
               </>
             ) : (
-              <span className="opacity-75">No Element</span>
+              <span className="opacity-75">No Effector</span>
             )}
           </span>
         </div>
@@ -923,6 +933,7 @@ export const SpellCard: React.FC<SpellCardProps> = ({
         {/* Card Bottom Mode Indicator Strip with Pixel-Art Icon */}
         <button
           type="button"
+          data-tutorial-target="card-shuffle"
           onClick={onToggleMode}
           disabled={disabled}
           title="Shuffle between Projectile and Stationary phenomenon card"

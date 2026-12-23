@@ -9,6 +9,7 @@ import {
   getTimeBracketStunMultiplier,
 } from '../engine/sigilRegistry';
 import type { ResolvedGlyph } from '../engine/types';
+import { ExpandableText } from './ExpandableText';
 
 interface StabilityPreviewPanelProps {
   glyph: ResolvedGlyph;
@@ -63,7 +64,7 @@ export const StabilityPreviewPanel: React.FC<StabilityPreviewPanelProps> = ({
           className={`col-span-3 h-full transition-colors ${
             stability.elementPercent > 0 ? 'bg-[#15803d]' : 'bg-transparent'
           }`}
-          title="Stage 1: Core Element (+30%)"
+          title="Stage 1: Center Effector (+30%)"
         />
         {/* Stage 2: Cardinals (3 cols = 30%, proportional width inside) */}
         <div className="col-span-3 h-full bg-[#e4e4e7] relative overflow-hidden">
@@ -86,7 +87,7 @@ export const StabilityPreviewPanel: React.FC<StabilityPreviewPanelProps> = ({
       {/* Stage Breakdown Details */}
       <div className="grid grid-cols-3 gap-2 pt-1 border-t-2 border-[#e5e5e5] text-[15px]">
         <div>
-          <div className="font-px text-[7px] sm:text-[7.5px] text-[#555] whitespace-nowrap">1. Core</div>
+          <div className="font-px text-[7px] sm:text-[7.5px] text-[#555] whitespace-nowrap">1. Effector</div>
           <div className="tabular-nums font-bold text-[#111]">
             +{stability.elementPercent}% / 30%
           </div>
@@ -134,10 +135,13 @@ export const StabilityPreviewPanel: React.FC<StabilityPreviewPanelProps> = ({
 
         {preview ? (
           <div className="space-y-1.5 text-[17px]">
-            <div className="flex items-center justify-between bg-[#fafafa] border-2 border-[#111] px-2.5 py-1.5 gap-2">
-              <span className="font-px text-[8.5px] text-[#111] truncate">
-                {preview.blueprintSummary.spellName}
-              </span>
+            <div className="flex items-start justify-between bg-[#fafafa] border-2 border-[#111] px-2.5 py-1.5 gap-2">
+              <div className="min-w-0 flex-1">
+                <ExpandableText
+                  text={preview.blueprintSummary.spellName}
+                  className="font-px text-[8.5px] text-[#111] leading-snug"
+                />
+              </div>
               {preview.blueprintSummary.isWall ? (
                 <span className="font-px text-[8.5px] text-[#1e3a8a] tabular-nums whitespace-nowrap shrink-0">
                   +{preview.blueprintSummary.wallStrength} WALL

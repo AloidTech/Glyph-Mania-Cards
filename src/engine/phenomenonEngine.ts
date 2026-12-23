@@ -506,10 +506,14 @@ export function attemptCast(
   casterOrigin: Vec3,
   targetOrigin: Vec3,
   basis: IDirectionalBasis,
+  options?: { disableBreak?: boolean },
 ): CastAttemptResult {
   const requiredStability = glyph.stability.totalPercent;
-  const roll = Math.round(Math.random() * 1000) / 10; // 0.0 .. 100.0
-  const succeeded = roll <= requiredStability;
+  const rawRoll = Math.round(Math.random() * 1000) / 10; // 0.0 .. 100.0
+  const roll = options?.disableBreak
+    ? Math.min(rawRoll, Math.max(0, requiredStability - 0.1))
+    : rawRoll;
+  const succeeded = options?.disableBreak ? true : roll <= requiredStability;
 
   if (!succeeded) {
     return {

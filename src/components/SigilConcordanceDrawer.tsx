@@ -375,6 +375,7 @@ interface SigilConcordanceDrawerProps {
   castTimeSec?: number;
   initialTab?: ConcordanceTab;
   onClose: () => void;
+  onTabChange?: (tab: ConcordanceTab) => void;
   onStampSigil?: (mlLabel: string) => void;
   onSetMovementMode?: (mode: MovementMode) => void;
   onLaunchTutorial?: () => void;
@@ -386,6 +387,7 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
   castTimeSec = 30,
   initialTab,
   onClose,
+  onTabChange,
   onStampSigil,
   onSetMovementMode,
   onLaunchTutorial,
@@ -394,11 +396,14 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
   const [focusedMlLabel, setFocusedMlLabel] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<'cover' | 'strokes'>('cover');
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const onTabChangeRef = useRef(onTabChange);
+  onTabChangeRef.current = onTabChange;
 
   useEffect(() => {
     if (open && initialTab) {
       setFilter(initialTab);
       setFocusedMlLabel(null);
+      onTabChangeRef.current?.(initialTab);
     }
   }, [open, initialTab]);
 
@@ -446,8 +451,8 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
     }> = [
       {
         id: 'effector',
-        title: '01–04. Core Element Effectors',
-        subtitle: 'Drawn in Center (C) · Sets base damage, element type, and status effect',
+        title: '01–04. Core Effector Sigils',
+        subtitle: 'Drawn in Center (C) · Defines the phenomenon’s effects (element is a property of each effector)',
         entries: CONCORDANCE_ENTRIES.filter((e) => e.category === 'effector'),
       },
       {
@@ -471,6 +476,7 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
   const handleSelectFilter = (next: ConcordanceTab) => {
     setFilter(next);
     setFocusedMlLabel(null);
+    onTabChange?.(next);
   };
 
   const handleFocusEntry = (mlLabel: string) => {
@@ -1467,6 +1473,7 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
               <button
                 key={item.id}
                 type="button"
+                data-tutorial-target={item.id === 'clash' ? 'concordance-clash-tab' : undefined}
                 onClick={() => handleSelectFilter(item.id)}
                 className={`font-px text-[7.5px] md:text-[8px] px-2.5 py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   filter === item.id && !focusedEntry
@@ -1521,8 +1528,9 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                 </p>
                 <ul className="space-y-1.5 text-[17px] text-[#222] tabular-nums">
                   <li>
-                    <strong>Center Slot (C):</strong> Required Element Core (Fire, Water, Earth, or
-                    Air) — adds <strong>+30%</strong> Stability.
+                    <strong>Center Slot (C):</strong> Required Effector Sigil (such as Fire, Water,
+                    Earth, or Air) defining your phenomenon&apos;s effects (its element is a
+                    property of the effector) — adds <strong>+30%</strong> Stability.
                   </li>
                   <li>
                     <strong>4 Cardinal Anchors (N, E, S, W):</strong> Draw Stationary glyphs for{' '}

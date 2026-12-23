@@ -486,3 +486,106 @@ export const HomePixelIcon: React.FC<{ className?: string }> = ({ className = 'w
     <rect x="5" y="8" width="2" height="3" fill="#ffffff" />
   </svg>
 );
+
+const MENTOR_PORTRAIT_NEUTRAL = [
+  '......kk......g.',
+  '.....kbbk....gog',
+  '....kbbbbk....y.',
+  '....kbgbbk....y.',
+  '...kggggggk...y.',
+  '.kkkkkkkkkkkk.y.',
+  '...kssssssk...y.',
+  '...ksessesk...y.',
+  '...kssssssk...y.',
+  '..kwwwwwwwwk..y.',
+  '..kwwwwwwwwk..y.',
+  '.kbbwwwwwwbbk.y.',
+  '.kbbbwwwwbbbsky.',
+  '.kbbbbwwbbbbk.y.',
+  'kbbbbbggbbbbk.y.',
+  'kbbbbbbbbbbbk.y.',
+];
+
+const MENTOR_PORTRAIT_HAPPY = [
+  '....*.kk....*.g.',
+  '.....kbbk....gog',
+  '....kbbbbk....y.',
+  '....kbgbbk..*.y.',
+  '...kggggggk...y.',
+  '.kkkkkkkkkkkk.y.',
+  '...kssssssk...y.',
+  '...kskssksk...y.',
+  '...kssssssk...y.',
+  '..kwwwwwwwwk..y.',
+  '..kwwwwwwwwk..y.',
+  '.kbbwwwwwwbbk.y.',
+  '.kbbbwwwwbbbsky.',
+  '.kbbbbwwbbbbk.y.',
+  'kbbbbbggbbbbk.y.',
+  'kbbbbbbbbbbbk.y.',
+];
+
+const MENTOR_PORTRAIT_POINTING = [
+  '......kk.....gg.',
+  '.....kbbk...goOg',
+  '....kbbbbk...gg.',
+  '....kbgbbk....y.',
+  '...kggggggk...y.',
+  '.kkkkkkkkkkkk.y.',
+  '...kssssssk...y.',
+  '...ksessesk...y.',
+  '...kssssssk...y.',
+  '..kwwwwwwwwk..y.',
+  '..kwwwwwwwwk.sy.',
+  '.kbbwwwwwwbbksy.',
+  '.kbbbwwwwbbbk.y.',
+  '.kbbbbwwbbbbk.y.',
+  'kbbbbbggbbbbk.y.',
+  'kbbbbbbbbbbbk.y.',
+];
+
+const MENTOR_PALETTE: Record<string, string> = {
+  k: '#111111',
+  b: '#1e3a8a',
+  g: '#f59e0b',
+  o: '#fde047',
+  O: '#ffffff',
+  y: '#78350f',
+  s: '#f4c892',
+  e: '#111111',
+  w: '#e5e7eb',
+  '*': '#fde047',
+};
+
+/** Pixel-art Archmage Mentor Portrait (16×16 grid) for the RPG tutorial dialogue box */
+export const MentorWizardPortrait: React.FC<{
+  mood?: 'neutral' | 'pointing' | 'happy';
+  className?: string;
+}> = ({ mood = 'neutral', className = 'w-14 h-14' }) => {
+  const map =
+    mood === 'happy'
+      ? MENTOR_PORTRAIT_HAPPY
+      : mood === 'pointing'
+        ? MENTOR_PORTRAIT_POINTING
+        : MENTOR_PORTRAIT_NEUTRAL;
+
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className={className} shapeRendering="crispEdges">
+      {map.map((row, y) =>
+        row.split('').map((ch, x) =>
+          ch === '.' ? null : (
+            <rect
+              key={`${x}-${y}`}
+              x={x}
+              y={y}
+              width="1.03"
+              height="1.03"
+              fill={MENTOR_PALETTE[ch] ?? '#111111'}
+            />
+          ),
+        ),
+      )}
+    </svg>
+  );
+};
+

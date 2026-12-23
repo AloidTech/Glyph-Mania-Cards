@@ -15,6 +15,7 @@ import type {
   EmissionPattern,
   FormKey,
   GlyphIssue,
+  GlyphIssueCode,
   IngestedReading,
   IngestedSigil,
   MovementMode,
@@ -22,6 +23,29 @@ import type {
   SlotKey,
   StabilityStageBreakdown,
 } from './types.ts';
+
+/**
+ * Errors that naturally happen mid-drawing (e.g., finishing a two-stroke Fire sigil,
+ * drawing the first corner of a Form pair before its match, or placing anchors before Center)
+ * are designated as play-only so they never interrupt the player with a popup until they
+ * actually attempt to play the card.
+ */
+export const PLAY_ONLY_ISSUE_CODES: ReadonlySet<GlyphIssueCode> = new Set<GlyphIssueCode>([
+  'NO_ELEMENT',
+  'WRONG_ROLE',
+  'LOW_CONFIDENCE',
+  'ODD_FORM_COUNT',
+  'FORM_PAIR_MISMATCH',
+  'FORM_ALIGNMENT_INVALID',
+  'TOO_MANY_FORM_TYPES',
+  'CLIPPED_SIGIL',
+]);
+
+export function shouldPopupErrorLive(issue: GlyphIssue): boolean {
+  if (issue.popupTiming === 'on-play') return false;
+  if (issue.popupTiming === 'live') return true;
+  return !PLAY_ONLY_ISSUE_CODES.has(issue.code);
+}
 
 function formatSlots(slots: SlotKey[]): string {
   return slots.join(', ');
@@ -58,8 +82,9 @@ export function resolveGlyph(
       id: 'err-no-element',
       code: 'NO_ELEMENT',
       severity: 'error',
+      popupTiming: 'on-play',
       slots: ['C'],
-      userMessage: 'Draw an Element sigil in the center square to form the core of your spell.',
+      userMessage: 'Draw an Effector sigil in the center square to define the effects of your phenomenon.',
       devMessage: '[NO_ELEMENT] Slot C is empty. A valid effector sigil is required for solidity.',
       devMeta: { slot: 'C', expectedRole: 'effector', found: null },
     };
@@ -105,7 +130,7 @@ export function resolveGlyph(
         code: 'NO_ELEMENT',
         severity: 'error',
         slots: ['C'],
-        userMessage: 'Draw an Element sigil (Fire, Water, Earth, or Air) inside the center dashed box.',
+        userMessage: 'Draw an Effector sigil (such as Fire, Water, Earth, or Air) inside the center dashed box.',
         devMessage:
           '[NO_ELEMENT] Slot C has no segmented blob. Solidity gate requires role="effector" in C.',
         devMeta: { slot: 'C', expectedRole: 'effector', actual: null },
@@ -116,7 +141,7 @@ export function resolveGlyph(
         code: 'WRONG_ROLE',
         severity: 'error',
         slots: ['C'],
-        userMessage: `The center drew as "${centerSigil.displayLabel}". Redraw a Fire, Water, Earth, or Air element sigil in the center.`,
+        userMessage: `The center drew as "${centerSigil.displayLabel}". Redraw a valid Effector sigil (Fire, Water, Earth, or Air) in the center.`,
         devMessage: `[WRONG_ROLE] Slot C classified as mlLabel="${centerSigil.mlLabel}" (systemKey="${centerSigil.systemKey}", role="${centerSigil.role ?? 'none'}", conf=${centerSigil.confidence.toFixed(2)}); expected role="effector".`,
         devMeta: {
           slot: 'C',
@@ -362,7 +387,7 @@ export function resolveGlyph(
       slots: [segErr.slot],
       userMessage:
         segErr.slot === 'C'
-          ? 'Your center element is squeezed too tightly by the anchors. Draw the cardinal anchors closer to the outer edges.'
+          ? 'Your center effector is squeezed too tightly by the anchors. Draw the cardinal anchors closer to the outer edges.'
           : `${SLOT_DISPLAY_NAME[segErr.slot]} is touching its neighbor boundary. Give it a bit more breathing room.`,
       devMessage: `[CLIPPED_SIGIL] Slot ${segErr.slot}: ${segErr.detail}`,
       devMeta: { slot: segErr.slot, detail: segErr.detail },
@@ -394,6 +419,12 @@ export function resolveGlyph(
           alternatives: sg.alternatives,
         },
       });
+    }
+  }
+
+  for (const issue of issues) {
+    if (!issue.popupTiming) {
+      issue.popupTiming = PLAY_ONLY_ISSUE_CODES.has(issue.code) ? 'on-play' : 'live';
     }
   }
 
@@ -503,7 +534,7 @@ function potentialStabilityForSlot(slot: SlotKey): number {
  * When a player's cast timer hits 0 and their glyph is not solid:
  * iteratively deducts the sigils causing blocking errors, plus any additional
  * orphaned/mismatched sigils needed until the remaining glyph becomes solid
- * (or until no valid Center Element core remains).
+ * (or until no valid Center Effector sigil remains).
  * Also computes the stability the player would have gained from those deducted slots.
  */
 export function salvageGlyphOnTimeout(
@@ -644,7 +675,7 @@ export function salvageGlyphOnTimeout(
       if (madeProgress) continue;
     }
 
-    // 6. If only NO_ELEMENT remains, cannot salvage without an Element core
+    // 6. If only NO_ELEMENT remains, cannot salvage without a Center Effector sigil
     break;
   }
 

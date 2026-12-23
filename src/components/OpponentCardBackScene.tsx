@@ -315,7 +315,7 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
                       <div className="text-[16px] text-white/90 tabular-nums mt-0.5">
                         {revealEvent.solid
                           ? `Rolled ${revealEvent.roll}% vs ${revealEvent.requiredStability}% Stability`
-                          : 'No valid Element core'}
+                          : 'No valid Effector sigil'}
                       </div>
                     </div>
                   </>

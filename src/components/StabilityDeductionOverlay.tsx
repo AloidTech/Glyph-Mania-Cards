@@ -1,5 +1,6 @@
 import React from 'react';
 import type { DeductedSigilInfo } from '../engine/glyphResolver';
+import { ExpandableText } from './ExpandableText';
 
 export type StabilityDeductionChoice = 'cast' | 'pass';
 
@@ -51,15 +52,19 @@ export const StabilityDeductionOverlay: React.FC<StabilityDeductionOverlayProps>
       <div className="w-full max-w-[500px] bg-white border-[4px] border-[#d62828] pixel-shadow-red text-[#111] overflow-hidden">
         {/* Crimson Header */}
         <div className="bg-[#d62828] text-white px-4 py-3.5 flex items-center justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="font-px text-[10px] sm:text-[11px] leading-snug">
               TIME&apos;S UP · {hasDeductedSlots ? 'SIGIL DEDUCTION' : 'INVALID GLYPH'}
             </div>
-            <div className="text-[17px] text-white/95 truncate mt-0.5">
-              {hasDeductedSlots
-                ? `${data.playerName}'s glyph was unsolid — offending sigils pruned`
-                : `${data.playerName} ran out of time without a valid Element core`}
-            </div>
+            <ExpandableText
+              text={
+                hasDeductedSlots
+                  ? `${data.playerName}'s glyph was unsolid — offending sigils pruned`
+                  : `${data.playerName} ran out of time without a valid Effector sigil`
+              }
+              className="text-[17px] text-white/95 mt-0.5 leading-snug"
+              resetKey={data.id}
+            />
           </div>
           <span className="font-px text-[8px] border-2 border-white px-2 py-1 whitespace-nowrap shrink-0">
             PAUSED
@@ -89,37 +94,47 @@ export const StabilityDeductionOverlay: React.FC<StabilityDeductionOverlayProps>
           <div className="font-px text-[8px] text-[#555]">
             {hasDeductedSlots
               ? `DEDUCTED SLOTS (${data.deductedSlots.length})`
-              : 'MISSING REQUIRED CORE'}
+              : 'MISSING REQUIRED EFFECTOR'}
           </div>
 
           {hasDeductedSlots ? (
             data.deductedSlots.map((item) => (
               <div
                 key={item.slot}
-                className="flex items-center justify-between gap-2 border-2 border-[#111] bg-[#fafafa] px-2.5 py-2 text-[17px] tabular-nums"
+                className="flex items-start justify-between gap-2 border-2 border-[#111] bg-[#fafafa] px-2.5 py-2 text-[17px] tabular-nums"
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-px text-[8px] px-1.5 py-0.5 bg-[#d62828] text-white shrink-0">
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <span className="font-px text-[8px] px-1.5 py-0.5 bg-[#d62828] text-white shrink-0 mt-0.5">
                     {item.slot}
                   </span>
-                  <span className="font-bold text-[#111] truncate">{item.displayLabel}</span>
-                  <span className="text-[#555] truncate">· {item.reason}</span>
+                  <div className="min-w-0 flex-1">
+                    <ExpandableText
+                      text={`${item.displayLabel} · ${item.reason}`}
+                      className="text-[#111] leading-snug"
+                      resetKey={`${data.id}-${item.slot}`}
+                    />
+                  </div>
                 </div>
-                <span className="font-px text-[9px] text-[#d62828] shrink-0 whitespace-nowrap">
+                <span className="font-px text-[9px] text-[#d62828] shrink-0 whitespace-nowrap mt-0.5">
                   -{fmtPct(item.potentialStability)}
                 </span>
               </div>
             ))
           ) : (
-            <div className="flex items-center justify-between gap-2 border-2 border-[#111] bg-[#fafafa] px-2.5 py-2 text-[17px] tabular-nums">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="font-px text-[8px] px-1.5 py-0.5 bg-[#d62828] text-white shrink-0">
+            <div className="flex items-start justify-between gap-2 border-2 border-[#111] bg-[#fafafa] px-2.5 py-2 text-[17px] tabular-nums">
+              <div className="flex items-start gap-2 min-w-0 flex-1">
+                <span className="font-px text-[8px] px-1.5 py-0.5 bg-[#d62828] text-white shrink-0 mt-0.5">
                   C
                 </span>
-                <span className="font-bold text-[#111]">Center Element</span>
-                <span className="text-[#555] truncate">· Required to form a castable glyph</span>
+                <div className="min-w-0 flex-1">
+                  <ExpandableText
+                    text="Center Effector · Required to define the phenomenon's effects"
+                    className="text-[#111] leading-snug"
+                    resetKey={data.id}
+                  />
+                </div>
               </div>
-              <span className="font-px text-[9px] text-[#d62828] shrink-0 whitespace-nowrap">
+              <span className="font-px text-[9px] text-[#d62828] shrink-0 whitespace-nowrap mt-0.5">
                 -30%
               </span>
             </div>
@@ -133,20 +148,24 @@ export const StabilityDeductionOverlay: React.FC<StabilityDeductionOverlayProps>
               ? data.salvagedSolid
                 ? `${data.playerName}'s time expired with an unsolid glyph. Invalid sigils were pruned to ${fmtPct(data.finalStabilityPercent)} stability — waiting for ${data.playerName} to Cast Salvaged or Forfeit.`
                 : data.isCounterMode
-                  ? `${data.playerName}'s counter timer expired with no valid Element core. ${data.incomingSpellName ?? 'Your spell'} will resolve unopposed once they confirm.`
-                  : `${data.playerName}'s timer expired with no valid Element core — round forfeited. Waiting for ${data.playerName} to confirm.`
+                  ? `${data.playerName}'s counter timer expired with no valid Effector sigil. ${data.incomingSpellName ?? 'Your spell'} will resolve unopposed once they confirm.`
+                  : `${data.playerName}'s timer expired with no valid Effector sigil — round forfeited. Waiting for ${data.playerName} to confirm.`
               : data.salvagedSolid
                 ? `After pruning invalid slots, your remaining glyph is solid at ${fmtPct(data.finalStabilityPercent)} stability. Choose whether to cast it or forfeit.`
                 : data.isCounterMode
-                  ? `No valid Element core remained to counter. ${data.incomingSpellName ?? 'The incoming spell'} will resolve unopposed.`
-                  : `No valid Element core remained on the card. Round forfeited — turn will pass to ${data.opponentName}.`}
+                  ? `No valid Effector sigil remained to counter. ${data.incomingSpellName ?? 'The incoming spell'} will resolve unopposed.`
+                  : `No valid Effector sigil remained on the card. Round forfeited — turn will pass to ${data.opponentName}.`}
           </p>
 
           {readOnly ? (
             <div className="w-full border-[3px] border-[#111] bg-white px-3.5 py-2.5 flex items-center justify-between gap-2 tabular-nums">
-              <span className="font-px text-[8.5px] text-[#111] truncate">
-                WAITING FOR {data.playerName.toUpperCase()}…
-              </span>
+              <div className="min-w-0 flex-1">
+                <ExpandableText
+                  text={`WAITING FOR ${data.playerName.toUpperCase()}…`}
+                  className="font-px text-[8.5px] text-[#111] leading-snug"
+                  resetKey={data.id}
+                />
+              </div>
               {autoResolveSecondsLeft !== undefined && (
                 <span className="font-px text-[8px] text-[#555] whitespace-nowrap shrink-0">
                   Auto-continue {autoResolveSecondsLeft}s

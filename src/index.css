@@ -39,9 +39,18 @@ svg {
   shape-rendering: crispEdges;
 }
 
-button:focus-visible {
+button:focus-visible,
+summary.expandable-summary:focus-visible {
   outline: 3px solid var(--red);
   outline-offset: 2px;
+}
+
+summary.expandable-summary {
+  list-style: none;
+}
+
+summary.expandable-summary::-webkit-details-marker {
+  display: none;
 }
 
 .font-px {

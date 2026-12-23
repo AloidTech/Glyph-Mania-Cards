@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import { LogOut, Wifi } from 'lucide-react';
 import { retroAudio } from '../engine/audio';
 import type { GlyphRecognizer } from '../engine/glyphRecognizer';
-import { resolveGlyph } from '../engine/glyphResolver';
+import { resolveGlyph, shouldPopupErrorLive } from '../engine/glyphResolver';
 import type {
   CastRevealEvent,
   DirectHitEvent,
@@ -38,6 +38,7 @@ import { ConfirmLeaveModal } from './ConfirmLeaveModal';
 import { DiagnosticsTabs } from './DiagnosticsTabs';
 import { DisconnectGraceOverlay } from './DisconnectGraceOverlay';
 import { ErrorToastPopup } from './ErrorToastPopup';
+import { ExpandableText } from './ExpandableText';
 import { FloatingDrawToolbar } from './FloatingDrawToolbar';
 import { MatchIntroOverlay } from './MatchIntroOverlay';
 import { OpponentCardBackScene } from './OpponentCardBackScene';
@@ -337,24 +338,31 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
 
   const glyph = useMemo(() => resolveGlyph(reading, movementMode), [reading, movementMode]);
 
-  // Show user error toast on new blocking issues while drawing
+  // Only pop up issues explicitly marked for live feedback; play-only issues wait until Play Card is pressed
   useEffect(() => {
     if (!isMyDraw || strokes.length === 0 || !reading) {
-      setErrorToast(null);
-      return;
-    }
-    const primary = glyph.blockingErrors[0];
-    if (!primary) {
       lastToastSigRef.current = '';
       setErrorToast(null);
       return;
     }
+    const liveIssues = glyph.issues.filter(shouldPopupErrorLive);
+    if (liveIssues.length === 0) {
+      lastToastSigRef.current = '';
+      setErrorToast((prev) => {
+        if (!prev) return null;
+        if (glyph.solid) return null;
+        const stillExists = glyph.issues.some((i) => i.id === prev.issue.id);
+        return stillExists ? prev : null;
+      });
+      return;
+    }
+    const primary = liveIssues.find((i) => i.severity === 'error') ?? liveIssues[0];
     const sig = `${primary.id}:${primary.userMessage}`;
     if (sig !== lastToastSigRef.current) {
       lastToastSigRef.current = sig;
       setErrorToast({
         issue: primary,
-        totalCount: glyph.blockingErrors.length,
+        totalCount: liveIssues.length,
         triggerKey: Date.now(),
       });
     }
@@ -1575,12 +1583,17 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                           {match.pendingIncoming.contender.mode === 'STATIONARY' ? ' ×1.35' : ''}
                         </span>
                       </div>
-                      <div className="mt-1 flex items-center gap-1.5 text-[17px] text-[#111] font-bold">
+                      <div className="mt-1 flex items-start gap-1.5 text-[17px] text-[#111] font-bold">
                         <ElementPixelIcon
                           element={match.pendingIncoming.contender.element}
-                          className="w-4 h-4 shrink-0"
+                          className="w-4 h-4 shrink-0 mt-0.5"
                         />
-                        <span className="truncate">{match.pendingIncoming.contender.spellName}</span>
+                        <div className="min-w-0 flex-1">
+                          <ExpandableText
+                            text={match.pendingIncoming.contender.spellName}
+                            className="font-bold leading-snug"
+                          />
+                        </div>
                       </div>
                       <div className="text-[15px] text-[#444]">
                         {ELEMENT_VISUALS[match.pendingIncoming.contender.element].name} ·{' '}
@@ -1835,12 +1848,17 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               (!amIReacting || reactionSubmitting) && (
                 <div className="absolute inset-x-3 bottom-4 sm:bottom-6 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,440px)]">
                   <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3 pixel-shadow space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-px text-[9px] text-[#111] truncate">
-                        {reactionSubmitting
-                          ? 'SENDING REACTION…'
-                          : `WAITING FOR ${oppName.toUpperCase()} TO REACT`}
-                      </span>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <ExpandableText
+                          text={
+                            reactionSubmitting
+                              ? 'SENDING REACTION…'
+                              : `WAITING FOR ${oppName.toUpperCase()} TO REACT`
+                          }
+                          className="font-px text-[9px] text-[#111] leading-snug"
+                        />
+                      </div>
                       <span className="font-px text-[10px] text-[#d62828] tabular-nums shrink-0">
                         {match.timerPaused ? `${secLeft}s · SYNC` : `${secLeft}s`}
                       </span>
