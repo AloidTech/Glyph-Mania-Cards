@@ -120,6 +120,7 @@ export interface FloatingTextEvent {
 
 export interface ArenaDefenceState {
   open: boolean;
+  defenderId?: 0 | 1;
   defenderName: string;
   secondsLeft: number;
   totalSeconds: number;
@@ -817,10 +818,10 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
         >
           {!hideCharacters ? (
             <div
-              className={`pointer-events-auto min-w-0 flex-1 max-w-[176px] sm:max-w-[210px] border-[3px] bg-white/95 px-2 py-1 sm:px-2.5 sm:py-1.5 ${
+              className={`pointer-events-auto min-w-0 flex-1 max-w-[176px] sm:max-w-[210px] border-[3px] px-2 py-1 sm:px-2.5 sm:py-1.5 ${
                 activePlayer === 0
-                  ? 'border-[#d62828] pixel-shadow-red'
-                  : 'border-[#1d4ed8] pixel-shadow-blue'
+                  ? 'border-[#d62828] bg-[#fff5f5]/95 pixel-shadow-red'
+                  : 'border-[#1d4ed8] bg-[#eff6ff]/95 pixel-shadow-blue'
               }`}
               style={{
                 borderTopWidth: '5px',
@@ -840,7 +841,13 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                   {selfFighter.hp}/{selfFighter.maxHp}
                 </span>
               </div>
-              <div className="mt-1 h-2 sm:h-2.5 border-2 border-[#111] bg-[#f4f4f5]">
+              <div
+                className={`mt-1 h-2 sm:h-2.5 border-2 ${
+                  activePlayer === 0
+                    ? 'border-[#7f1d1d] bg-[#fee2e2]'
+                    : 'border-[#1e3a8a] bg-[#dbeafe]'
+                }`}
+              >
                 <div
                   className={`h-full transition-all duration-200 ${
                     activePlayer === 0 ? 'bg-[#d62828]' : 'bg-[#1d4ed8]'
@@ -885,7 +892,11 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 onClick={() => setCameraMode((prev) => (prev === 'cinema' ? 'side' : 'cinema'))}
                 aria-label={cameraMode === 'cinema' ? 'Switch to Side View Camera' : 'Switch to 3D Cinema Camera'}
                 title={cameraMode === 'cinema' ? 'Switch to Side View Camera' : 'Switch to 3D Cinema Camera'}
-                className="border-[3px] border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] px-2 py-1.5 sm:px-2.5 sm:py-2 pixel-shadow-sm flex items-center gap-1 cursor-pointer"
+                className={`border-[3px] px-2 py-1.5 sm:px-2.5 sm:py-2 flex items-center gap-1 cursor-pointer transition-colors ${
+                  activePlayer === 0
+                    ? 'border-[#991b1b] bg-[#fff5f5]/95 hover:bg-[#fee2e2] text-[#7f1d1d] pixel-shadow-red-sm'
+                    : 'border-[#1e3a8a] bg-[#eff6ff]/95 hover:bg-[#dbeafe] text-[#1e3a8a] pixel-shadow-blue-sm'
+                }`}
               >
                 <span className="font-px text-[7px] sm:text-[8px] whitespace-nowrap">
                   {cameraMode === 'cinema' ? '3D Cam' : 'Side Cam'}
@@ -898,7 +909,11 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 onClick={onGoHome}
                 aria-label="Return to Home Screen"
                 title="Return to Home Screen"
-                className="border-[3px] border-[#111] bg-white/95 hover:bg-[#f4f4f5] text-[#111] p-1.5 sm:p-2 pixel-shadow-sm flex items-center gap-1.5 cursor-pointer"
+                className={`border-[3px] p-1.5 sm:p-2 flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  activePlayer === 0
+                    ? 'border-[#991b1b] bg-[#fff5f5]/95 hover:bg-[#fee2e2] text-[#7f1d1d] pixel-shadow-red-sm'
+                    : 'border-[#1e3a8a] bg-[#eff6ff]/95 hover:bg-[#dbeafe] text-[#1e3a8a] pixel-shadow-blue-sm'
+                }`}
               >
                 <HomePixelIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">Home</span>
@@ -909,7 +924,11 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
               onClick={onToggleFullscreen}
               aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
               title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-              className="border-[3px] border-[#111] bg-white/95 hover:bg-[#f4f4f5] text-[#111] p-1.5 sm:p-2 pixel-shadow-sm flex items-center gap-1.5 cursor-pointer"
+              className={`border-[3px] p-1.5 sm:p-2 flex items-center gap-1.5 cursor-pointer transition-colors ${
+                activePlayer === 0
+                  ? 'border-[#991b1b] bg-[#fff5f5]/95 hover:bg-[#fee2e2] text-[#7f1d1d] pixel-shadow-red-sm'
+                  : 'border-[#1e3a8a] bg-[#eff6ff]/95 hover:bg-[#dbeafe] text-[#1e3a8a] pixel-shadow-blue-sm'
+              }`}
             >
               <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">
@@ -1262,78 +1281,109 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
       )}
 
       {/* Reaction Window: Counter-Cast against Projectile OR Stationary Guard */}
-      {defenceState.open && (
-        <div
-          role="status"
-          className="absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(94%,470px)] z-30 bg-white border-[4px] border-[#111] pixel-shadow p-3 sm:p-3.5"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <ExpandableText
-                text={`${defenceState.defenderName}: Counter or Yield`}
-                className="font-px text-[9px] sm:text-[10px] leading-relaxed text-[#111]"
-              />
-            </div>
-            <span className="font-px text-[8px] text-[#555] tabular-nums whitespace-nowrap shrink-0 mt-0.5">
-              PWR {defenceState.incomingClashPower}
-              {defenceState.incomingMode === 'STATIONARY' ? ' ×1.35' : ''}
-            </span>
-          </div>
+      {defenceState.open &&
+        (() => {
+          const defenderSeat = defenceState.defenderId ?? oppIndex;
+          const defRed = defenderSeat === 0;
+          return (
+            <div
+              role="status"
+              className={`absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(94%,470px)] z-30 border-[4px] p-3 sm:p-3.5 ${
+                defRed
+                  ? 'bg-[#fff5f5] border-[#b91c1c] pixel-shadow-red'
+                  : 'bg-[#eff6ff] border-[#1d4ed8] pixel-shadow-blue'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <ExpandableText
+                    text={`${defenceState.defenderName}: Counter or Yield`}
+                    className={`font-px text-[9px] sm:text-[10px] leading-relaxed ${
+                      defRed ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
+                    }`}
+                  />
+                </div>
+                <span className="font-px text-[8px] text-[#555] tabular-nums whitespace-nowrap shrink-0 mt-0.5">
+                  PWR {defenceState.incomingClashPower}
+                  {defenceState.incomingMode === 'STATIONARY' ? ' ×1.35' : ''}
+                </span>
+              </div>
 
-          <div className="mt-1 flex items-start gap-2 text-[15px] sm:text-[17px] leading-snug text-[#333]">
-            <ElementPixelIcon element={defenceState.incomingElement} className="w-4 h-4 shrink-0 mt-0.5" />
-            <span className="min-w-0">
-              <strong className="text-[#111]">{defenceState.incomingSpellName}</strong> ·{' '}
-              {ELEMENT_VISUALS[defenceState.incomingElement].name}{' '}
-              {FORM_SPECS[defenceState.incomingForm].displayLabel}{' '}
-              {defenceState.incomingMode === 'STATIONARY' ? '(Stationary Guard)' : '(Projectile)'}
-            </span>
-          </div>
+              <div className="mt-1 flex items-start gap-2 text-[15px] sm:text-[17px] leading-snug text-[#333]">
+                <ElementPixelIcon element={defenceState.incomingElement} className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="min-w-0">
+                  <strong className="text-[#111]">{defenceState.incomingSpellName}</strong> ·{' '}
+                  {ELEMENT_VISUALS[defenceState.incomingElement].name}{' '}
+                  {FORM_SPECS[defenceState.incomingForm].displayLabel}{' '}
+                  {defenceState.incomingMode === 'STATIONARY' ? '(Stationary Guard)' : '(Projectile)'}
+                </span>
+              </div>
 
-          {!defenceState.untimed && (
-            <div className="flex gap-1 my-2 sm:my-2.5">
-              {pips.map((i) => (
-                <span
-                  key={i}
-                  className={`flex-1 h-3 sm:h-3.5 border-2 border-[#111] ${
-                    i < defenceState.secondsLeft ? 'bg-[#111]' : 'bg-white'
+              {!defenceState.untimed && (
+                <div className="flex gap-1 my-2 sm:my-2.5">
+                  {pips.map((i) => (
+                    <span
+                      key={i}
+                      className={`flex-1 h-3 sm:h-3.5 border-2 ${
+                        defRed ? 'border-[#7f1d1d]' : 'border-[#1e3a8a]'
+                      } ${
+                        i < defenceState.secondsLeft
+                          ? defRed
+                            ? 'bg-[#d62828]'
+                            : 'bg-[#1d4ed8]'
+                          : defRed
+                            ? 'bg-[#fee2e2]'
+                            : 'bg-[#dbeafe]'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+
+              <div
+                className={`grid items-center gap-2 sm:gap-2.5 ${
+                  defenceState.untimed ? 'grid-cols-2 mt-2.5' : 'grid-cols-[auto_1fr_1fr]'
+                }`}
+              >
+                {!defenceState.untimed && (
+                  <span
+                    className={`font-px text-[13px] sm:text-[15px] min-w-[26px] sm:min-w-[34px] text-center tabular-nums ${
+                      defRed ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
+                    }`}
+                  >
+                    {defenceState.secondsLeft}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  data-tutorial-target="arena-counter-btn"
+                  onClick={onCounterCast}
+                  className={`pixel-btn w-full text-white text-[7.5px] sm:text-[9px] leading-snug min-h-[44px] px-2 sm:px-2.5 py-1.5 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer ${
+                    defRed
+                      ? 'bg-[#d62828] hover:bg-[#b91c1c] border-[#7f1d1d]'
+                      : 'bg-[#1d4ed8] hover:bg-[#1e40af] border-[#1e3a8a]'
                   }`}
-                />
-              ))}
+                >
+                  {defenceState.untimed
+                    ? 'Counter Cast (No Timer)'
+                    : `Counter Cast (${defenceState.counterDrawSec}s)`}
+                </button>
+                <button
+                  type="button"
+                  onClick={onTakeHit}
+                  disabled={Boolean(defenceState.disableTakeHit)}
+                  className={`pixel-btn w-full bg-white text-[7.5px] sm:text-[9px] leading-snug min-h-[44px] px-2 sm:px-2.5 py-1.5 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    defRed
+                      ? 'hover:bg-[#fee2e2] text-[#7f1d1d] border-[#991b1b]'
+                      : 'hover:bg-[#dbeafe] text-[#1e3a8a] border-[#1e40af]'
+                  }`}
+                >
+                  {defenceState.incomingMode === 'STATIONARY' ? 'Let Guard Stand' : 'Take Hit'}
+                </button>
+              </div>
             </div>
-          )}
-
-          <div
-            className={`grid items-center gap-2 sm:gap-2.5 ${
-              defenceState.untimed ? 'grid-cols-2 mt-2.5' : 'grid-cols-[auto_1fr_1fr]'
-            }`}
-          >
-            {!defenceState.untimed && (
-              <span className="font-px text-[13px] sm:text-[15px] min-w-[26px] sm:min-w-[34px] text-center tabular-nums text-[#111]">
-                {defenceState.secondsLeft}
-              </span>
-            )}
-            <button
-              type="button"
-              data-tutorial-target="arena-counter-btn"
-              onClick={onCounterCast}
-              className="pixel-btn w-full bg-[#d62828] hover:bg-[#b91c1c] text-white text-[7.5px] sm:text-[9px] leading-snug min-h-[44px] px-2 sm:px-2.5 py-1.5 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer"
-            >
-              {defenceState.untimed
-                ? 'Counter Cast (No Timer)'
-                : `Counter Cast (${defenceState.counterDrawSec}s)`}
-            </button>
-            <button
-              type="button"
-              onClick={onTakeHit}
-              disabled={Boolean(defenceState.disableTakeHit)}
-              className="pixel-btn w-full bg-white hover:bg-[#f4f4f5] text-[#111] text-[7.5px] sm:text-[9px] leading-snug min-h-[44px] px-2 sm:px-2.5 py-1.5 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {defenceState.incomingMode === 'STATIONARY' ? 'Let Guard Stand' : 'Take Hit'}
-            </button>
-          </div>
-        </div>
-      )}
+          );
+        })()}
 
       {/* Manual Proceed Button — color-coded for upcoming player */}
       {nextTurnPrompt.open && !defenceState.open && !winner && (
@@ -1356,8 +1406,18 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
       {/* Match Victory Modal */}
       {winner && (
         <div className="absolute inset-0 z-40 bg-black/45 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white border-[4px] border-[#111] pixel-shadow p-6 text-center space-y-4">
-            <div className="font-px text-[14px] text-[#111] leading-relaxed">
+          <div
+            className={`w-full max-w-sm border-[4px] p-6 text-center space-y-4 ${
+              winner.id === 0
+                ? 'bg-[#fff5f5] border-[#b91c1c] pixel-shadow-red'
+                : 'bg-[#eff6ff] border-[#1d4ed8] pixel-shadow-blue'
+            }`}
+          >
+            <div
+              className={`font-px text-[14px] leading-relaxed ${
+                winner.id === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
+              }`}
+            >
               {winner.name} Wins!
             </div>
             <p className="text-[20px] text-[#444]">
@@ -1368,7 +1428,11 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 <button
                   type="button"
                   onClick={onGoHome}
-                  className="pixel-btn bg-white text-[#111] hover:bg-[#f4f4f5] text-[10px] min-h-[50px] px-4 whitespace-nowrap cursor-pointer"
+                  className={`pixel-btn bg-white text-[10px] min-h-[50px] px-4 whitespace-nowrap cursor-pointer ${
+                    winner.id === 0
+                      ? 'text-[#7f1d1d] border-[#991b1b] hover:bg-[#fee2e2]'
+                      : 'text-[#1e3a8a] border-[#1e40af] hover:bg-[#dbeafe]'
+                  }`}
                 >
                   Home
                 </button>
@@ -1376,7 +1440,11 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
               <button
                 type="button"
                 onClick={onRestart}
-                className="pixel-btn flex-1 bg-[#111] text-white text-[11px] min-h-[50px] px-4 whitespace-nowrap cursor-pointer"
+                className={`pixel-btn flex-1 text-white text-[11px] min-h-[50px] px-4 whitespace-nowrap cursor-pointer ${
+                  winner.id === 0
+                    ? 'bg-[#d62828] hover:bg-[#b91c1c] border-[#7f1d1d]'
+                    : 'bg-[#1d4ed8] hover:bg-[#1e40af] border-[#1e3a8a]'
+                }`}
               >
                 Play Again
               </button>

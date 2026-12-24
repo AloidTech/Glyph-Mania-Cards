@@ -238,7 +238,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     description:
       'Launches your resolved elemental phenomenon across the arena toward the opposing wizard, opening a Reaction Window where they can Take Hit or draft a Counter-Cast.',
     drawingTip:
-      'Select Projectile Mode by clicking the Shuffle strip at the bottom of the Spell Card (blue theme). Combine with any Effector and Form pairs.',
+      'Select Projectile Mode by clicking the Shuffle strip at the bottom of the Spell Card (red theme for Player 1, blue theme for Player 2). Combine with any Effector and Form pairs.',
     tacticalNote:
       'Delivers 100% direct hit damage plus Stage 2 payloads. Overpowering a rival Projectile in a clash triggers a +35% Power Surge; breaching a Stationary Wall deals normal 1.0× base damage (no surge).',
   },
@@ -374,6 +374,7 @@ export type ConcordanceTab = 'all' | ConcordanceCategory | 'clash' | 'tutorial';
 interface SigilConcordanceDrawerProps {
   open: boolean;
   canStampToCard: boolean;
+  activePlayer?: 0 | 1 | null;
   castTimeSec?: number;
   initialTab?: ConcordanceTab;
   onClose: () => void;
@@ -386,6 +387,7 @@ interface SigilConcordanceDrawerProps {
 export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
   open,
   canStampToCard,
+  activePlayer = null,
   castTimeSec = 30,
   initialTab,
   onClose,
@@ -1433,6 +1435,43 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
     );
   };
 
+  const drawerBgCls =
+    activePlayer === 0
+      ? 'bg-[#fff5f5]'
+      : activePlayer === 1
+        ? 'bg-[#eef5ff]'
+        : 'bg-white';
+  const drawerHeaderCls =
+    activePlayer === 0
+      ? 'border-[#b91c1c] bg-[#fee2e2]'
+      : activePlayer === 1
+        ? 'border-[#1d4ed8] bg-[#dbeafe]'
+        : 'border-[#111] bg-[#fafafa]';
+  const drawerTitleCls =
+    activePlayer === 0
+      ? 'text-[#7f1d1d]'
+      : activePlayer === 1
+        ? 'text-[#1e3a8a]'
+        : 'text-[#111]';
+  const drawerCloseCls =
+    activePlayer === 0
+      ? 'bg-[#b91c1c] text-white hover:bg-[#991b1b]'
+      : activePlayer === 1
+        ? 'bg-[#1d4ed8] text-white hover:bg-[#1e40af]'
+        : 'bg-[#111] text-white hover:bg-[#27272a]';
+  const tabActiveCls =
+    activePlayer === 0
+      ? 'bg-[#b91c1c] text-white'
+      : activePlayer === 1
+        ? 'bg-[#1d4ed8] text-white'
+        : 'bg-[#111] text-white';
+  const tabBorderCls =
+    activePlayer === 0
+      ? 'border-[#991b1b]'
+      : activePlayer === 1
+        ? 'border-[#1e3a8a]'
+        : 'border-[#111]';
+
   return (
     <div
       role="dialog"
@@ -1440,17 +1479,19 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
       aria-label="Sigil Concordance"
       aria-hidden={!open}
       style={{ height: 'var(--app-h, 100%)' }}
-      className={`fixed top-0 left-0 right-0 z-50 flex flex-col bg-white text-[#111] transition-[transform,visibility] duration-300 ease-out ${
+      className={`fixed top-0 left-0 right-0 z-50 flex flex-col text-[#111] transition-[transform,visibility] duration-300 ease-out ${drawerBgCls} ${
         open ? 'translate-x-0 visible' : 'translate-x-full invisible pointer-events-none'
       }`}
     >
       {/* Top Bar */}
-      <header className="shrink-0 border-b-[4px] border-[#111] bg-[#fafafa]">
+      <header className={`shrink-0 border-b-[4px] ${drawerHeaderCls}`}>
         <div className="max-w-6xl mx-auto px-3 sm:px-4 md:px-8 py-3 flex flex-col gap-2.5">
           {/* Row 1: Title + Close always pinned top-right */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-baseline gap-3 min-w-0">
-              <h1 className="font-px text-[12px] sm:text-[14px] md:text-[15px] text-[#111] whitespace-nowrap shrink-0">
+              <h1
+                className={`font-px text-[12px] sm:text-[14px] md:text-[15px] whitespace-nowrap shrink-0 ${drawerTitleCls}`}
+              >
                 Sigil Concordance
               </h1>
               <span className="hidden sm:inline text-[18px] text-[#555] whitespace-nowrap tabular-nums">
@@ -1461,14 +1502,14 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="pixel-btn bg-[#111] text-white hover:bg-[#27272a] text-[9px] px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 cursor-pointer"
+              className={`pixel-btn text-[9px] px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 cursor-pointer ${drawerCloseCls}`}
             >
               Close
             </button>
           </div>
 
           {/* Row 2: Interactive Category Filter Tabs (wrap cleanly, zero clipped scrollbar) */}
-          <div className="flex flex-wrap items-center gap-1 p-1 border-2 border-[#111] bg-white w-full sm:w-fit">
+          <div className={`flex flex-wrap items-center gap-1 p-1 border-2 bg-white w-full sm:w-fit ${tabBorderCls}`}>
             {(
               [
                 { id: 'all', label: 'All (11)' },
@@ -1487,8 +1528,12 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                 onClick={() => handleSelectFilter(item.id)}
                 className={`font-px text-[7.5px] md:text-[8px] px-2.5 py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   filter === item.id && !focusedEntry
-                    ? 'bg-[#111] text-white'
-                    : 'bg-white text-[#444] hover:bg-[#f4f4f5] hover:text-[#111]'
+                    ? tabActiveCls
+                    : activePlayer === 0
+                      ? 'bg-white text-[#7f1d1d] hover:bg-[#fee2e2]'
+                      : activePlayer === 1
+                        ? 'bg-white text-[#1e3a8a] hover:bg-[#dbeafe]'
+                        : 'bg-white text-[#444] hover:bg-[#f4f4f5] hover:text-[#111]'
                 }`}
               >
                 {item.label}

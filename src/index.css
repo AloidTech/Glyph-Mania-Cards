@@ -73,8 +73,16 @@ summary.expandable-summary::-webkit-details-marker {
   box-shadow: 6px 6px 0 #1e3a8a;
 }
 
+.pixel-shadow-blue-sm {
+  box-shadow: 4px 4px 0 #1e3a8a;
+}
+
 .pixel-shadow-red {
   box-shadow: 6px 6px 0 #7f1d1d;
+}
+
+.pixel-shadow-red-sm {
+  box-shadow: 4px 4px 0 #7f1d1d;
 }
 
 .pixel-btn {

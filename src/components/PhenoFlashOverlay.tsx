@@ -190,6 +190,8 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
       : crackMeta.tier === 'fractured'
         ? '#fde047'
         : '#86efac';
+  const isCrimsonCaster = (data.casterSeat ?? 0) === 0;
+  const playerTintColor = isCrimsonCaster ? '#d62828' : '#1d4ed8';
   const filledSegments = Math.max(1, Math.min(10, Math.round(data.requiredStability / 10)));
 
   return (
@@ -202,11 +204,13 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
       onPointerCancel={onPointerCancel}
       className={`relative ${
         tabletopMode ? 'w-[min(86vw,336px)]' : 'w-[min(90vw,356px)]'
-      } max-h-[95dvh] flex flex-col border-[4px] border-white bg-[#111113] text-white overflow-hidden touch-none select-none ${className}`}
+      } max-h-[95dvh] flex flex-col border-[4px] border-white ${
+        isCrimsonCaster ? 'bg-[#1a0d10]' : 'bg-[#0d1526]'
+      } text-white overflow-hidden touch-none select-none ${className}`}
       style={{
         boxShadow: tabletopMode
-          ? `0 0 0 3px #111, 0 5px 0 ${data.shattered ? '#991b1b' : accentColor}, 0 8px 0 #09090b`
-          : `0 0 0 4px #111, 8px 8px 0 ${data.shattered ? '#d62828' : accentColor}`,
+          ? `0 0 0 3px #111, 0 5px 0 ${data.shattered ? '#991b1b' : playerTintColor}, 0 8px 0 #09090b`
+          : `0 0 0 4px #111, 8px 8px 0 ${data.shattered ? '#d62828' : playerTintColor}`,
         ...style,
       }}
     >
@@ -217,14 +221,18 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         inverted
       />
 
-      {/* Top colored pixel accent stripe */}
+      {/* Top colored pixel accent stripe (Player signature hue) */}
       <div
         className="h-[5px] w-full shrink-0"
-        style={{ backgroundColor: data.shattered ? '#d62828' : accentColor }}
+        style={{ backgroundColor: data.shattered ? '#d62828' : playerTintColor }}
       />
 
       {/* Card Header Strip (Caster · Mode | Element · Stability Tier) */}
-      <div className="relative z-10 border-b-[3px] border-white/85 bg-[#18181b] px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+      <div
+        className={`relative z-10 border-b-[3px] border-white/85 px-3 py-2 flex items-center justify-between gap-2 shrink-0 ${
+          isCrimsonCaster ? 'bg-[#2b1014]' : 'bg-[#12203f]'
+        }`}
+      >
         <div className="flex items-center gap-2 min-w-0">
           <div className="shrink-0 w-7 h-7 border-2 border-white bg-white flex items-center justify-center">
             {isWall ? (

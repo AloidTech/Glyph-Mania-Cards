@@ -118,7 +118,13 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
   return (
     <div className="w-full max-w-[540px] mx-auto flex flex-col items-center gap-3 px-2 py-1">
       {/* Compact Match Status Strip (HP + Countdown) */}
-      <div className="w-full border-[3px] border-[#111] bg-white px-3 py-2 pixel-shadow-sm space-y-2">
+      <div
+        className={`w-full border-[3px] px-3 py-2 space-y-2 ${
+          isCrimson
+            ? 'border-[#991b1b] bg-[#fff5f5] pixel-shadow-red-sm'
+            : 'border-[#1e3a8a] bg-[#eff6ff] pixel-shadow-blue-sm'
+        }`}
+      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <WizardSprite playerIndex={opponentSeat} className="w-6 h-8 shrink-0" />
@@ -249,8 +255,14 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
 
           {/* ── CARD FRONT (3D Flips Over on Cast — Shows Opponent's Exact Drawn Strokes!) ── */}
           <div
-            className={`card-flip-face card-flip-back absolute inset-0 w-full border-[4px] border-[#111] overflow-hidden ${
-              isStationary ? 'bg-white pixel-shadow' : 'bg-[#dbeafe] pixel-shadow-blue'
+            className={`card-flip-face card-flip-back absolute inset-0 w-full border-[4px] overflow-hidden ${
+              isStationary
+                ? isCrimson
+                  ? 'border-[#7f1d1d] bg-[#fffafa] pixel-shadow-red'
+                  : 'border-[#1e3a8a] bg-[#f8fbff] pixel-shadow-blue'
+                : isCrimson
+                  ? 'border-[#111] bg-[#fee2e2] pixel-shadow-red'
+                  : 'border-[#111] bg-[#dbeafe] pixel-shadow-blue'
             }`}
           >
             {revealEvent && showCracks && (
@@ -260,7 +272,13 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
             {/* Revealed Header */}
             <div
               className={`flex items-center justify-between gap-2 px-3 py-2.5 border-b-[3px] border-[#111] ${
-                isStationary ? 'bg-[#111] text-white' : 'bg-[#1d4ed8] text-white'
+                isStationary
+                  ? isCrimson
+                    ? 'bg-[#2b0b0e] text-white'
+                    : 'bg-[#0f1c3d] text-white'
+                  : isCrimson
+                    ? 'bg-[#d62828] text-white'
+                    : 'bg-[#1d4ed8] text-white'
               }`}
             >
               <span className="font-px text-[10px] truncate">
@@ -356,7 +374,13 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
             {/* Mode Strip */}
             <div
               className={`w-full flex items-center justify-between gap-2 border-t-[3px] border-[#111] px-3 py-2 ${
-                isStationary ? 'bg-[#f4f4f5] text-[#111]' : 'bg-[#111] text-white'
+                isStationary
+                  ? isCrimson
+                    ? 'bg-[#fef2f2] text-[#7f1d1d]'
+                    : 'bg-[#eff6ff] text-[#1e3a8a]'
+                  : isCrimson
+                    ? 'bg-[#7f1d1d] text-white'
+                    : 'bg-[#1e3a8a] text-white'
               }`}
             >
               <span className="flex items-center gap-2">

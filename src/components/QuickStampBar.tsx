@@ -15,6 +15,7 @@ import type { TutorialShowMeAction } from '../engine/tutorialScript';
 import type { ElementId, FormKey, SlotKey, Stroke } from '../engine/types';
 
 interface QuickStampBarProps {
+  activePlayer?: 0 | 1;
   strokes: Stroke[];
   disabled: boolean;
   onReplaceStrokes: (next: Stroke[]) => void;
@@ -51,6 +52,7 @@ function removeStrokesInSlot(strokes: Stroke[], slot: SlotKey): Stroke[] {
 }
 
 export const QuickStampBar: React.FC<QuickStampBarProps> = ({
+  activePlayer = 0,
   strokes,
   disabled,
   onReplaceStrokes,
@@ -59,6 +61,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
   recommendedAction = null,
   onStampUsed,
 }) => {
+  const isP1 = activePlayer === 0;
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -90,30 +93,55 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
   const recHighlightClass =
     'border-[#f59e0b] bg-[#fef3c7] ring-2 ring-[#f59e0b] animate-sigil-pulse';
 
+  const tileBorderCls = isP1
+    ? 'border-[#991b1b] bg-white hover:bg-[#fef2f2]'
+    : 'border-[#1e3a8a] bg-white hover:bg-[#eff6ff]';
+  const headingCls = isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]';
+
   return (
     <div
       data-tutorial-target="quick-stamp-bar"
-      className={`border-[3px] bg-white transition-colors ${
-        highlighted ? 'border-[#f59e0b] pixel-shadow-sm' : 'border-[#111]'
+      className={`border-[3px] transition-colors ${
+        highlighted
+          ? 'border-[#f59e0b] bg-white pixel-shadow-sm'
+          : isP1
+            ? 'border-[#991b1b] bg-[#fffafa] pixel-shadow-red-sm'
+            : 'border-[#1e3a8a] bg-[#f8fbff] pixel-shadow-blue-sm'
       }`}
     >
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className={`w-full flex items-center justify-between px-3 py-2 text-left cursor-pointer ${
+        className={`w-full flex items-center justify-between px-3 py-2 text-left cursor-pointer transition-colors ${
           highlighted
             ? 'bg-[#fef3c7] hover:bg-[#fde68a]'
-            : 'bg-[#f3f3f3] hover:bg-[#e7e7e7]'
+            : isP1
+              ? 'bg-[#fee2e2] hover:bg-[#fecaca]'
+              : 'bg-[#dbeafe] hover:bg-[#bfdbfe]'
         }`}
       >
-        <span className="font-px text-[9px] text-[#111]">
+        <span
+          className={`font-px text-[9px] ${
+            highlighted ? 'text-[#111]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
+          }`}
+        >
           {highlighted ? 'Quick Stamp Symbols · Tutorial Helper' : 'Quick Stamp Symbols'}
         </span>
-        <span className="text-[16px] text-[#555]">{open ? 'Hide' : 'Open'}</span>
+        <span
+          className={`text-[16px] ${
+            highlighted ? 'text-[#555]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
+          }`}
+        >
+          {open ? 'Hide' : 'Open'}
+        </span>
       </button>
 
       {open && (
-        <div className="p-3 border-t-[3px] border-[#111] space-y-3 text-[16px]">
+        <div
+          className={`p-3 border-t-[3px] space-y-3 text-[16px] ${
+            isP1 ? 'border-[#991b1b]' : 'border-[#1e3a8a]'
+          }`}
+        >
           <p className="text-[#555] leading-snug">
             {highlighted
               ? 'Tap the highlighted stamp below to place a clean, valid symbol straight onto your spell card!'
@@ -121,7 +149,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
           </p>
 
           <div>
-            <div className="font-px text-[8px] text-[#555] mb-1.5">
+            <div className={`font-px text-[8px] mb-1.5 ${headingCls}`}>
               Center Effector (Stage 1 · +30%)
             </div>
             <div className="grid grid-cols-4 gap-1.5">
@@ -136,8 +164,8 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                     type="button"
                     disabled={disabled}
                     onClick={() => stampSlot('C', ml)}
-                    className={`flex flex-col items-center justify-center gap-1 font-px text-[8px] py-1.5 px-1 border-2 hover:bg-[#f3f3f3] disabled:opacity-50 cursor-pointer ${
-                      isRec ? recHighlightClass : 'border-[#111] bg-white'
+                    className={`flex flex-col items-center justify-center gap-1 font-px text-[8px] py-1.5 px-1 border-2 disabled:opacity-50 cursor-pointer ${
+                      isRec ? recHighlightClass : tileBorderCls
                     }`}
                     style={{ color: ELEMENT_VISUALS[el].primaryColor }}
                   >
@@ -156,7 +184,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
           </div>
 
           <div>
-            <div className="font-px text-[8px] text-[#555] mb-1.5 flex items-center gap-1.5">
+            <div className={`font-px text-[8px] mb-1.5 flex items-center gap-1.5 ${headingCls}`}>
               <img
                 src={SIGIL_COVER_IMAGES['aug-position']}
                 alt=""
@@ -173,7 +201,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                   type="button"
                   disabled={disabled}
                   onClick={() => stampSlot(slot, 'aug-position')}
-                  className="font-px text-[8px] py-1.5 border-2 border-[#111] bg-white hover:bg-[#f3f3f3] disabled:opacity-50 cursor-pointer"
+                  className={`font-px text-[8px] py-1.5 border-2 text-[#111] disabled:opacity-50 cursor-pointer ${tileBorderCls}`}
                 >
                   +{slot}
                 </button>
@@ -185,7 +213,9 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                 className={`font-px text-[8px] py-1.5 border-2 disabled:opacity-50 cursor-pointer ${
                   recommendedAction === 'cardinal-anchors'
                     ? 'border-[#f59e0b] bg-[#f59e0b] text-[#111] ring-2 ring-[#111] animate-sigil-pulse'
-                    : 'border-[#111] bg-[#111] text-white hover:bg-[#333]'
+                    : isP1
+                      ? 'border-[#7f1d1d] bg-[#b91c1c] text-white hover:bg-[#991b1b]'
+                      : 'border-[#1e3a8a] bg-[#1d4ed8] text-white hover:bg-[#1e40af]'
                 }`}
               >
                 All 4
@@ -195,7 +225,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <div className="font-px text-[8px] text-[#555] mb-1.5">
+              <div className={`font-px text-[8px] mb-1.5 ${headingCls}`}>
                 Top Pair · 1st Form (NW+NE)
               </div>
               <div className="grid grid-cols-2 gap-1">
@@ -211,8 +241,8 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                       type="button"
                       disabled={disabled}
                       onClick={() => stampPair(['NW', 'NE'], ml)}
-                      className={`flex flex-col items-center justify-center gap-1 font-px text-[7.5px] py-1.5 px-1 border-2 hover:bg-[#f3f3f3] disabled:opacity-50 cursor-pointer ${
-                        isRec ? recHighlightClass : 'border-[#111] bg-white'
+                      className={`flex flex-col items-center justify-center gap-1 font-px text-[7.5px] py-1.5 px-1 border-2 text-[#111] disabled:opacity-50 cursor-pointer ${
+                        isRec ? recHighlightClass : tileBorderCls
                       }`}
                     >
                       <img
@@ -230,7 +260,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
             </div>
 
             <div>
-              <div className="font-px text-[8px] text-[#555] mb-1.5">
+              <div className={`font-px text-[8px] mb-1.5 ${headingCls}`}>
                 Bot Pair · 2nd Form (SW+SE)
               </div>
               <div className="grid grid-cols-2 gap-1">
@@ -243,8 +273,8 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                       type="button"
                       disabled={disabled}
                       onClick={() => stampPair(['SW', 'SE'], ml)}
-                      className={`flex flex-col items-center justify-center gap-1 font-px text-[7.5px] py-1.5 px-1 border-2 hover:bg-[#f3f3f3] disabled:opacity-50 cursor-pointer ${
-                        isRec ? recHighlightClass : 'border-[#111] bg-white'
+                      className={`flex flex-col items-center justify-center gap-1 font-px text-[7.5px] py-1.5 px-1 border-2 text-[#111] disabled:opacity-50 cursor-pointer ${
+                        isRec ? recHighlightClass : tileBorderCls
                       }`}
                     >
                       <img

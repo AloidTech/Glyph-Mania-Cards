@@ -483,25 +483,45 @@ export const SpellCard: React.FC<SpellCardProps> = ({
     }
   };
 
-  // Stationary = crisp Black & White; Projectile = bold Blue & Black
+  // Player 1 = Crimson Red influenced (Projectile = bold Red; Stationary = crisp White & Dark Crimson)
+  // Player 2 = Cobalt Blue influenced (Projectile = bold Blue; Stationary = crisp White & Deep Navy)
+  const isP1 = activePlayer === 0;
   const getThemeClasses = (mode: MovementMode) =>
     mode === 'STATIONARY'
-      ? {
-          surface: 'bg-white border-[#111] pixel-shadow',
-          header: 'bg-[#111] text-white',
-          divider: 'border-[#111]',
-          strip: 'bg-[#f4f4f5] hover:bg-[#e4e4e7] text-[#111]',
-          iconFrame: 'border-[#111] bg-white',
-          switchBtn: 'border-[#111] bg-white text-[#111]',
-        }
-      : {
-          surface: 'bg-[#dbeafe] border-[#111] pixel-shadow-blue',
-          header: 'bg-[#1d4ed8] text-white border-b-[3px] border-[#111]',
-          divider: 'border-[#111]',
-          strip: 'bg-[#111] hover:bg-[#1e3a8a] text-white',
-          iconFrame: 'border-[#60a5fa] bg-white',
-          switchBtn: 'border-[#60a5fa] bg-[#1d4ed8] text-white',
-        };
+      ? isP1
+        ? {
+            surface: 'bg-[#fffafa] border-[#7f1d1d] pixel-shadow-red',
+            header: 'bg-[#2b0b0e] text-white border-b-[3px] border-[#7f1d1d]',
+            divider: 'border-[#7f1d1d]',
+            strip: 'bg-[#fef2f2] hover:bg-[#fee2e2] text-[#7f1d1d]',
+            iconFrame: 'border-[#7f1d1d] bg-white',
+            switchBtn: 'border-[#991b1b] bg-white text-[#991b1b]',
+          }
+        : {
+            surface: 'bg-[#f8fbff] border-[#1e3a8a] pixel-shadow-blue',
+            header: 'bg-[#0f1c3d] text-white border-b-[3px] border-[#1e3a8a]',
+            divider: 'border-[#1e3a8a]',
+            strip: 'bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1e3a8a]',
+            iconFrame: 'border-[#1e3a8a] bg-white',
+            switchBtn: 'border-[#1d4ed8] bg-white text-[#1d4ed8]',
+          }
+      : isP1
+        ? {
+            surface: 'bg-[#fee2e2] border-[#111] pixel-shadow-red',
+            header: 'bg-[#d62828] text-white border-b-[3px] border-[#111]',
+            divider: 'border-[#111]',
+            strip: 'bg-[#7f1d1d] hover:bg-[#991b1b] text-white',
+            iconFrame: 'border-[#fca5a5] bg-white',
+            switchBtn: 'border-[#fca5a5] bg-[#d62828] text-white',
+          }
+        : {
+            surface: 'bg-[#dbeafe] border-[#111] pixel-shadow-blue',
+            header: 'bg-[#1d4ed8] text-white border-b-[3px] border-[#111]',
+            divider: 'border-[#111]',
+            strip: 'bg-[#1e3a8a] hover:bg-[#1e40af] text-white',
+            iconFrame: 'border-[#93c5fd] bg-white',
+            switchBtn: 'border-[#93c5fd] bg-[#1d4ed8] text-white',
+          };
 
   const theme = getThemeClasses(movementMode);
   const cardSurfaceClass = theme.surface;
@@ -606,9 +626,9 @@ export const SpellCard: React.FC<SpellCardProps> = ({
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute -inset-2.5 -z-10 border-[3px] border-dashed translate-y-3 scale-[0.88] transition-colors duration-200 ${
-          activePlayer === 0
-            ? 'border-[#d62828]/55 bg-[#fef2f2]/45'
-            : 'border-[#1d4ed8]/55 bg-[#eff6ff]/45'
+          isP1
+            ? 'border-[#d62828]/70 bg-[#fee2e2]/65'
+            : 'border-[#1d4ed8]/70 bg-[#dbeafe]/65'
         }`}
       />
 
@@ -617,7 +637,11 @@ export const SpellCard: React.FC<SpellCardProps> = ({
         <div
           key={`riffle-${shuffleSeq}`}
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-[2] border-[4px] border-[#111] bg-[#f4f4f5] pixel-shadow-sm animate-card-riffle-mid"
+          className={`pointer-events-none absolute inset-0 -z-[2] border-[4px] animate-card-riffle-mid ${
+            isP1
+              ? 'border-[#7f1d1d] bg-[#fee2e2] pixel-shadow-red-sm'
+              : 'border-[#1e3a8a] bg-[#dbeafe] pixel-shadow-blue-sm'
+          }`}
         />
       )}
 
@@ -696,7 +720,11 @@ export const SpellCard: React.FC<SpellCardProps> = ({
         <div className="p-2 pt-1.5 pb-0">
           <div
             className={`relative aspect-square w-full border-[3px] bg-white overflow-hidden transition-colors ${
-              drawTool === 'erase' ? 'border-[#d62828]' : 'border-[#111]'
+              drawTool === 'erase'
+                ? 'border-[#d62828]'
+                : isP1
+                  ? 'border-[#7f1d1d]'
+                  : 'border-[#1e3a8a]'
             }`}
           >
             <svg
@@ -706,7 +734,7 @@ export const SpellCard: React.FC<SpellCardProps> = ({
               aria-hidden="true"
             >
               {showGuides && (
-                <g stroke="#a3a3a3" strokeWidth="1.5">
+                <g stroke={isP1 ? '#c79292' : '#8ea8cc'} strokeWidth="1.5">
                   <rect
                     x="36"
                     y="36"
@@ -728,7 +756,7 @@ export const SpellCard: React.FC<SpellCardProps> = ({
                     y1="50"
                     x2="24"
                     y2="50"
-                    stroke="#d4d4d4"
+                    stroke={isP1 ? '#e7c5c5' : '#c5d6ec'}
                     strokeDasharray="2 3"
                     vectorEffect="non-scaling-stroke"
                   />
@@ -737,7 +765,7 @@ export const SpellCard: React.FC<SpellCardProps> = ({
                     y1="50"
                     x2="94"
                     y2="50"
-                    stroke="#d4d4d4"
+                    stroke={isP1 ? '#e7c5c5' : '#c5d6ec'}
                     strokeDasharray="2 3"
                     vectorEffect="non-scaling-stroke"
                   />
@@ -749,7 +777,7 @@ export const SpellCard: React.FC<SpellCardProps> = ({
                   if (!sg) return null;
                   const isHighlighted = highlightedSet.has(sg.slot);
                   const strokeColor =
-                    isHighlighted || sg.weak ? '#d62828' : '#111111';
+                    isHighlighted || sg.weak ? '#d62828' : isP1 ? '#7f1d1d' : '#1e3a8a';
                   return (
                     <g key={`seg-${sg.slot}`}>
                       <rect
@@ -898,13 +926,25 @@ export const SpellCard: React.FC<SpellCardProps> = ({
         <div className="flex items-start justify-between gap-2 px-2.5 py-1.5 sm:px-3 sm:py-2 min-h-[50px]">
           <div className="flex items-start gap-2.5">
             <div className="flex flex-col">
-              <span className="text-[14px] leading-none text-[#555] whitespace-nowrap">1st (Top)</span>
+              <span
+                className={`text-[14px] leading-none whitespace-nowrap ${
+                  isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
+                }`}
+              >
+                1st (Top)
+              </span>
               <span className="font-px text-[8.5px] sm:text-[9px] mt-1 text-[#111]">
                 {glyph.forms.first ? FORM_SPECS[glyph.forms.first].displayLabel : '—'}
               </span>
             </div>
             <div className="flex flex-col">
-              <span className="text-[14px] leading-none text-[#555] whitespace-nowrap">2nd (Bot)</span>
+              <span
+                className={`text-[14px] leading-none whitespace-nowrap ${
+                  isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
+                }`}
+              >
+                2nd (Bot)
+              </span>
               <span className="font-px text-[8.5px] sm:text-[9px] mt-1 text-[#111]">
                 {glyph.forms.last ? FORM_SPECS[glyph.forms.last].displayLabel : '—'}
               </span>

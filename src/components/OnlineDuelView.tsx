@@ -1226,6 +1226,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           reactionControlsReady &&
           !reactionSubmitting,
       ),
+      defenderId: mySeat,
       defenderName: match.fighters[mySeat].name,
       secondsLeft: secLeft,
       totalSeconds: snapshot.settings.reactionWindowSec,
@@ -1564,11 +1565,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             aria-hidden={showArenaScene}
             className={`flex-none w-1/2 min-w-0 h-full min-h-0 flex flex-col overflow-y-auto overflow-x-clip overscroll-contain transition-colors duration-200 ${
               showArenaScene ? 'pointer-events-none ' : ''
-            }${(match.drawingSeat ?? match.activePlayer) === 0 ? 'bg-[#fff8f8]' : 'bg-[#f4f8ff]'}`}
+            }${(match.drawingSeat ?? match.activePlayer) === 0 ? 'bg-[#fff2f2]' : 'bg-[#eef5ff]'}`}
           >
             <div
               aria-hidden="true"
-              className="w-full h-1.5 shrink-0"
+              className="w-full h-2 shrink-0"
               style={{
                 backgroundColor:
                   (match.drawingSeat ?? match.activePlayer) === 0 ? '#d62828' : '#1d4ed8',
@@ -1577,20 +1578,34 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
 
             {/* Online Match Header */}
             <header
-              className={`w-full border-b-[3px] border-[#111] bg-white px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 transition-opacity duration-150 ${
-                isCardPlayHolding ? 'opacity-0 pointer-events-none' : 'opacity-100'
+              className={`w-full border-b-[3px] px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 transition-opacity duration-150 ${
+                isCardPlayHolding ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
+              }${
+                (match.drawingSeat ?? match.activePlayer) === 0
+                  ? 'border-[#b91c1c] bg-[#fee2e2]'
+                  : 'border-[#1d4ed8] bg-[#dbeafe]'
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={requestLeave}
-                  className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#fef2f2] text-[#d62828] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                    (match.drawingSeat ?? match.activePlayer) === 0
+                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#991b1b]'
+                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
+                  }`}
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Leave</span>
                 </button>
-                <span className="font-px text-[8px] px-1.5 py-1 border-2 border-[#111] bg-[#111] text-white whitespace-nowrap shrink-0">
+                <span
+                  className={`font-px text-[8px] px-1.5 py-1 border-2 border-[#111] text-white whitespace-nowrap shrink-0 ${
+                    (match.drawingSeat ?? match.activePlayer) === 0
+                      ? 'bg-[#991b1b]'
+                      : 'bg-[#1e3a8a]'
+                  }`}
+                >
                   <span className="hidden sm:inline">ROOM </span>
                   {snapshot.code}
                 </span>
@@ -1612,7 +1627,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                   type="button"
                   onClick={onOpenConcordance}
                   title="Sigil Concordance"
-                  className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] inline-flex items-center gap-1 cursor-pointer"
+                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    (match.drawingSeat ?? match.activePlayer) === 0
+                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
+                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
+                  }`}
                 >
                   <ConcordanceBookIcon className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Book</span>
@@ -1620,14 +1639,22 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 <button
                   type="button"
                   onClick={onToggleMute}
-                  className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] cursor-pointer"
+                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 cursor-pointer transition-colors ${
+                    (match.drawingSeat ?? match.activePlayer) === 0
+                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
+                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
+                  }`}
                 >
                   {muted ? 'SFX Off' : 'SFX On'}
                 </button>
                 <button
                   type="button"
                   onClick={onToggleFullscreen}
-                  className="font-px text-[7.5px] px-2 py-1.5 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] inline-flex items-center gap-1 cursor-pointer"
+                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    (match.drawingSeat ?? match.activePlayer) === 0
+                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
+                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
+                  }`}
                 >
                   <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5" />
                 </button>
@@ -1662,9 +1689,21 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 <div className="lg:col-span-6 flex flex-col items-center gap-2 sm:gap-3">
                   {/* Counter Mode Intel */}
                   {isCounterDraft && match.pendingIncoming && (
-                    <div className="w-full max-w-[316px] sm:max-w-[348px] border-[3px] border-[#d62828] bg-[#fef2f2] px-3 py-2 pixel-shadow-sm">
+                    <div
+                      className={`w-full max-w-[316px] sm:max-w-[348px] border-[3px] px-3 py-2 ${
+                        mySeat === 0
+                          ? 'border-[#b91c1c] bg-[#fee2e2] pixel-shadow-red-sm'
+                          : 'border-[#1d4ed8] bg-[#dbeafe] pixel-shadow-blue-sm'
+                      }`}
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-px text-[8.5px] text-[#d62828]">COUNTER MODE</span>
+                        <span
+                          className={`font-px text-[8.5px] ${
+                            mySeat === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
+                          }`}
+                        >
+                          COUNTER MODE
+                        </span>
                         <span className="font-px text-[8px] text-[#111] tabular-nums">
                           PWR {match.pendingIncoming.contender.baseClashPower}
                           {match.pendingIncoming.contender.mode === 'STATIONARY' ? ' ×1.35' : ''}
@@ -1693,12 +1732,18 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                   )}
 
                   {/* Authoritative Cast Timer */}
-                  <div className="w-full max-w-[316px] sm:max-w-[348px] border-[3px] border-[#111] bg-white px-2.5 py-1.5 sm:px-3 sm:py-2 pixel-shadow-sm">
+                  <div
+                    className={`w-full max-w-[316px] sm:max-w-[348px] border-[3px] px-2.5 py-1.5 sm:px-3 sm:py-2 ${
+                      mySeat === 0
+                        ? 'border-[#b91c1c] bg-[#fff5f5] pixel-shadow-red-sm'
+                        : 'border-[#1d4ed8] bg-[#eff6ff] pixel-shadow-blue-sm'
+                    }`}
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <span
                           className={`font-px text-[8.5px] whitespace-nowrap ${
-                            mySeat === 0 ? 'text-[#d62828]' : 'text-[#1d4ed8]'
+                            mySeat === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
                           }`}
                         >
                           {isCounterDraft ? 'COUNTER TIMER' : 'YOUR TURN TO DRAW'}
@@ -1715,13 +1760,21 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                             ? 'text-[#15803d]'
                             : secLeft <= 6
                               ? 'text-[#d62828]'
-                              : 'text-[#111]'
+                              : mySeat === 0
+                                ? 'text-[#7f1d1d]'
+                                : 'text-[#1e3a8a]'
                         }`}
                       >
                         {match.timerPaused ? `${secLeft}s · READY` : `${secLeft}s`}
                       </span>
                     </div>
-                    <div className="mt-1.5 h-2.5 w-full border-2 border-[#111] bg-[#f4f4f5] overflow-hidden">
+                    <div
+                      className={`mt-1.5 h-2.5 w-full border-2 overflow-hidden ${
+                        mySeat === 0
+                          ? 'border-[#7f1d1d] bg-[#fee2e2]'
+                          : 'border-[#1e3a8a] bg-[#dbeafe]'
+                      }`}
+                    >
                       <div
                         className="h-full transition-[width] duration-100"
                         style={{
@@ -1732,7 +1785,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                       />
                     </div>
                     {castSubmitting && (
-                      <div className="mt-1.5 font-px text-[8px] text-[#1d4ed8]">
+                      <div
+                        className={`mt-1.5 font-px text-[8px] ${
+                          mySeat === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
+                        }`}
+                      >
                         VERIFYING GLYPH &amp; ROLLING STABILITY ON SERVER…
                       </div>
                     )}
@@ -1761,6 +1818,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     canvasRef={padCanvasRef}
                     toolbarOverlay={
                       <FloatingDrawToolbar
+                        activePlayer={mySeat}
                         minimized={toolbarMinimized}
                         disabled={!isMyDraw || castSubmitting}
                         drawTool={drawTool}
@@ -1795,9 +1853,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     className={`pixel-btn w-full max-w-[316px] sm:max-w-[348px] min-h-[46px] sm:min-h-[50px] text-[10px] sm:text-[10.5px] px-4 cursor-pointer disabled:opacity-50 ${
                       glyph.solid
                         ? mySeat === 0
-                          ? 'bg-[#d62828] hover:bg-[#b91c1c] text-white'
-                          : 'bg-[#1d4ed8] hover:bg-[#1e40af] text-white'
-                        : 'bg-[#f4f4f5] text-[#555]'
+                          ? 'bg-[#d62828] hover:bg-[#b91c1c] text-white border-[#7f1d1d] pixel-shadow-red-sm'
+                          : 'bg-[#1d4ed8] hover:bg-[#1e40af] text-white border-[#1e3a8a] pixel-shadow-blue-sm'
+                        : mySeat === 0
+                          ? 'bg-[#fee2e2] text-[#7f1d1d] border-[#991b1b]'
+                          : 'bg-[#dbeafe] text-[#1e3a8a] border-[#1e40af]'
                     }`}
                   >
                     {castSubmitting
@@ -1811,8 +1871,13 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 </div>
 
                 <div className="lg:col-span-6 flex flex-col gap-4 pb-6">
-                  <StabilityPreviewPanel glyph={glyph} castTimeSec={snapshot.settings.castTimeSec} />
+                  <StabilityPreviewPanel
+                    activePlayer={mySeat}
+                    glyph={glyph}
+                    castTimeSec={snapshot.settings.castTimeSec}
+                  />
                   <DiagnosticsTabs
+                    activePlayer={mySeat}
                     glyph={glyph}
                     reading={reading}
                     recognizerMode={recognizerMode}
@@ -1895,8 +1960,20 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               !clashVisual &&
               !winnerFighter && (
                 <div className="pointer-events-none absolute inset-x-3 top-14 sm:top-16 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,520px)]">
-                  <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3 pixel-shadow text-center">
-                    <div className="font-px text-[10px] sm:text-[11px] text-[#111]">
+                  <div
+                    className={`border-[4px] px-4 py-3 text-center ${
+                      match.roundConcluded.nextPlayerSeat === 0
+                        ? 'border-[#b91c1c] bg-[#fff5f5]/95 pixel-shadow-red'
+                        : 'border-[#1d4ed8] bg-[#eff6ff]/95 pixel-shadow-blue'
+                    }`}
+                  >
+                    <div
+                      className={`font-px text-[10px] sm:text-[11px] ${
+                        match.roundConcluded.nextPlayerSeat === 0
+                          ? 'text-[#991b1b]'
+                          : 'text-[#1e3a8a]'
+                      }`}
+                    >
                       {match.roundConcluded.summaryTitle}
                     </div>
                     <p className="mt-1 text-[17px] text-[#333] leading-snug">
@@ -1913,8 +1990,20 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               !winnerFighter &&
               (match.roundConcluded.nextPlayerSeat !== mySeat || proceedSubmitting) && (
                 <div className="absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,440px)]">
-                  <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3.5 pixel-shadow text-center">
-                    <div className="font-px text-[9px] text-[#111]">
+                  <div
+                    className={`border-[4px] px-4 py-3.5 text-center ${
+                      match.roundConcluded.nextPlayerSeat === 0
+                        ? 'border-[#b91c1c] bg-[#fff5f5]/95 pixel-shadow-red'
+                        : 'border-[#1d4ed8] bg-[#eff6ff]/95 pixel-shadow-blue'
+                    }`}
+                  >
+                    <div
+                      className={`font-px text-[9px] ${
+                        match.roundConcluded.nextPlayerSeat === 0
+                          ? 'text-[#991b1b]'
+                          : 'text-[#1e3a8a]'
+                      }`}
+                    >
                       {proceedSubmitting
                         ? 'STARTING NEXT TURN…'
                         : `WAITING FOR ${match.roundConcluded.nextPlayerName.toUpperCase()}…`}
@@ -1935,7 +2024,13 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               !winnerFighter &&
               (!amIReacting || reactionSubmitting) && (
                 <div className="absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,440px)]">
-                  <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3 pixel-shadow space-y-2">
+                  <div
+                    className={`border-[4px] px-4 py-3 space-y-2 ${
+                      oppSeat === 0
+                        ? 'border-[#b91c1c] bg-[#fff5f5]/95 pixel-shadow-red'
+                        : 'border-[#1d4ed8] bg-[#eff6ff]/95 pixel-shadow-blue'
+                    }`}
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <ExpandableText
@@ -1944,16 +2039,30 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                               ? 'SENDING REACTION…'
                               : `WAITING FOR ${oppName.toUpperCase()} TO REACT`
                           }
-                          className="font-px text-[9px] text-[#111] leading-snug"
+                          className={`font-px text-[9px] leading-snug ${
+                            oppSeat === 0 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
+                          }`}
                         />
                       </div>
-                      <span className="font-px text-[10px] text-[#d62828] tabular-nums shrink-0">
+                      <span
+                        className={`font-px text-[10px] tabular-nums shrink-0 ${
+                          oppSeat === 0 ? 'text-[#d62828]' : 'text-[#1d4ed8]'
+                        }`}
+                      >
                         {match.timerPaused ? `${secLeft}s · SYNC` : `${secLeft}s`}
                       </span>
                     </div>
-                    <div className="h-2.5 w-full border-2 border-[#111] bg-[#f4f4f5] overflow-hidden">
+                    <div
+                      className={`h-2.5 w-full border-2 overflow-hidden ${
+                        oppSeat === 0
+                          ? 'border-[#7f1d1d] bg-[#fee2e2]'
+                          : 'border-[#1e3a8a] bg-[#dbeafe]'
+                      }`}
+                    >
                       <div
-                        className="h-full bg-[#111] transition-[width] duration-150"
+                        className={`h-full transition-[width] duration-150 ${
+                          oppSeat === 0 ? 'bg-[#d62828]' : 'bg-[#1d4ed8]'
+                        }`}
                         style={{ width: `${timerPct}%` }}
                       />
                     </div>

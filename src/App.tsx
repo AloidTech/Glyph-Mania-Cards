@@ -1243,13 +1243,14 @@ export default function App() {
   }, []);
 
   const openDefenceWindow = useCallback(
-    (defenderName: string, incoming: ClashContender) => {
+    (defenderId: 0 | 1, defenderName: string, incoming: ClashContender) => {
       return new Promise<'counter' | 'yield' | 'expired'>((resolve) => {
         const totalSecs = matchSettingsRef.current.defendWindowSec;
         const windowMs = totalSecs * 1000;
         const t0 = performance.now();
         setDefenceState({
           open: true,
+          defenderId,
           defenderName,
           secondsLeft: totalSecs,
           totalSeconds: totalSecs,
@@ -1826,6 +1827,7 @@ export default function App() {
       };
       setDefenceState({
         open: true,
+        defenderId: apprenticeIdx,
         defenderName: fightersRef.current[apprenticeIdx].name,
         secondsLeft: 99,
         totalSeconds: 99,
@@ -3514,7 +3516,7 @@ export default function App() {
     // Open Reaction Window for BOTH Projectile AND Stationary Wall casts!
     setPhase('defending');
     setPhaseLine(`${fightersRef.current[foe].name} can Counter Cast…`);
-    const defChoice = await openDefenceWindow(fightersRef.current[foe].name, contender);
+    const defChoice = await openDefenceWindow(foe, fightersRef.current[foe].name, contender);
 
     if (defChoice === 'counter') {
       // Transition cleanly back to Drafting Table in Counter Mode for the Defender!
@@ -3723,6 +3725,13 @@ export default function App() {
       {/* Full-Screen Sigil Concordance Slider */}
       <SigilConcordanceDrawer
         open={concordanceOpen}
+        activePlayer={
+          screen === 'match'
+            ? activePlayer
+            : screen === 'online-match' && roomSnapshot
+              ? roomSnapshot.mySeat
+              : null
+        }
         canStampToCard={screen === 'match' && !dockLocked}
         castTimeSec={matchSettings.castTimeSec}
         initialTab={concordanceInitialTab}
@@ -3945,12 +3954,12 @@ export default function App() {
           aria-hidden={atArena}
           className={`flex-none w-1/2 min-w-0 h-full flex flex-col overflow-y-auto overflow-x-clip overscroll-contain transition-colors duration-200 ${
             atArena ? 'pointer-events-none ' : ''
-          }${activePlayer === 0 ? 'bg-[#fff8f8]' : 'bg-[#f4f8ff]'}`}
+          }${activePlayer === 0 ? 'bg-[#fff2f2]' : 'bg-[#eef5ff]'}`}
         >
           {/* Full-width Active Player Signature Color Bar (P1 Crimson / P2 Cobalt) */}
           <div
             aria-hidden="true"
-            className="w-full h-1.5 shrink-0 transition-colors duration-200"
+            className="w-full h-2 shrink-0 transition-colors duration-200"
             style={{ backgroundColor: activePlayer === 0 ? '#d62828' : '#1d4ed8' }}
           />
           <header
@@ -3958,8 +3967,8 @@ export default function App() {
               phenoFlash ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
             }${
               activePlayer === 0
-                ? 'border-[#d62828] bg-[#fef2f2]/90'
-                : 'border-[#1d4ed8] bg-[#eff6ff]/90'
+                ? 'border-[#b91c1c] bg-[#fee2e2]'
+                : 'border-[#1d4ed8] bg-[#dbeafe]'
             }`}
           >
             <div className="w-full max-w-6xl mx-auto px-2.5 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-4">
@@ -3969,12 +3978,20 @@ export default function App() {
                   onClick={requestLocalGoHome}
                   aria-label="Return to Home Screen"
                   title="Return to Home Screen"
-                  className="font-px text-[7px] sm:text-[8px] px-1.5 sm:px-2 py-1.5 sm:py-2 border-2 border-[#111] bg-white hover:bg-[#f3f3f3] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                  className={`font-px text-[7px] sm:text-[8px] px-1.5 sm:px-2 py-1.5 sm:py-2 border-2 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    activePlayer === 0
+                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
+                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
+                  }`}
                 >
                   <HomePixelIcon className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden sm:inline">Home</span>
                 </button>
-                <span className="font-px text-[9.5px] sm:text-[13px] text-[#111] whitespace-nowrap shrink-0">
+                <span
+                  className={`font-px text-[9.5px] sm:text-[13px] whitespace-nowrap shrink-0 ${
+                    activePlayer === 0 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
+                  }`}
+                >
                   Glyph Mania
                 </span>
                 <span
@@ -4021,7 +4038,11 @@ export default function App() {
                   onClick={handleToggleFullscreen}
                   aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
                   title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                  className="font-px text-[7px] sm:text-[8px] px-1.5 sm:px-2 py-1.5 sm:py-2 border-2 border-[#111] bg-white hover:bg-[#f3f3f3] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  className={`font-px text-[7px] sm:text-[8px] px-1.5 sm:px-2 py-1.5 sm:py-2 border-2 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    activePlayer === 0
+                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
+                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
+                  }`}
                 >
                   <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden sm:inline">{isFullscreen ? 'Exit Full' : 'Full'}</span>
@@ -4029,14 +4050,22 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleToggleMute}
-                  className="font-px text-[7px] sm:text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-2 border-[#111] bg-white hover:bg-[#f3f3f3] whitespace-nowrap shrink-0 cursor-pointer"
+                  className={`font-px text-[7px] sm:text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    activePlayer === 0
+                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
+                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
+                  }`}
                 >
                   {muted ? 'SFX Off' : 'SFX On'}
                 </button>
                 <button
                   type="button"
                   onClick={requestLocalRestart}
-                  className="font-px text-[7px] sm:text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-2 border-[#111] bg-white hover:bg-[#f3f3f3] whitespace-nowrap shrink-0 cursor-pointer"
+                  className={`font-px text-[7px] sm:text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    activePlayer === 0
+                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
+                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
+                  }`}
                 >
                   Reset
                 </button>
@@ -4077,9 +4106,19 @@ export default function App() {
 
               {/* Counter Mode Intel Banner: shows incoming phenomenon stats while Defender drafts counter */}
               {counterContext && (
-                <div className="w-full max-w-[316px] sm:max-w-[348px] border-[3px] border-[#d62828] bg-[#fef2f2] px-3 py-2 pixel-shadow-sm">
+                <div
+                  className={`w-full max-w-[316px] sm:max-w-[348px] border-[3px] px-3 py-2 ${
+                    activePlayer === 0
+                      ? 'border-[#b91c1c] bg-[#fee2e2] pixel-shadow-red-sm'
+                      : 'border-[#1d4ed8] bg-[#dbeafe] pixel-shadow-blue-sm'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-px text-[8.5px] text-[#d62828] whitespace-nowrap">
+                    <span
+                      className={`font-px text-[8.5px] whitespace-nowrap ${
+                        activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
+                      }`}
+                    >
                       COUNTER MODE
                     </span>
                     <span className="font-px text-[8px] text-[#111] tabular-nums whitespace-nowrap">
@@ -4114,12 +4153,12 @@ export default function App() {
                 <div
                   className={`relative w-full border-[3px] px-2.5 py-1.5 sm:px-3 sm:py-2 transition-colors ${
                     stunNotice
-                      ? 'border-[#d62828] bg-[#fef2f2] animate-stun-timer-hit'
-                      : counterContext || timerUrgent
-                        ? 'border-[#d62828] bg-white'
-                        : activePlayer === 0
-                          ? 'border-[#d62828] bg-white pixel-shadow-red'
-                          : 'border-[#1d4ed8] bg-white pixel-shadow-blue'
+                      ? 'border-[#d62828] bg-[#fef2f2] animate-stun-timer-hit pixel-shadow-red-sm'
+                      : activePlayer === 0
+                        ? 'border-[#b91c1c] bg-[#fff5f5] pixel-shadow-red-sm'
+                        : timerUrgent
+                          ? 'border-[#d62828] bg-[#eff6ff] pixel-shadow-blue-sm'
+                          : 'border-[#1d4ed8] bg-[#eff6ff] pixel-shadow-blue-sm'
                   }`}
                 >
                   {stunNotice && (
@@ -4137,11 +4176,7 @@ export default function App() {
                       <DurationPixelIcon className="w-4 h-4 shrink-0" />
                       <span
                         className={`font-px text-[8px] sm:text-[8.5px] whitespace-nowrap ${
-                          counterContext
-                            ? 'text-[#d62828]'
-                            : activePlayer === 0
-                              ? 'text-[#b91c1c]'
-                              : 'text-[#1d4ed8]'
+                          activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
                         }`}
                       >
                         {counterContext ? 'COUNTER' : 'CAST TIME'}
@@ -4166,7 +4201,11 @@ export default function App() {
                         }}
                         aria-label="Open Sigil Concordance"
                         title="Sigil Concordance"
-                        className="shrink-0 w-7 h-7 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] active:translate-y-[1px] flex items-center justify-center transition-colors cursor-pointer"
+                        className={`shrink-0 w-7 h-7 border-2 bg-white active:translate-y-[1px] flex items-center justify-center transition-colors cursor-pointer ${
+                          activePlayer === 0
+                            ? 'border-[#7f1d1d] hover:bg-[#fee2e2] text-[#7f1d1d]'
+                            : 'border-[#1e3a8a] hover:bg-[#dbeafe] text-[#1e3a8a]'
+                        }`}
                       >
                         <ConcordanceBookIcon className="w-4 h-4" />
                       </button>
@@ -4186,7 +4225,11 @@ export default function App() {
                         <>
                           <span
                             className={`font-px text-[11px] sm:text-[12px] ${
-                              timerUrgent ? 'text-[#d62828]' : 'text-[#111]'
+                              timerUrgent
+                                ? 'text-[#d62828]'
+                                : activePlayer === 0
+                                  ? 'text-[#7f1d1d]'
+                                  : 'text-[#1e3a8a]'
                             }`}
                           >
                             {turnTimeLeftSec.toFixed(1)}s
@@ -4197,17 +4240,22 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="mt-1.5 h-2.5 w-full border-2 border-[#111] bg-[#f4f4f5] overflow-hidden">
+                  <div
+                    className={`mt-1.5 h-2.5 w-full border-2 overflow-hidden ${
+                      activePlayer === 0
+                        ? 'border-[#7f1d1d] bg-[#fee2e2]'
+                        : 'border-[#1e3a8a] bg-[#dbeafe]'
+                    }`}
+                  >
                     <div
                       className="h-full transition-[width] duration-100"
                       style={{
                         width: `${timerPct}%`,
-                        backgroundColor:
-                          counterContext || timerUrgent
+                        backgroundColor: timerUrgent
+                          ? '#d62828'
+                          : activePlayer === 0
                             ? '#d62828'
-                            : activePlayer === 0
-                              ? '#d62828'
-                              : '#1d4ed8',
+                            : '#1d4ed8',
                       }}
                     />
                   </div>
@@ -4238,9 +4286,15 @@ export default function App() {
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-0 m-auto w-[300px] h-[300px]"
                     >
-                      <span className="absolute inset-0 border-4 border-[#111] animate-ripple-sq" />
                       <span
-                        className="absolute inset-0 border-4 border-[#111] animate-ripple-sq"
+                        className={`absolute inset-0 border-4 animate-ripple-sq ${
+                          activePlayer === 0 ? 'border-[#d62828]' : 'border-[#1d4ed8]'
+                        }`}
+                      />
+                      <span
+                        className={`absolute inset-0 border-4 animate-ripple-sq ${
+                          activePlayer === 0 ? 'border-[#d62828]' : 'border-[#1d4ed8]'
+                        }`}
                         style={{ animationDelay: '100ms' }}
                       />
                     </div>
@@ -4270,6 +4324,7 @@ export default function App() {
                     canvasRef={padCanvasRef}
                     toolbarOverlay={
                       <FloatingDrawToolbar
+                        activePlayer={activePlayer}
                         minimized={toolbarMinimized}
                         disabled={dockLocked}
                         drawTool={drawTool}
@@ -4312,9 +4367,11 @@ export default function App() {
                   className={`pixel-btn w-full min-h-[46px] sm:min-h-[50px] text-[10px] sm:text-[11px] px-4 whitespace-nowrap ${
                     glyph.solid
                       ? activePlayer === 0
-                        ? 'bg-[#d62828] text-white hover:bg-[#b91c1c]'
-                        : 'bg-[#1d4ed8] text-white hover:bg-[#1e40af]'
-                      : 'bg-[#f4f4f5] text-[#555]'
+                        ? 'bg-[#d62828] text-white hover:bg-[#b91c1c] border-[#7f1d1d] pixel-shadow-red-sm'
+                        : 'bg-[#1d4ed8] text-white hover:bg-[#1e40af] border-[#1e3a8a] pixel-shadow-blue-sm'
+                      : activePlayer === 0
+                        ? 'bg-[#fee2e2] text-[#7f1d1d] border-[#991b1b]'
+                        : 'bg-[#dbeafe] text-[#1e3a8a] border-[#1e40af]'
                   }`}
                 >
                   {glyph.solid
@@ -4328,11 +4385,16 @@ export default function App() {
 
             <div className="lg:col-span-6 flex flex-col gap-4 pb-6">
               <div data-tutorial-target="stability-panel">
-                <StabilityPreviewPanel glyph={glyph} castTimeSec={matchSettings.castTimeSec} />
+                <StabilityPreviewPanel
+                  activePlayer={activePlayer}
+                  glyph={glyph}
+                  castTimeSec={matchSettings.castTimeSec}
+                />
               </div>
 
               <div ref={diagnosticsRef}>
                 <DiagnosticsTabs
+                  activePlayer={activePlayer}
                   glyph={glyph}
                   reading={reading}
                   recognizerMode={recognizerMode}
@@ -4345,6 +4407,7 @@ export default function App() {
               </div>
 
               <QuickStampBar
+                activePlayer={activePlayer}
                 strokes={strokes}
                 disabled={dockLocked}
                 forceOpen={tutorialActive && tutorialStampsFocus}

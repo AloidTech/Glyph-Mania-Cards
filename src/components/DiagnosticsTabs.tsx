@@ -4,6 +4,7 @@ import type { GlyphIssue, IngestedReading, ResolvedGlyph, SlotKey } from '../eng
 import { ExpandableText } from './ExpandableText';
 
 interface DiagnosticsTabsProps {
+  activePlayer?: 0 | 1;
   glyph: ResolvedGlyph;
   reading: IngestedReading | null;
   recognizerMode: 'loading' | 'tfjs' | 'geometric-fallback';
@@ -17,6 +18,7 @@ interface DiagnosticsTabsProps {
 const SLOT_ORDER: SlotKey[] = ['NW', 'N', 'NE', 'W', 'C', 'E', 'SW', 'S', 'SE'];
 
 export const DiagnosticsTabs: React.FC<DiagnosticsTabsProps> = ({
+  activePlayer = 0,
   glyph,
   reading,
   recognizerMode,
@@ -26,6 +28,7 @@ export const DiagnosticsTabs: React.FC<DiagnosticsTabsProps> = ({
   onSelectIssue,
   onLoadModelWeights,
 }) => {
+  const isP1 = activePlayer === 0;
   const [tab, setTab] = useState<'user' | 'console'>('user');
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -65,17 +68,35 @@ export const DiagnosticsTabs: React.FC<DiagnosticsTabsProps> = ({
     : [];
 
   return (
-    <section className="border-[3px] border-[#111] bg-white pixel-shadow-sm flex flex-col">
+    <section
+      className={`border-[3px] flex flex-col transition-colors duration-200 ${
+        isP1
+          ? 'border-[#991b1b] bg-[#fffafa] pixel-shadow-red-sm'
+          : 'border-[#1e3a8a] bg-[#f8fbff] pixel-shadow-blue-sm'
+      }`}
+    >
       {/* Tab Bar */}
-      <div className="flex items-center justify-between border-b-[3px] border-[#111] bg-[#f3f3f3]">
+      <div
+        className={`flex items-center justify-between border-b-[3px] ${
+          isP1
+            ? 'border-[#991b1b] bg-[#fee2e2]'
+            : 'border-[#1e3a8a] bg-[#dbeafe]'
+        }`}
+      >
         <div className="flex">
           <button
             type="button"
             onClick={() => setTab('user')}
-            className={`font-px text-[9px] px-3 py-2.5 border-r-[3px] border-[#111] whitespace-nowrap shrink-0 transition-colors ${
+            className={`font-px text-[9px] px-3 py-2.5 border-r-[3px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              isP1 ? 'border-[#991b1b]' : 'border-[#1e3a8a]'
+            } ${
               tab === 'user'
-                ? 'bg-[#111] text-white'
-                : 'bg-[#f3f3f3] text-[#111] hover:bg-[#e5e5e5]'
+                ? isP1
+                  ? 'bg-[#b91c1c] text-white'
+                  : 'bg-[#1d4ed8] text-white'
+                : isP1
+                  ? 'bg-[#fee2e2] text-[#7f1d1d] hover:bg-[#fecaca]'
+                  : 'bg-[#dbeafe] text-[#1e3a8a] hover:bg-[#bfdbfe]'
             }`}
           >
             Fix Guide ({totalCount})
@@ -83,10 +104,16 @@ export const DiagnosticsTabs: React.FC<DiagnosticsTabsProps> = ({
           <button
             type="button"
             onClick={() => setTab('console')}
-            className={`font-px text-[9px] px-3 py-2.5 border-r-[3px] border-[#111] whitespace-nowrap shrink-0 transition-colors ${
+            className={`font-px text-[9px] px-3 py-2.5 border-r-[3px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              isP1 ? 'border-[#991b1b]' : 'border-[#1e3a8a]'
+            } ${
               tab === 'console'
-                ? 'bg-[#111] text-white'
-                : 'bg-[#f3f3f3] text-[#111] hover:bg-[#e5e5e5]'
+                ? isP1
+                  ? 'bg-[#b91c1c] text-white'
+                  : 'bg-[#1d4ed8] text-white'
+                : isP1
+                  ? 'bg-[#fee2e2] text-[#7f1d1d] hover:bg-[#fecaca]'
+                  : 'bg-[#dbeafe] text-[#1e3a8a] hover:bg-[#bfdbfe]'
             }`}
           >
             Dev Console ({totalCount})
@@ -97,7 +124,11 @@ export const DiagnosticsTabs: React.FC<DiagnosticsTabsProps> = ({
           <button
             type="button"
             onClick={() => onSelectIssue(null)}
-            className="font-px text-[8px] px-2.5 py-1 mr-1.5 bg-white border-2 border-[#111] hover:bg-[#fee2e2] whitespace-nowrap shrink-0"
+            className={`font-px text-[8px] px-2.5 py-1 mr-1.5 bg-white border-2 whitespace-nowrap shrink-0 cursor-pointer ${
+              isP1
+                ? 'border-[#7f1d1d] text-[#7f1d1d] hover:bg-[#fee2e2]'
+                : 'border-[#1e3a8a] text-[#1e3a8a] hover:bg-[#dbeafe]'
+            }`}
           >
             Clear Focus
           </button>
