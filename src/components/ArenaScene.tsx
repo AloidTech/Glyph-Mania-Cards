@@ -4,9 +4,12 @@ import {
   ARENA_LAUNCH_MS,
   ARENA_RESUME_MS,
   ARENA_RUNWAY_SPAN,
+  ARENA_SLOWMO_START_U,
   clampCameraScroll,
   easeOutQuad,
-  evalLaunchSurgeU,
+  evalLaunchFlightU,
+  evalResumeFlightU,
+  evalSlowMoFlightU,
   getClashRunwayPoints,
   getDefaultMageWorldX,
   getMaxCameraScroll,
@@ -29,6 +32,7 @@ import { PixiArenaFx } from './PixiArenaFx';
 import {
   SpellStudioArenaLayer,
   type ArenaCameraMode,
+  type ReactionSlowMoState,
 } from './SpellStudioArenaLayer';
 import {
   ElementPixelIcon,
@@ -119,6 +123,8 @@ export interface ArenaDefenceState {
   defenderName: string;
   secondsLeft: number;
   totalSeconds: number;
+  /** High-resolution timestamp (performance.now()) when the reaction window opened for 60fps slow-mo. */
+  openedAtMs?: number;
   counterDrawSec: number;
   incomingSpellName: string;
   incomingElement: ElementId;
@@ -146,6 +152,8 @@ interface ArenaSceneProps {
   hideCharacters: boolean;
   floatingTexts: FloatingTextEvent[];
   defenceState: ArenaDefenceState;
+  /** Optional explicit slow-motion timing (e.g., for Online Duel spectators/attackers). */
+  reactionSlowMo?: ReactionSlowMoState;
   nextTurnPrompt: {
     open: boolean;
     nextPlayerId: 0 | 1;
@@ -261,6 +269,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   hideCharacters,
   floatingTexts,
   defenceState,
+  reactionSlowMo,
   nextTurnPrompt,
   winner,
   isFullscreen,
@@ -312,12 +321,24 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   const nextTurnOpenRef = useRef(nextTurnPrompt.open);
   nextTurnOpenRef.current = nextTurnPrompt.open;
 
+  const effectiveReactionSlowMo: ReactionSlowMoState = reactionSlowMo ?? {
+    active: defenceState.open,
+    totalSeconds: defenceState.totalSeconds,
+    openedAtMs: defenceState.openedAtMs,
+    untimed: defenceState.untimed,
+  };
+  const reactionSlowMoRef = useRef<ReactionSlowMoState>(effectiveReactionSlowMo);
+  reactionSlowMoRef.current = effectiveReactionSlowMo;
+
   const lastFocusedSideRef = useRef<0 | 1>(activePlayer);
   const wasActiveRef = useRef(false);
   const lastActionKeyRef = useRef('');
   const lastClashKeyRef = useRef('');
+  const camFlightURef = useRef(0);
+  const camResumeStartURef = useRef(ARENA_SLOWMO_START_U);
   const camPhaseStartRef = useRef({
     launch: performance.now(),
+    hover: performance.now(),
     resume: performance.now(),
     stage2: performance.now(),
     clash: performance.now(),
@@ -332,8 +353,15 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
     const now = performance.now();
     if (actionVisual.phase === 'launching') {
       camPhaseStartRef.current.launch = now;
+      camFlightURef.current = 0;
+    } else if (actionVisual.phase === 'hover') {
+      camPhaseStartRef.current.hover = now;
     } else if (actionVisual.phase === 'resuming-impact') {
       camPhaseStartRef.current.resume = now;
+      camResumeStartURef.current = Math.max(
+        ARENA_SLOWMO_START_U,
+        Math.min(0.95, camFlightURef.current || ARENA_SLOWMO_START_U),
+      );
     } else if (actionVisual.phase === 'stage2-approach') {
       camPhaseStartRef.current.stage2 = now;
     }
@@ -464,18 +492,35 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             dampLambda = 8.0;
           } else if (act.phase === 'launching') {
             const elapsed = Math.max(0, now - camPhaseStartRef.current.launch);
-            const surgeU = evalLaunchSurgeU(elapsed, ARENA_LAUNCH_MS);
-            const spellX = pts.fromX + (pts.hoverX - pts.fromX) * surgeU;
+            const flightU = evalLaunchFlightU(elapsed, ARENA_LAUNCH_MS);
+            camFlightURef.current = Math.max(0, flightU);
+            const spellX = pts.fromX + (pts.toX - pts.fromX) * flightU;
             // Lead ahead slightly in direction of travel so the runway opens in front of the spell
             targetScroll = clampCameraScroll(spellX + pts.dir * vw * 0.14, vw);
             dampLambda = 12.5;
           } else if (act.phase === 'hover') {
-            targetScroll = clampCameraScroll(pts.hoverX + pts.dir * vw * 0.06, vw);
+            const sm = reactionSlowMoRef.current;
+            let slowP: number;
+            if (sm.untimed) {
+              slowP = Math.min(0.85, Math.max(0, (now - camPhaseStartRef.current.hover) / 18000));
+            } else if (sm.active && sm.openedAtMs !== undefined) {
+              slowP = Math.min(1, Math.max(0, (now - sm.openedAtMs) / Math.max(1000, sm.totalSeconds * 1000)));
+            } else if (sm.active && sm.remainingMs !== undefined && sm.syncedAtMs !== undefined) {
+              const liveRem = Math.max(0, sm.remainingMs - (now - sm.syncedAtMs));
+              slowP = Math.min(1, Math.max(0, 1 - liveRem / Math.max(1000, sm.totalSeconds * 1000)));
+            } else {
+              slowP = Math.min(1, Math.max(0, (now - camPhaseStartRef.current.hover) / Math.max(1000, (sm.totalSeconds || 5) * 1000)));
+            }
+            const flightU = evalSlowMoFlightU(slowP);
+            camFlightURef.current = flightU;
+            const spellX = pts.fromX + (pts.toX - pts.fromX) * flightU;
+            targetScroll = clampCameraScroll(spellX + pts.dir * vw * 0.06, vw);
             dampLambda = 8.0;
           } else if (act.phase === 'resuming-impact') {
             const elapsed = Math.max(0, now - camPhaseStartRef.current.resume);
-            const u = Math.min(1, elapsed / ARENA_RESUME_MS);
-            const spellX = pts.hoverX + (pts.toX - pts.hoverX) * (u * u);
+            const flightU = evalResumeFlightU(camResumeStartURef.current, elapsed, ARENA_RESUME_MS);
+            camFlightURef.current = flightU;
+            const spellX = pts.fromX + (pts.toX - pts.fromX) * flightU;
             targetScroll = clampCameraScroll(spellX + pts.dir * vw * 0.16, vw);
             dampLambda = 14.5;
           } else if (act.phase === 'stage2-approach') {
@@ -648,6 +693,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           wizardReactions={wizardReactions}
           actionVisual={actionVisual}
           clashVisual={clashVisual}
+          reactionSlowMo={effectiveReactionSlowMo}
           hideCharacters={hideCharacters}
           cameraMode={cameraMode}
           p0HudRef={p0HudRef}
@@ -765,7 +811,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
 
         {/* Unified Top HUD Bar: Active Player Health Bar + Arena Corner Controls (zero-overlap flexbox) */}
         <div
-          className={`pointer-events-none absolute inset-x-2 sm:inset-x-4 top-2 sm:top-4 z-30 flex items-start justify-between gap-2 ${
+          className={`pointer-events-none absolute inset-x-2 sm:inset-x-4 top-[max(0.5rem,env(safe-area-inset-top,0px))] sm:top-[max(1rem,env(safe-area-inset-top,0px))] z-30 flex items-start justify-between gap-2 ${
             activePlayer === 0 ? 'flex-row' : 'flex-row-reverse'
           }`}
         >
@@ -1166,6 +1212,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 activePlayer={activePlayer}
                 actionVisual={actionVisual}
                 clashVisual={clashVisual}
+                reactionSlowMo={effectiveReactionSlowMo}
                 hideCharacters={hideCharacters}
                 wizardReactions={wizardReactions}
                 mageLRef={mageLRef}
@@ -1218,7 +1265,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
       {defenceState.open && (
         <div
           role="status"
-          className="absolute inset-x-3 bottom-4 sm:bottom-6 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(94%,470px)] z-30 bg-white border-[4px] border-[#111] pixel-shadow p-3 sm:p-3.5"
+          className="absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(94%,470px)] z-30 bg-white border-[4px] border-[#111] pixel-shadow p-3 sm:p-3.5"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
@@ -1290,7 +1337,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
 
       {/* Manual Proceed Button — color-coded for upcoming player */}
       {nextTurnPrompt.open && !defenceState.open && !winner && (
-        <div className="absolute inset-x-3 bottom-4 sm:bottom-6 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(92%,400px)] z-30">
+        <div className="absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(92%,400px)] z-30">
           <button
             type="button"
             onClick={onProceedNextTurn}

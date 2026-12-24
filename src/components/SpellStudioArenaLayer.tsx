@@ -12,8 +12,13 @@ import {
 import {
   ARENA_LAUNCH_MS,
   ARENA_RESUME_MS,
+  ARENA_SLOWMO_START_U,
   easeOutQuad,
-  evalLaunchSurgeU,
+  evalCompressArcOffset,
+  evalCompressArcSlope,
+  evalLaunchFlightU,
+  evalResumeFlightU,
+  evalSlowMoFlightU,
 } from '../engine/arenaRunway';
 import { retroAudio } from '../engine/audio';
 import {
@@ -24,6 +29,7 @@ import {
   SpellStudioTextureCache,
   createClashRaysMaterial,
   createDualShellSpellRig,
+  createFrozenDustMaterial,
   detectSoftwareWebGL,
   getSpellElementPaletteHexes,
   pickRandomCastCameraPlan,
@@ -40,6 +46,15 @@ import type {
 
 export type ArenaCameraMode = 'cinema' | 'side';
 
+export interface ReactionSlowMoState {
+  active: boolean;
+  totalSeconds: number;
+  openedAtMs?: number;
+  remainingMs?: number;
+  syncedAtMs?: number;
+  untimed?: boolean;
+}
+
 interface SpellStudioArenaLayerProps {
   active: boolean;
   fighters: [ArenaFighterState, ArenaFighterState];
@@ -49,6 +64,7 @@ interface SpellStudioArenaLayerProps {
   wizardReactions: [WizardReactionState, WizardReactionState];
   actionVisual: ArenaActionVisual | null;
   clashVisual: ArenaClashVisual | null;
+  reactionSlowMo?: ReactionSlowMoState;
   hideCharacters: boolean;
   cameraMode: ArenaCameraMode;
   p0HudRef: React.RefObject<HTMLDivElement | null>;
@@ -98,16 +114,16 @@ function get3DWizardX(idx: 0 | 1): number {
 
 function get3DWallX(ownerId: 0 | 1): number {
   const towardCenter = ownerId === 0 ? 1 : -1;
-  return get3DWizardX(ownerId) + towardCenter * 2.35;
+  return get3DWizardX(ownerId) + towardCenter * 1.75;
 }
 
 function get3DProjectileOriginX(casterId: 0 | 1, hasActiveWall = false): number {
   const dir = casterId === 0 ? 1 : -1;
   if (hasActiveWall) {
     // Spawn cleanly ahead of the caster's own Stationary Wall with clear breathing room
-    return get3DWallX(casterId) + dir * 2.25;
+    return get3DWallX(casterId) + dir * 1.45;
   }
-  return get3DWizardX(casterId) + dir * 1.55;
+  return get3DWizardX(casterId) + dir * 1.35;
 }
 
 export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
@@ -119,6 +135,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
   wizardReactions,
   actionVisual,
   clashVisual,
+  reactionSlowMo,
   hideCharacters,
   cameraMode,
   p0HudRef,
@@ -143,6 +160,8 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
   actionRef.current = actionVisual;
   const clashRef = useRef(clashVisual);
   clashRef.current = clashVisual;
+  const reactionSlowMoRef = useRef<ReactionSlowMoState | undefined>(reactionSlowMo);
+  reactionSlowMoRef.current = reactionSlowMo;
   const hideCharsRef = useRef(hideCharacters);
   hideCharsRef.current = hideCharacters;
   const cameraModeRef = useRef<ArenaCameraMode>(cameraMode);
@@ -155,9 +174,12 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
   const lastActionIdRef = useRef('');
   const lastClashKeyRef = useRef('');
   const castCameraPlanRef = useRef<CastCameraPlan>(pickRandomCastCameraPlan());
+  const currentFlightURef = useRef(0);
+  const resumeStartURef = useRef(ARENA_SLOWMO_START_U);
   const phaseStartRef = useRef({
     spawn: performance.now(),
     launch: performance.now(),
+    hover: performance.now(),
     resume: performance.now(),
     impact: performance.now(),
     stage2: performance.now(),
@@ -184,22 +206,41 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
     if (actionVisual.id !== lastActionIdRef.current) {
       lastActionIdRef.current = actionVisual.id;
       castCameraPlanRef.current = pickRandomCastCameraPlan();
+      currentFlightURef.current = 0;
+      resumeStartURef.current = ARENA_SLOWMO_START_U;
     }
 
     const now = performance.now();
     if (actionVisual.phase === 'spawning') {
       phaseStartRef.current.spawn = now;
+      currentFlightURef.current = 0;
       lastFocusedSideRef.current = actionVisual.caster;
     } else if (actionVisual.phase === 'launching') {
       phaseStartRef.current.launch = now;
+      currentFlightURef.current = 0;
       pendingEventRef.current.push({
         type: 'hitstop',
         element: actionVisual.element,
         count: 0,
         flash: 0.42,
       });
+    } else if (actionVisual.phase === 'hover') {
+      phaseStartRef.current.hover = now;
     } else if (actionVisual.phase === 'resuming-impact') {
       phaseStartRef.current.resume = now;
+      resumeStartURef.current = Math.max(
+        ARENA_SLOWMO_START_U,
+        Math.min(0.95, currentFlightURef.current || ARENA_SLOWMO_START_U),
+      );
+      if (actionVisual.mode === 'PROJECTILE') {
+        retroAudio.playTimeSlowExit();
+        pendingEventRef.current.push({
+          type: 'hitstop',
+          element: actionVisual.element,
+          count: 0,
+          flash: 0.24,
+        });
+      }
     } else if (actionVisual.phase === 'impact') {
       phaseStartRef.current.impact = now;
       lastFocusedSideRef.current = actionVisual.target;
@@ -383,6 +424,29 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
 
     let { rt: renderTarget, depthTex: renderDepthTex } = createOffscreenTarget(rtWidth, rtHeight);
 
+    // Lightweight low-res vivid-object mask target (rendered ONLY during time-freeze slow-mo!)
+    // Allows true depth-occluded selective color: greyscale world + blazing full-color incoming spell!
+    const VIVID_LAYER = 1;
+    const enableVividLayer = (obj: THREE.Object3D) => {
+      obj.layers.enable(VIVID_LAYER);
+      obj.traverse((child) => {
+        child.layers.enable(VIVID_LAYER);
+      });
+    };
+    const createVividMaskTarget = (w: number, h: number) =>
+      new THREE.WebGLRenderTarget(w, h, {
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+        format: THREE.RGBAFormat,
+        depthBuffer: true,
+      });
+    let vividMaskTarget = createVividMaskTarget(rtWidth, rtHeight);
+    const depthOnlyMat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      depthTest: true,
+    });
+
     const blitScene = new THREE.Scene();
     const blitCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const blitGeo = new THREE.PlaneGeometry(2, 2);
@@ -394,9 +458,16 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       uniforms: {
         tDiffuse: { value: renderTarget.texture },
         tDepth: { value: renderDepthTex },
+        tVividMask: { value: vividMaskTarget.texture },
         uTexelSize: { value: new THREE.Vector2(1 / rtWidth, 1 / rtHeight) },
         uPaletteSteps: { value: PALETTE_STEPS },
         uFlash: { value: 0 },
+        uSlowMo: { value: 0 },
+        uUseVividMask: { value: 0 },
+        uSpellScreenUv: { value: new THREE.Vector2(0.5, 0.5) },
+        uAspect: { value: 16 / 9 },
+        uRippleProgress: { value: 0 },
+        uRippleStrength: { value: 0 },
         uUseDepthOutline: { value: renderDepthTex ? 1.0 : 0.0 },
         uOutlineStrength: { value: 1.0 },
         uCameraNear: { value: camera.near },
@@ -451,6 +522,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
     };
 
     const mainPortal = makePortalGate();
+    enableVividLayer(mainPortal.group);
     const wallPortal0 = makePortalGate();
     const wallPortal1 = makePortalGate();
 
@@ -466,6 +538,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
     const shockRing = new THREE.Mesh(shockGeo, shockMat);
     shockRing.visible = false;
     shockRing.renderOrder = 16;
+    enableVividLayer(shockRing);
     scene.add(shockRing);
 
     const shockGeo2 = new THREE.RingGeometry(0.68, 0.85, 18);
@@ -479,9 +552,64 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
     const shockRing2 = new THREE.Mesh(shockGeo2, shockMat2);
     shockRing2.visible = false;
     shockRing2.renderOrder = 17;
+    enableVividLayer(shockRing2);
     scene.add(shockRing2);
 
-    // 3D Pixel Particle Pool (Points — renders cleanly ABOVE spells, shockwaves & clash rays)
+    // 3D Expanding Parry Time-Freeze Entry Ring (World Layer — crisp silver-white shockwave erupting from spell)
+    const parryRingGeo = new THREE.RingGeometry(0.76, 0.94, 32);
+    const parryRingMat = new THREE.MeshBasicMaterial({
+      color: 0xeef6ff,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const parryRingMesh = new THREE.Mesh(parryRingGeo, parryRingMat);
+    parryRingMesh.visible = false;
+    parryRingMesh.renderOrder = 15;
+    scene.add(parryRingMesh);
+
+    // Suspended 3D Frozen Dust Motes (World Layer — frosty silver-grey flakes hovering in frozen air!)
+    const FROZEN_DUST_COUNT = 165;
+    const dustPositions = new Float32Array(FROZEN_DUST_COUNT * 3);
+    const dustSizes = new Float32Array(FROZEN_DUST_COUNT);
+    const dustPhases = new Float32Array(FROZEN_DUST_COUNT);
+    for (let i = 0; i < FROZEN_DUST_COUNT; i++) {
+      dustPositions[i * 3] = (Math.random() - 0.5) * 24;
+      dustPositions[i * 3 + 1] = ARENA_3D_GROUND_Y + 0.35 + Math.random() * 6.5;
+      dustPositions[i * 3 + 2] = (Math.random() - 0.5) * 9.5;
+      dustSizes[i] = 16 + Math.random() * 24;
+      dustPhases[i] = Math.random();
+    }
+    const frozenDustGeo = new THREE.BufferGeometry();
+    frozenDustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+    frozenDustGeo.setAttribute('aSize', new THREE.BufferAttribute(dustSizes, 1));
+    frozenDustGeo.setAttribute('aPhase', new THREE.BufferAttribute(dustPhases, 1));
+    const frozenDustMat = createFrozenDustMaterial();
+    const frozenDustPoints = new THREE.Points(frozenDustGeo, frozenDustMat);
+    frozenDustPoints.frustumCulled = false;
+    frozenDustPoints.visible = false;
+    frozenDustPoints.renderOrder = 14;
+    scene.add(frozenDustPoints);
+
+    const seedFrozenDust = (centerX: number, centerY: number) => {
+      for (let i = 0; i < FROZEN_DUST_COUNT; i++) {
+        // Concentrate 65% along the zoomed spell-to-defender corridor and 35% wider for depth parallax
+        const wide = i % 3 === 0;
+        const spanX = wide ? 22 : 12.5;
+        const spanY = wide ? 6.8 : 4.2;
+        const spanZ = wide ? 10.5 : 6.4;
+        dustPositions[i * 3] = centerX + (Math.random() - 0.5) * spanX;
+        dustPositions[i * 3 + 1] = Math.max(
+          ARENA_3D_GROUND_Y + 0.28,
+          centerY + (Math.random() - 0.42) * spanY,
+        );
+        dustPositions[i * 3 + 2] = (Math.random() - 0.5) * spanZ + 1.2;
+      }
+      (frozenDustGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    };
+
+    // 3D Pixel Particle Pool (Points — Vivid Layer so frozen spell embers glow in full elemental color!)
     const pPositions = new Float32Array(MAX_PARTICLES * 3);
     const pColors = new Float32Array(MAX_PARTICLES * 3);
     const pVel: THREE.Vector3[] = Array.from({ length: MAX_PARTICLES }, () => new THREE.Vector3());
@@ -502,6 +630,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
     const pPoints = new THREE.Points(pGeo, pMat);
     pPoints.frustumCulled = false;
     pPoints.renderOrder = 18;
+    enableVividLayer(pPoints);
     scene.add(pPoints);
     let pCursor = 0;
 
@@ -562,6 +691,9 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
         slot.rig.dispose();
       }
       const rig = createDualShellSpellRig(form, element, textures);
+      if (slot === primarySlot) {
+        enableVividLayer(rig.group);
+      }
       scene.add(rig.group);
       slot.key = nextKey;
       slot.rig = rig;
@@ -598,12 +730,16 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       rtHeight = nextRtH;
       renderTarget.dispose();
       renderDepthTex?.dispose();
+      vividMaskTarget.dispose();
       const next = createOffscreenTarget(rtWidth, rtHeight);
       renderTarget = next.rt;
       renderDepthTex = next.depthTex;
+      vividMaskTarget = createVividMaskTarget(rtWidth, rtHeight);
       blitMat.uniforms.tDiffuse.value = renderTarget.texture;
       blitMat.uniforms.tDepth.value = renderDepthTex;
+      blitMat.uniforms.tVividMask.value = vividMaskTarget.texture;
       blitMat.uniforms.uTexelSize.value.set(1 / rtWidth, 1 / rtHeight);
+      frozenDustMat.uniforms.uPixelScale.value = Math.max(0.75, rtHeight / PIXEL_HEIGHT);
     };
 
     syncSize();
@@ -639,6 +775,28 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
         rig.bodyPivot.rotation.set(Math.sin(elapsedSec * 6.5) * 0.14, 0, 0);
         rig.accentRing.rotation.set(elapsedSec * 3.5, Math.PI / 2, 0);
       }
+    };
+
+    // Helper: fire a continuous anchored Beam / Piercing Lance from originX straight to tipX
+    const renderContinuousBeam = (
+      rig: DualShellSpellRig,
+      originX: number,
+      tipX: number,
+      dir: number,
+      radiusScale: number,
+      simTime: number,
+      dissolve: number,
+      opacity: number,
+      surged: boolean,
+    ) => {
+      const worldLen = Math.max(0.85, (tipX - originX) * dir);
+      const stretchZ = worldLen / Math.max(0.5, rig.length);
+      rig.group.visible = true;
+      rig.group.position.set(originX, ARENA_3D_CAST_Y, 0);
+      orientHorizontalSpell(rig, dir, simTime, radiusScale, radiusScale, stretchZ);
+      const uvTileY = Math.max(1.0, stretchZ * 0.72);
+      const zNormScale = 1.0 / Math.max(1.0, stretchZ);
+      updateSpellRigUniforms(rig, simTime, dissolve, opacity, surged, uvTileY, zNormScale);
     };
 
     // Orient back-anchored DualShellSpellRig vertically upward out of the ground circle as a Stationary Wall
@@ -749,6 +907,16 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
     let rafId = 0;
     let lastTime = performance.now();
     let elapsedSec = 0;
+    let simTimeSec = 0;
+    let timeScale = 1.0;
+    let slowMoBlend = 0.0;
+    let parryRippleActive = false;
+    let parryRippleElapsed = 0;
+    let parryEntryPunch = 0;
+    let parryTriggeredId = '';
+    let parrySpellX = 0;
+    let parrySpellY = ARENA_3D_CAST_Y;
+    const _parryProj = new THREE.Vector3();
     let hitStopFlash = 0;
     let cameraShakePower = 0;
     let camCurrentFov = CAMERA_FOV;
@@ -796,9 +964,6 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       hitStopFlash = Math.max(0, hitStopFlash - dt * 5.2);
       cameraShakePower = Math.max(0, cameraShakePower - dt * 2.8);
 
-      // Gentle cloud drift across the 3D sky
-      stage.clouds.position.x = Math.sin(elapsedSec * 0.055) * 2.6;
-
       // Hide all dynamic spell meshes first, then reveal active entities
       for (const s of allSlots) {
         if (s.rig) s.rig.group.visible = false;
@@ -808,15 +973,62 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       wallPortal1.group.visible = false;
       shockRing.visible = false;
       shockRing2.visible = false;
+      parryRingMesh.visible = false;
+      parryEntryPunch = Math.max(0, parryEntryPunch - dt * 3.8);
 
       const act = actionRef.current;
       const cl = clashRef.current;
+      const sm = reactionSlowMoRef.current;
       const curFighters = fightersRef.current;
       const curReactions = reactionsRef.current;
       const hideChars = hideCharsRef.current;
       const isCinema = cameraModeRef.current === 'cinema';
 
-      // Update 3D Wizard models & combat animations
+      // Compute cinematic Time-Freeze Parry timeScale & Blur-style entry ramp
+      let targetTimeScale = 1.0;
+      let targetSlowMo = 0.0;
+      let timeDampLambda = 9.5;
+      if (!cl && act && act.mode === 'PROJECTILE') {
+        const reactSec = Math.max(1.5, sm?.totalSeconds ?? 5);
+        const scaledSlowFactor = sm?.untimed
+          ? 0.06
+          : THREE.MathUtils.clamp(0.15 * (5 / reactSec), 0.045, 0.2);
+        if (act.phase === 'hover') {
+          targetTimeScale = scaledSlowFactor;
+          targetSlowMo = 1.0;
+          timeDampLambda = 13.5;
+        } else if (act.phase === 'launching') {
+          const launchFrac = Math.min(1, Math.max(0, (now - phaseStartRef.current.launch) / ARENA_LAUNCH_MS));
+          if (launchFrac > 0.72) {
+            const ramp = (launchFrac - 0.72) / 0.28;
+            targetTimeScale = THREE.MathUtils.lerp(1.0, Math.max(0.16, scaledSlowFactor * 1.25), ramp);
+            targetSlowMo = Math.min(1.0, 0.35 + ramp * 0.65);
+            timeDampLambda = 15.0;
+          }
+        } else if (act.phase === 'resuming-impact') {
+          targetTimeScale = 1.0;
+          targetSlowMo = 0.0;
+          timeDampLambda = 18.0;
+        }
+      }
+      timeScale = THREE.MathUtils.damp(timeScale, targetTimeScale, timeDampLambda, dt);
+      slowMoBlend = THREE.MathUtils.damp(slowMoBlend, targetSlowMo, timeDampLambda, dt);
+      if (slowMoBlend < 0.015 && targetSlowMo === 0) {
+        parryRippleActive = false;
+      }
+      if (parryRippleActive) {
+        parryRippleElapsed += dt;
+        if (parryRippleElapsed >= 0.44) {
+          parryRippleActive = false;
+        }
+      }
+      const simDt = dt * timeScale;
+      simTimeSec += simDt;
+
+      // Gentle cloud drift across the 3D sky (respects bullet-time slow-motion!)
+      stage.clouds.position.x = Math.sin(simTimeSec * 0.055) * 2.6;
+
+      // Update 3D Wizard models & combat animations on simulation time
       wiz0.root.visible = !hideChars;
       wiz1.root.visible = !hideChars;
       if (!hideChars) {
@@ -824,7 +1036,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
           act && act.caster === 0 ? act.recoilOffset * 0.045 : 0;
         const recoil1 =
           act && act.caster === 1 ? act.recoilOffset * 0.045 : 0;
-        updateWizard3DAnimation(wiz0, elapsedSec, {
+        updateWizard3DAnimation(wiz0, simTimeSec, {
           isCasting: castingPlayerRef.current === 0 || (act?.caster === 0 && act.phase === 'spawning'),
           isHit: hitPlayerRef.current === 0,
           reaction: curReactions[0],
@@ -832,7 +1044,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
           pendingStunSec: curFighters[0].pendingStunSec,
           recoilWorldX: recoil0,
         });
-        updateWizard3DAnimation(wiz1, elapsedSec, {
+        updateWizard3DAnimation(wiz1, simTimeSec, {
           isCasting: castingPlayerRef.current === 1 || (act?.caster === 1 && act.phase === 'spawning'),
           isHit: hitPlayerRef.current === 1,
           reaction: curReactions[1],
@@ -850,11 +1062,12 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
             ? castingPlayerRef.current
             : activePlayerRef.current;
       const focusX = get3DWizardX(focusSide);
-      let sideFocusX = focusX * 0.68;
+      let sideFocusX = focusX * 0.72;
+      let sideFocusYBoost = 0;
 
       if (isCinema) {
-        _camGoalPos.set(focusX * 0.74, 1.55, 10.6);
-        _camGoalLook.set(focusX * 0.56, 0.05, 0);
+        _camGoalPos.set(focusX * 0.78, 1.55, 10.8);
+        _camGoalLook.set(focusX * 0.64, 0.05, 0);
       } else {
         _camGoalPos.set(sideFocusX, SIDE_CAMERA_Y, SIDE_CAMERA_Z);
         _camGoalLook.set(sideFocusX, SIDE_LOOK_Y, 0);
@@ -1152,23 +1365,33 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
             renderWallAt(wallSlot1, wallPortal1, ctrWallX, counter.stage1Form, counter.element, 1);
           } else {
             const rig = ensureRig(secondarySlot, counter.stage1Form, counter.element);
-            rig.group.visible = true;
-            const endBackX = clashX - ctrDir * Math.min(2.4, rig.length * 0.85);
-            const cx = ctrStartX + (endBackX - ctrStartX) * u;
-            rig.group.position.set(cx, ARENA_3D_CAST_Y, 0);
-            orientHorizontalSpell(rig, ctrDir, elapsedSec, 1.05, 1.05, 1.05);
-            updateSpellRigUniforms(rig, elapsedSec, rig.preset.dissolve, 1, false);
+            if (rig.archetype === 'beam') {
+              const tipX = ctrStartX + (clashX - ctrStartX) * u;
+              renderContinuousBeam(rig, ctrStartX, tipX, ctrDir, 1.05, simTimeSec, rig.preset.dissolve, 1, false);
+            } else {
+              rig.group.visible = true;
+              const endBackX = clashX - ctrDir * Math.min(2.4, rig.length * 0.85);
+              const cx = ctrStartX + (endBackX - ctrStartX) * u;
+              rig.group.position.set(cx, ARENA_3D_CAST_Y, 0);
+              orientHorizontalSpell(rig, ctrDir, simTimeSec, 1.05, 1.05, 1.05);
+              updateSpellRigUniforms(rig, simTimeSec, rig.preset.dissolve, 1, false);
+            }
           }
           if (incIsWall) {
             renderWallAt(wallSlot0, wallPortal0, incWallX, incoming.stage1Form, incoming.element, 1);
           } else {
             const rig = ensureRig(primarySlot, incoming.stage1Form, incoming.element);
-            rig.group.visible = true;
-            const endBackX = clashX - incDir * Math.min(2.4, rig.length * 0.85);
-            const ix = incStartX + (endBackX - incStartX) * u;
-            rig.group.position.set(ix, ARENA_3D_CAST_Y, 0);
-            orientHorizontalSpell(rig, incDir, elapsedSec, 1.05, 1.05, 1.05);
-            updateSpellRigUniforms(rig, elapsedSec, rig.preset.dissolve, 1, false);
+            if (rig.archetype === 'beam') {
+              const tipX = incStartX + (clashX - incStartX) * u;
+              renderContinuousBeam(rig, incStartX, tipX, incDir, 1.05, simTimeSec, rig.preset.dissolve, 1, false);
+            } else {
+              rig.group.visible = true;
+              const endBackX = clashX - incDir * Math.min(2.4, rig.length * 0.85);
+              const ix = incStartX + (endBackX - incStartX) * u;
+              rig.group.position.set(ix, ARENA_3D_CAST_Y, 0);
+              orientHorizontalSpell(rig, incDir, simTimeSec, 1.05, 1.05, 1.05);
+              updateSpellRigUniforms(rig, simTimeSec, rig.preset.dissolve, 1, false);
+            }
           }
           if (isCinema) {
             _camGoalPos.set(clashX, 1.85, 11.4);
@@ -1189,22 +1412,50 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
             renderWallAt(wallSlot1, wallPortal1, ctrWallX + jitter * 0.5, counter.stage1Form, counter.element, 1);
           } else {
             const rig = ensureRig(secondarySlot, counter.stage1Form, counter.element);
-            rig.group.visible = true;
-            const tipOffset = Math.min(2.5, rig.length * 0.9);
-            rig.group.position.set(clashX - ctrDir * tipOffset + jitter + push, ARENA_3D_CAST_Y, 0);
-            orientHorizontalSpell(rig, ctrDir, elapsedSec, 1.12, 1.12, 1.12);
-            updateSpellRigUniforms(rig, elapsedSec, rig.preset.dissolve, 1, false);
+            if (rig.archetype === 'beam') {
+              renderContinuousBeam(
+                rig,
+                ctrStartX,
+                clashX + jitter + push,
+                ctrDir,
+                1.14,
+                simTimeSec,
+                rig.preset.dissolve,
+                1,
+                false,
+              );
+            } else {
+              rig.group.visible = true;
+              const tipOffset = Math.min(2.5, rig.length * 0.9);
+              rig.group.position.set(clashX - ctrDir * tipOffset + jitter + push, ARENA_3D_CAST_Y, 0);
+              orientHorizontalSpell(rig, ctrDir, simTimeSec, 1.12, 1.12, 1.12);
+              updateSpellRigUniforms(rig, simTimeSec, rig.preset.dissolve, 1, false);
+            }
           }
 
           if (incIsWall) {
             renderWallAt(wallSlot0, wallPortal0, incWallX - jitter * 0.5, incoming.stage1Form, incoming.element, 1);
           } else {
             const rig = ensureRig(primarySlot, incoming.stage1Form, incoming.element);
-            rig.group.visible = true;
-            const tipOffset = Math.min(2.5, rig.length * 0.9);
-            rig.group.position.set(clashX - incDir * tipOffset - jitter + push, ARENA_3D_CAST_Y, 0);
-            orientHorizontalSpell(rig, incDir, elapsedSec, 1.12, 1.12, 1.12);
-            updateSpellRigUniforms(rig, elapsedSec, rig.preset.dissolve, 1, false);
+            if (rig.archetype === 'beam') {
+              renderContinuousBeam(
+                rig,
+                incStartX,
+                clashX - jitter + push,
+                incDir,
+                1.14,
+                simTimeSec,
+                rig.preset.dissolve,
+                1,
+                false,
+              );
+            } else {
+              rig.group.visible = true;
+              const tipOffset = Math.min(2.5, rig.length * 0.9);
+              rig.group.position.set(clashX - incDir * tipOffset - jitter + push, ARENA_3D_CAST_Y, 0);
+              orientHorizontalSpell(rig, incDir, simTimeSec, 1.12, 1.12, 1.12);
+              updateSpellRigUniforms(rig, simTimeSec, rig.preset.dissolve, 1, false);
+            }
           }
 
           // Pulsing twin 3D Clash Shockwave Rings right where spell tips collide
@@ -1273,6 +1524,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
           const isIncomingWinner = resolution.winnerSide === 'incoming';
           const win = isIncomingWinner ? incoming : counter;
           const winDir = isIncomingWinner ? incDir : ctrDir;
+          const winOriginX = isIncomingWinner ? incStartX : ctrStartX;
           const targetX = get3DWizardX(winDir > 0 ? 1 : 0) - winDir * 0.8;
           const u = easeOutQuad(Math.min(1, elapsed / 800));
           const wx = clashX + (targetX - clashX) * u;
@@ -1280,17 +1532,25 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
           sideFocusX = wx;
 
           const rig = ensureRig(primarySlot, win.stage1Form, win.element);
-          rig.group.visible = true;
-          rig.group.position.set(wx, ARENA_3D_CAST_Y, 0);
           const sc = isSurge ? 1.38 : 1.15;
-          orientHorizontalSpell(rig, winDir, elapsedSec, sc, sc, sc);
-          updateSpellRigUniforms(rig, elapsedSec, rig.preset.dissolve, 1, isSurge);
+          if (rig.archetype === 'beam') {
+            renderContinuousBeam(rig, winOriginX, wx, winDir, sc, simTimeSec, rig.preset.dissolve, 1, isSurge);
+          } else {
+            rig.group.visible = true;
+            rig.group.position.set(wx, ARENA_3D_CAST_Y, 0);
+            orientHorizontalSpell(rig, winDir, simTimeSec, sc, sc, sc);
+            updateSpellRigUniforms(rig, simTimeSec, rig.preset.dissolve, 1, isSurge);
+          }
 
           if (isSurge) {
             shockRing2.visible = true;
-            shockRing2.position.set(wx + winDir * rig.length * 0.45, ARENA_3D_CAST_Y, 0);
-            shockRing2.rotation.set(0.25, winDir * 0.4, elapsedSec * 8);
-            shockRing2.scale.setScalar(1.35 + Math.sin(elapsedSec * 16) * 0.18);
+            shockRing2.position.set(
+              rig.archetype === 'beam' ? wx : wx + winDir * rig.length * 0.45,
+              ARENA_3D_CAST_Y,
+              0,
+            );
+            shockRing2.rotation.set(0.25, winDir * 0.4, simTimeSec * 8);
+            shockRing2.scale.setScalar(1.35 + Math.sin(simTimeSec * 16) * 0.18);
             shockMat2.color.set('#fde047');
             shockMat2.opacity = 0.9;
           }
@@ -1343,9 +1603,8 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
             act.mode === 'PROJECTILE' && Boolean(curFighters[act.caster].activeWall);
           const fromX = get3DProjectileOriginX(act.caster, casterHasWall);
           const wallX = get3DWallX(act.caster);
-          const hoverX = dir > 0 ? 0.9 : -0.9;
           const toX = targetX - dir * 0.75;
-          const stage2StartX = targetX - dir * 4.6;
+          const stage2StartX = targetX - dir * 3.6;
           const camPlan = castCameraPlanRef.current;
           const actGlyphTex = textures.getGlyphCircleTexture(act.id, act.strokes);
 
@@ -1379,17 +1638,28 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
               const overshoot = 1 + 1.75 * Math.pow(u - 1, 3) + 0.85 * Math.pow(u - 1, 2);
               const sc = Math.max(0.14, 1.04 * overshoot);
               if (rig.archetype === 'beam') {
-                orientHorizontalSpell(rig, dir, elapsedSec, 0.4 + 0.65 * u, 0.4 + 0.65 * u, 0.18 + 0.92 * u);
+                const muzzleTipX = fromX + dir * (0.85 + 2.15 * easeOutQuad(u));
+                renderContinuousBeam(
+                  rig,
+                  fromX,
+                  muzzleTipX,
+                  dir,
+                  0.42 + 0.66 * u,
+                  simTimeSec,
+                  (1 - u) * 0.56 + rig.preset.dissolve,
+                  Math.min(1, 0.35 + u * 0.85),
+                  Boolean(act.surged),
+                );
               } else {
-                orientHorizontalSpell(rig, dir, elapsedSec, sc, sc, Math.max(0.18, sc * (0.35 + 0.65 * u)));
+                orientHorizontalSpell(rig, dir, simTimeSec, sc, sc, Math.max(0.18, sc * (0.35 + 0.65 * u)));
+                updateSpellRigUniforms(
+                  rig,
+                  simTimeSec,
+                  (1 - u) * 0.56 + rig.preset.dissolve,
+                  Math.min(1, 0.35 + u * 0.85),
+                  Boolean(act.surged),
+                );
               }
-              updateSpellRigUniforms(
-                rig,
-                elapsedSec,
-                (1 - u) * 0.56 + rig.preset.dissolve,
-                Math.min(1, 0.35 + u * 0.85),
-                Boolean(act.surged),
-              );
 
               // Directional 3D Magic Circle with the player's stylized drawn card glyph, positioned clear of any active wall!
               showLaunchPortal(
@@ -1402,7 +1672,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
                 rig.preset.colorCore,
                 Math.min(0.95, u * 1.6),
                 2.1,
-                elapsedSec,
+                simTimeSec,
                 actGlyphTex,
               );
 
@@ -1475,99 +1745,233 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
             act.phase === 'resuming-impact'
           ) {
             const rig = ensureRig(primarySlot, act.stage1Form, act.element);
-            rig.group.visible = true;
+            const fullRunwaySpan = Math.abs(toX - fromX);
 
-            let bx: number;
-            let by = ARENA_3D_CAST_Y;
-            let flightU = 1;
-            if (act.phase === 'resuming-impact') {
-              flightU = Math.min(1, (now - phaseStartRef.current.resume) / ARENA_RESUME_MS);
-              const easeU = flightU * flightU;
-              bx = hoverX + (toX - hoverX) * easeU;
-            } else {
+            // Unified continuous full-runway flight progress u ∈ [0..1]:
+            // 0 -> 0.36 fast launch, 0.36 -> 0.62 reaction-scaled bullet-time slow-mo, currentU -> 1.0 full-speed impact!
+            let flightU: number;
+            let launchFrac = 1;
+            if (act.phase === 'launching') {
               const launchElapsed = Math.max(0, now - phaseStartRef.current.launch);
-              flightU =
-                act.phase === 'hover'
-                  ? 1
-                  : Math.min(1, launchElapsed / ARENA_LAUNCH_MS);
-              const surgeU =
-                act.phase === 'hover'
-                  ? 1
-                  : evalLaunchSurgeU(launchElapsed, ARENA_LAUNCH_MS);
-              bx = fromX + (hoverX - fromX) * surgeU;
-              if (rig.archetype === 'orb' && act.phase === 'launching') {
-                by += Math.sin(Math.max(0, flightU) * Math.PI) * 0.85;
+              launchFrac = Math.min(1, launchElapsed / ARENA_LAUNCH_MS);
+              flightU = evalLaunchFlightU(launchElapsed, ARENA_LAUNCH_MS);
+            } else if (act.phase === 'hover') {
+              let slowProgress: number;
+              if (sm?.untimed) {
+                slowProgress = Math.min(0.85, Math.max(0, (now - phaseStartRef.current.hover) / 18000));
+              } else if (sm?.active && sm.openedAtMs !== undefined) {
+                slowProgress = Math.min(
+                  1,
+                  Math.max(0, (now - sm.openedAtMs) / Math.max(1000, sm.totalSeconds * 1000)),
+                );
+              } else if (sm?.active && sm.remainingMs !== undefined && sm.syncedAtMs !== undefined) {
+                const liveRem = Math.max(0, sm.remainingMs - (now - sm.syncedAtMs));
+                slowProgress = Math.min(
+                  1,
+                  Math.max(0, 1 - liveRem / Math.max(1000, sm.totalSeconds * 1000)),
+                );
+              } else {
+                const fallbackMs = Math.max(1000, (sm?.totalSeconds ?? 5) * 1000);
+                slowProgress = Math.min(1, Math.max(0, (now - phaseStartRef.current.hover) / fallbackMs));
               }
-              if (act.phase === 'hover') {
-                by += Math.sin(elapsedSec * 5.2) * 0.14;
-              }
+              flightU = evalSlowMoFlightU(slowProgress);
+            } else {
+              flightU = evalResumeFlightU(
+                resumeStartURef.current,
+                Math.max(0, now - phaseStartRef.current.resume),
+                ARENA_RESUME_MS,
+              );
+            }
+            currentFlightURef.current = Math.max(0, flightU);
+
+            const headX = fromX + (toX - fromX) * flightU;
+            let bx = headX;
+            let by = ARENA_3D_CAST_Y;
+
+            // Compress (orb) follows a true full-runway gravity parabola so it crests gracefully mid-air during slow-motion!
+            const ORB_ARC_PEAK = 2.25;
+            if (rig.archetype === 'orb') {
+              by = ARENA_3D_CAST_Y + evalCompressArcOffset(flightU, ORB_ARC_PEAK);
+              sideFocusYBoost = Math.max(0, (by - ARENA_3D_CAST_Y) * 0.42);
             }
 
-            rig.group.position.set(bx, by, 0);
             const baseScale = act.surged ? 1.28 : 1.08;
-            const stretchZ =
-              rig.archetype === 'beam'
-                ? baseScale * (act.phase === 'resuming-impact' ? 1.5 : 1.25)
-                : rig.archetype === 'vortex'
-                  ? baseScale * (1.08 + Math.sin(elapsedSec * 10) * 0.1)
-                  : baseScale;
-            orientHorizontalSpell(rig, dir, elapsedSec, baseScale, baseScale, stretchZ);
-            updateSpellRigUniforms(rig, elapsedSec, rig.preset.dissolve, 1, Boolean(act.surged));
+            if (rig.archetype === 'beam') {
+              // TRUE BEAM ANIMATION: tail stays anchored in the blazing magic portal at fromX while the lance head stretches to headX!
+              const beamRadScale = baseScale * (act.phase === 'resuming-impact' ? 1.18 : 1.06);
+              renderContinuousBeam(
+                rig,
+                fromX,
+                headX,
+                dir,
+                beamRadScale,
+                simTimeSec,
+                rig.preset.dissolve,
+                1,
+                Boolean(act.surged),
+              );
 
-            sideFocusX = bx + dir * 1.1;
-
-            // Fading directional magic portal remains anchored at launch origin so departure motion pops!
-            if (act.phase === 'launching' && flightU < 0.78) {
+              // Keep the casting magic portal blazing & spinning at fromX feeding energy into the beam!
               showLaunchPortal(
                 mainPortal,
                 fromX - dir * 0.08,
                 ARENA_3D_CAST_Y,
                 dir,
-                1.22 + flightU * 0.35,
+                1.26 + Math.sin(simTimeSec * 10) * 0.08,
                 rig.preset.colorMid,
                 rig.preset.colorCore,
-                Math.max(0, 0.88 * (1 - flightU / 0.78)),
-                3.2,
-                elapsedSec,
+                0.94,
+                3.6,
+                simTimeSec,
                 actGlyphTex,
               );
+
+              // Piercing energy ring flaring right around the advancing lance head!
+              shockRing.visible = true;
+              shockRing.position.set(headX - dir * 0.25, ARENA_3D_CAST_Y, 0.08);
+              shockRing.scale.setScalar(
+                (act.surged ? 1.05 : 0.85) + Math.sin(simTimeSec * 14) * 0.1,
+              );
+              shockMat.color.set(act.surged ? '#fde047' : rig.preset.colorCore);
+              shockMat.opacity = 0.82;
+            } else {
+              rig.group.visible = true;
+              rig.group.position.set(bx, by, 0);
+              const stretchZ =
+                rig.archetype === 'vortex'
+                  ? baseScale * (1.08 + Math.sin(simTimeSec * 10) * 0.1)
+                  : baseScale;
+              orientHorizontalSpell(rig, dir, simTimeSec, baseScale, baseScale, stretchZ);
+              if (rig.archetype === 'orb') {
+                // Subtle trajectory bank along the parabolic velocity vector
+                const slope = evalCompressArcSlope(flightU, ORB_ARC_PEAK, fullRunwaySpan);
+                rig.group.rotation.x = -Math.atan(slope) * 0.45;
+              }
+              updateSpellRigUniforms(rig, simTimeSec, rig.preset.dissolve, 1, Boolean(act.surged));
+
+              // Fading directional magic portal remains anchored at launch origin so departure motion pops!
+              if (act.phase === 'launching' && launchFrac < 0.78) {
+                showLaunchPortal(
+                  mainPortal,
+                  fromX - dir * 0.08,
+                  ARENA_3D_CAST_Y,
+                  dir,
+                  1.22 + launchFrac * 0.35,
+                  rig.preset.colorMid,
+                  rig.preset.colorCore,
+                  Math.max(0, 0.88 * (1 - launchFrac / 0.78)),
+                  3.2,
+                  simTimeSec,
+                  actGlyphTex,
+                );
+              }
             }
 
-            // Randomized 3D Camera Shots for Initial Launch / Hover / Final Impact Approach
+            // Track live spell head position for Blur ripple origin, 3D entry ring & two-subject parry framing
+            parrySpellX = headX;
+            parrySpellY = by;
+
+            const shouldTriggerParry =
+              !cl &&
+              (act.phase === 'hover' || (act.phase === 'launching' && launchFrac >= 0.72));
+            if (shouldTriggerParry && parryTriggeredId !== act.id) {
+              parryTriggeredId = act.id;
+              parryRippleActive = true;
+              parryRippleElapsed = 0;
+              parryEntryPunch = 1.0;
+              cameraShakePower = Math.max(cameraShakePower, prefersReducedMotion ? 0.04 : 0.16);
+              hitStopFlash = Math.max(hitStopFlash, prefersReducedMotion ? 0.03 : 0.14);
+              retroAudio.playTimeSlowEnter();
+
+              // Seed suspended 3D frozen dust motes across the zoomed spell-to-defender corridor
+              const dustCenterX = THREE.MathUtils.lerp(headX, targetX, 0.36);
+              seedFrozenDust(dustCenterX, THREE.MathUtils.lerp(by, ARENA_3D_CAST_Y, 0.45));
+
+              // Emit a burst of vivid suspended elemental sparks right around the incoming spell head
+              for (let s = 0; s < 22; s++) {
+                _vA.set(
+                  headX + (Math.random() - 0.5) * 2.4,
+                  by + (Math.random() - 0.5) * 1.8,
+                  (Math.random() - 0.5) * 1.6,
+                );
+                _vB.set(
+                  -dir * (0.7 + Math.random() * 1.5),
+                  (Math.random() - 0.5) * 1.2,
+                  (Math.random() - 0.5) * 0.9,
+                );
+                spawnParticle(
+                  _vA,
+                  _vB,
+                  act.surged
+                    ? '#fde047'
+                    : s % 2 === 0
+                      ? rig.preset.particleCore
+                      : rig.preset.particleMid,
+                  1.35 + Math.random() * 0.85,
+                );
+              }
+            }
+
+            // Crisp 3D expanding silver entry shockwave ring erupting from the incoming spell head
+            if (parryRippleActive && parryRippleElapsed < 0.36) {
+              const ru = Math.min(1, parryRippleElapsed / 0.36);
+              parryRingMesh.visible = true;
+              parryRingMesh.position.set(headX, by, 0.25);
+              parryRingMesh.scale.setScalar(0.55 + easeOutExpo(ru) * 6.4);
+              parryRingMat.opacity = Math.max(0, (1 - ru) * 0.88);
+            }
+
+            // Two-subject Parry Framing anchor: frames both the vivid incoming spell & the defending wizard
+            const parryLookX = THREE.MathUtils.lerp(headX, targetX, 0.34);
+            const parryLookY = THREE.MathUtils.lerp(by, ARENA_3D_CAST_Y, 0.45);
+            const inParryZoom =
+              act.phase === 'hover' || (act.phase === 'launching' && launchFrac >= 0.72);
+            sideFocusX = inParryZoom ? parryLookX : headX + dir * 1.15;
+
+            // Randomized 3D Camera Shots for Initial Launch / Time-Freeze Parry Zoom / Final Impact Charge
             if (isCinema) {
-              if (act.phase === 'launching') {
+              if (inParryZoom) {
+                // Action-game Parry Zoom-In: Blur punch-in on entry + tense slow creep framing spell AND defender!
+                const slowDrift = THREE.MathUtils.clamp((flightU - ARENA_SLOWMO_START_U) / 0.26, 0, 1);
+                const spanDist = Math.abs(targetX - headX);
+                const baseParryZ = THREE.MathUtils.clamp(6.8 + spanDist * 0.28, 7.6, 10.2);
+                const punchPull = parryEntryPunch * 0.75;
+                _camGoalPos.set(
+                  parryLookX + dir * (1.55 - slowDrift * 0.45),
+                  Math.max(1.38, parryLookY + 0.62 - parryEntryPunch * 0.14),
+                  baseParryZ - slowDrift * 0.95 - punchPull,
+                );
+                _camGoalLook.set(parryLookX - dir * 0.15, parryLookY - 0.08, 0);
+                camGoalFov = 34.5 - slowDrift * 4.2 - parryEntryPunch * 2.4;
+                camDampLambda = parryEntryPunch > 0.18 ? 13.5 : 5.4;
+              } else if (act.phase === 'launching') {
                 camDampLambda = 8.5;
                 if (camPlan.launch === 'side-view') {
-                  _camGoalPos.set(bx + dir * 1.2, by + 0.65, 10.2);
-                  _camGoalLook.set(bx + dir * 1.0, by - 0.08, 0);
+                  _camGoalPos.set(headX + dir * 1.1, by + 0.68, 10.6);
+                  _camGoalLook.set(headX + dir * 0.8, by - 0.08, 0);
                   camGoalFov = 42;
                 } else if (camPlan.launch === 'low-side-sweep') {
-                  _camGoalPos.set(bx + dir * 1.8, ARENA_3D_GROUND_Y + 0.75, 6.6);
-                  _camGoalLook.set(bx + dir * 0.8, by + 0.18, 0);
+                  _camGoalPos.set(headX + dir * 1.8, ARENA_3D_GROUND_Y + 0.85, 7.2);
+                  _camGoalLook.set(headX + dir * 0.6, by + 0.15, 0);
                   camGoalFov = 48;
                 } else {
-                  // chase-follow behind the back-anchored spell flying downrange!
-                  _camGoalPos.set(bx - dir * 3.8, by + 1.15, 2.75);
-                  _camGoalLook.set(bx + dir * 5.0, by - 0.05, 0);
+                  // chase-follow behind the advancing projectile/beam
+                  _camGoalPos.set(headX - dir * 4.2, by + 1.25, 3.2);
+                  _camGoalLook.set(headX + dir * 5.2, by - 0.05, 0);
                   camGoalFov = 52;
                 }
-              } else if (act.phase === 'hover') {
-                _camGoalPos.set(hoverX + dir * 1.2, 1.85, 11.4);
-                _camGoalLook.set(hoverX + dir * 1.6, 0.0, 0);
-                camGoalFov = 43;
-                camDampLambda = 6.5;
               } else if (act.phase === 'resuming-impact') {
-                camDampLambda = 11.0;
+                camDampLambda = 11.5;
                 if (camPlan.impact === 'target-front') {
-                  _camGoalPos.set(targetX + dir * 3.1, ARENA_3D_CAST_Y + 1.22, 2.65);
-                  _camGoalLook.set(bx + dir * 0.9, by, 0);
+                  _camGoalPos.set(targetX + dir * 3.1, ARENA_3D_CAST_Y + 1.22, 2.75);
+                  _camGoalLook.set(headX + dir * 0.9, by, 0);
                   camGoalFov = 50;
                 } else if (camPlan.impact === 'impact-close') {
-                  _camGoalPos.set(targetX - dir * 2.4, ARENA_3D_CAST_Y + 0.82, 5.4);
+                  _camGoalPos.set(targetX - dir * 2.4, ARENA_3D_CAST_Y + 0.82, 5.6);
                   _camGoalLook.set(targetX, ARENA_3D_CAST_Y, 0);
                   camGoalFov = 45;
                 } else {
-                  _camGoalPos.set(targetX - dir * 3.2, ARENA_3D_CAST_Y + 3.4, 6.2);
+                  _camGoalPos.set(targetX - dir * 3.2, ARENA_3D_CAST_Y + 3.4, 6.4);
                   _camGoalLook.set(targetX, ARENA_3D_GROUND_Y + 1.15, 0);
                   camGoalFov = 44;
                 }
@@ -1576,25 +1980,46 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
 
             if (act.surged) {
               shockRing2.visible = true;
-              shockRing2.position.set(bx + dir * rig.length * 0.45, by, 0);
-              shockRing2.rotation.set(0.3, dir * 0.45, elapsedSec * 7.5);
-              shockRing2.scale.setScalar(1.32 + Math.sin(elapsedSec * 14) * 0.16);
+              shockRing2.position.set(
+                rig.archetype === 'beam' ? headX : bx + dir * rig.length * 0.45,
+                by,
+                0,
+              );
+              shockRing2.rotation.set(0.3, dir * 0.45, simTimeSec * 7.5);
+              shockRing2.scale.setScalar(1.32 + Math.sin(simTimeSec * 14) * 0.16);
               shockMat2.color.set('#fde047');
               shockMat2.opacity = 0.88;
             }
 
-            // Trailing 3D particles streaming from the back tail (z = 0)
-            if (Math.random() < 0.82) {
-              _vA.set(
-                bx - dir * (0.1 + Math.random() * 0.35),
-                by + (Math.random() - 0.5) * 0.55,
-                (Math.random() - 0.5) * 0.45,
-              );
-              _vB.set(
-                -dir * (1.8 + Math.random() * 2.4),
-                (Math.random() - 0.5) * 1.1,
-                (Math.random() - 0.5) * 0.65,
-              );
+            // Trailing 3D particles (spawn rate scales with timeScale so bullet-time trails drift cleanly without clumping!)
+            const particleChance = 0.82 * Math.max(0.24, timeScale);
+            if (Math.random() < particleChance) {
+              if (rig.archetype === 'beam') {
+                // Emit sparks both from the piercing lance tip AND streaming along the active beam shaft
+                const along = Math.random() < 0.55 ? 1.0 : Math.random();
+                const px = fromX + (headX - fromX) * along;
+                _vA.set(
+                  px,
+                  ARENA_3D_CAST_Y + (Math.random() - 0.5) * 0.65,
+                  (Math.random() - 0.5) * 0.45,
+                );
+                _vB.set(
+                  -dir * (2.0 + Math.random() * 2.6),
+                  (Math.random() - 0.5) * 1.4,
+                  (Math.random() - 0.5) * 0.7,
+                );
+              } else {
+                _vA.set(
+                  bx - dir * (0.1 + Math.random() * 0.35),
+                  by + (Math.random() - 0.5) * 0.55,
+                  (Math.random() - 0.5) * 0.45,
+                );
+                _vB.set(
+                  -dir * (1.8 + Math.random() * 2.4),
+                  (Math.random() - 0.5) * 1.1,
+                  (Math.random() - 0.5) * 0.65,
+                );
+              }
               spawnParticle(
                 _vA,
                 _vB,
@@ -1603,26 +2028,55 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
                   : Math.random() > 0.4
                     ? rig.preset.particleMid
                     : rig.preset.particleCore,
-                0.38,
+                0.42,
               );
             }
           } else if (act.phase === 'impact') {
             const impElapsed = Math.max(0, now - phaseStartRef.current.impact);
             const u = Math.min(1, impElapsed / 420);
             const rig = ensureRig(primarySlot, act.stage1Form, act.element);
-            sideFocusX = targetX * 0.62;
+            sideFocusX = targetX * 0.72;
             if (u < 0.96) {
-              rig.group.visible = true;
-              rig.group.position.set(toX, ARENA_3D_CAST_Y, 0);
-              const burstScale = (act.surged ? 1.35 : 1.1) + u * 1.45;
-              orientHorizontalSpell(rig, dir, elapsedSec, burstScale, burstScale, burstScale);
-              updateSpellRigUniforms(
-                rig,
-                elapsedSec,
-                rig.preset.dissolve + u * 0.92,
-                Math.max(0, 1 - u * 0.9),
-                Boolean(act.surged),
-              );
+              if (rig.archetype === 'beam') {
+                // Full beam stays locked from portal into target while flaring wide then collapsing out cleanly!
+                const beamFadeRad = Math.max(0.12, (act.surged ? 1.45 : 1.24) * (1 - u * 0.85));
+                renderContinuousBeam(
+                  rig,
+                  fromX,
+                  toX + dir * 0.45,
+                  dir,
+                  beamFadeRad,
+                  simTimeSec,
+                  rig.preset.dissolve + u * 0.88,
+                  Math.max(0, 1 - u * 0.9),
+                  Boolean(act.surged),
+                );
+                showLaunchPortal(
+                  mainPortal,
+                  fromX - dir * 0.08,
+                  ARENA_3D_CAST_Y,
+                  dir,
+                  1.25 * (1 - u * 0.5),
+                  rig.preset.colorMid,
+                  rig.preset.colorCore,
+                  Math.max(0, (1 - u) * 0.85),
+                  3.2,
+                  simTimeSec,
+                  actGlyphTex,
+                );
+              } else {
+                rig.group.visible = true;
+                rig.group.position.set(toX, ARENA_3D_CAST_Y, 0);
+                const burstScale = (act.surged ? 1.35 : 1.1) + u * 1.45;
+                orientHorizontalSpell(rig, dir, simTimeSec, burstScale, burstScale, burstScale);
+                updateSpellRigUniforms(
+                  rig,
+                  simTimeSec,
+                  rig.preset.dissolve + u * 0.92,
+                  Math.max(0, 1 - u * 0.9),
+                  Boolean(act.surged),
+                );
+              }
 
               shockRing.visible = true;
               shockRing.position.set(targetX, ARENA_3D_CAST_Y, 0.25);
@@ -1650,11 +2104,11 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
           } else if (act.phase === 'wave-sustain') {
             const rig = ensureRig(primarySlot, 'whirl', act.element);
             rig.group.visible = true;
-            const sweepX = toX - dir * 1.0 + Math.sin(elapsedSec * 9.0) * 0.45;
+            const sweepX = toX - dir * 1.0 + Math.sin(simTimeSec * 9.0) * 0.45;
             rig.group.position.set(sweepX, ARENA_3D_CAST_Y, 0);
-            orientHorizontalSpell(rig, dir, elapsedSec, 1.22, 1.22, 1.18);
-            updateSpellRigUniforms(rig, elapsedSec, rig.preset.dissolve, 0.95, Boolean(act.surged));
-            sideFocusX = targetX * 0.62;
+            orientHorizontalSpell(rig, dir, simTimeSec, 1.22, 1.22, 1.18);
+            updateSpellRigUniforms(rig, simTimeSec, rig.preset.dissolve, 0.95, Boolean(act.surged));
+            sideFocusX = targetX * 0.72;
 
             if (isCinema) {
               camDampLambda = 7.5;
@@ -1671,17 +2125,31 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
 
             if (elapsed < FORM_MS) {
               const uForm = Math.min(1, elapsed / FORM_MS);
-              const coilX = stage2StartX - dir * Math.sin(uForm * Math.PI) * 0.35;
-              rig.group.position.set(coilX, ARENA_3D_CAST_Y, 0);
-              const sc = (0.38 + uForm * 0.78) * (act.surged ? 1.18 : 1.05);
-              orientHorizontalSpell(rig, dir, elapsedSec, sc, sc, sc);
-              updateSpellRigUniforms(
-                rig,
-                elapsedSec,
-                (1 - uForm) * 0.52 + rig.preset.dissolve,
-                Math.min(1, 0.4 + uForm * 0.7),
-                Boolean(act.surged),
-              );
+              if (rig.archetype === 'beam') {
+                renderContinuousBeam(
+                  rig,
+                  stage2StartX,
+                  stage2StartX + dir * (0.7 + uForm * 1.4),
+                  dir,
+                  0.45 + uForm * 0.65,
+                  simTimeSec,
+                  (1 - uForm) * 0.52 + rig.preset.dissolve,
+                  Math.min(1, 0.4 + uForm * 0.7),
+                  Boolean(act.surged),
+                );
+              } else {
+                const coilX = stage2StartX - dir * Math.sin(uForm * Math.PI) * 0.35;
+                rig.group.position.set(coilX, ARENA_3D_CAST_Y, 0);
+                const sc = (0.38 + uForm * 0.78) * (act.surged ? 1.18 : 1.05);
+                orientHorizontalSpell(rig, dir, simTimeSec, sc, sc, sc);
+                updateSpellRigUniforms(
+                  rig,
+                  simTimeSec,
+                  (1 - uForm) * 0.52 + rig.preset.dissolve,
+                  Math.min(1, 0.4 + uForm * 0.7),
+                  Boolean(act.surged),
+                );
+              }
               showLaunchPortal(
                 mainPortal,
                 stage2StartX - dir * 0.08,
@@ -1692,7 +2160,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
                 rig.preset.colorCore,
                 Math.min(0.95, uForm * 1.65),
                 3.2,
-                elapsedSec,
+                simTimeSec,
                 actGlyphTex,
               );
               sideFocusX = stage2StartX;
@@ -1700,28 +2168,57 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
               const uFly = Math.min(1, (elapsed - FORM_MS) / FLY_MS);
               const easeU = uFly * uFly;
               const bx = stage2StartX + (toX - stage2StartX) * easeU;
-              rig.group.position.set(bx, ARENA_3D_CAST_Y, 0);
               const sc = act.surged ? 1.26 : 1.12;
-              const stretchZ = rig.archetype === 'beam' ? sc * 1.45 : sc;
-              orientHorizontalSpell(rig, dir, elapsedSec, sc, sc, stretchZ);
-              updateSpellRigUniforms(rig, elapsedSec, rig.preset.dissolve, 1, Boolean(act.surged));
-              sideFocusX = bx;
-
-              if (uFly < 0.65) {
+              if (rig.archetype === 'beam') {
+                renderContinuousBeam(
+                  rig,
+                  stage2StartX,
+                  bx,
+                  dir,
+                  sc,
+                  simTimeSec,
+                  rig.preset.dissolve,
+                  1,
+                  Boolean(act.surged),
+                );
                 showLaunchPortal(
                   mainPortal,
                   stage2StartX - dir * 0.08,
                   ARENA_3D_CAST_Y,
                   dir,
-                  1.18 + uFly * 0.25,
+                  1.18,
                   rig.preset.colorMid,
                   rig.preset.colorCore,
-                  Math.max(0, 0.85 * (1 - uFly / 0.65)),
+                  0.92,
                   3.5,
-                  elapsedSec,
+                  simTimeSec,
                   actGlyphTex,
                 );
+              } else {
+                const s2By =
+                  rig.archetype === 'orb'
+                    ? ARENA_3D_CAST_Y + evalCompressArcOffset(easeU, 1.85)
+                    : ARENA_3D_CAST_Y;
+                rig.group.position.set(bx, s2By, 0);
+                orientHorizontalSpell(rig, dir, simTimeSec, sc, sc, sc);
+                updateSpellRigUniforms(rig, simTimeSec, rig.preset.dissolve, 1, Boolean(act.surged));
+                if (uFly < 0.65) {
+                  showLaunchPortal(
+                    mainPortal,
+                    stage2StartX - dir * 0.08,
+                    ARENA_3D_CAST_Y,
+                    dir,
+                    1.18 + uFly * 0.25,
+                    rig.preset.colorMid,
+                    rig.preset.colorCore,
+                    Math.max(0, 0.85 * (1 - uFly / 0.65)),
+                    3.5,
+                    simTimeSec,
+                    actGlyphTex,
+                  );
+                }
               }
+              sideFocusX = bx;
 
               if (Math.random() < 0.85) {
                 _vA.set(bx - dir * 0.15, ARENA_3D_CAST_Y, 0);
@@ -1751,19 +2248,34 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
             const impElapsed = Math.max(0, now - phaseStartRef.current.impact);
             const u = Math.min(1, impElapsed / 420);
             const rig = ensureRig(secondarySlot, act.stage2Form, act.element);
-            sideFocusX = targetX * 0.62;
+            sideFocusX = targetX * 0.72;
             if (u < 0.96) {
-              rig.group.visible = true;
-              rig.group.position.set(toX, ARENA_3D_CAST_Y, 0);
-              const burstScale = (act.surged ? 1.4 : 1.16) + u * 1.55;
-              orientHorizontalSpell(rig, dir, elapsedSec, burstScale, burstScale, burstScale);
-              updateSpellRigUniforms(
-                rig,
-                elapsedSec,
-                rig.preset.dissolve + u * 0.92,
-                Math.max(0, 1 - u * 0.9),
-                Boolean(act.surged),
-              );
+              if (rig.archetype === 'beam') {
+                const beamFadeRad = Math.max(0.14, (act.surged ? 1.42 : 1.24) * (1 - u * 0.85));
+                renderContinuousBeam(
+                  rig,
+                  stage2StartX,
+                  toX + dir * 0.45,
+                  dir,
+                  beamFadeRad,
+                  simTimeSec,
+                  rig.preset.dissolve + u * 0.88,
+                  Math.max(0, 1 - u * 0.9),
+                  Boolean(act.surged),
+                );
+              } else {
+                rig.group.visible = true;
+                rig.group.position.set(toX, ARENA_3D_CAST_Y, 0);
+                const burstScale = (act.surged ? 1.4 : 1.16) + u * 1.55;
+                orientHorizontalSpell(rig, dir, simTimeSec, burstScale, burstScale, burstScale);
+                updateSpellRigUniforms(
+                  rig,
+                  simTimeSec,
+                  rig.preset.dissolve + u * 0.92,
+                  Math.max(0, 1 - u * 0.9),
+                  Boolean(act.surged),
+                );
+              }
 
               shockRing.visible = true;
               shockRing.position.set(targetX, ARENA_3D_CAST_Y, 0.25);
@@ -1788,13 +2300,18 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
         }
       }
 
-      // Override to crisp tracking Side View when cameraMode === 'side'
+      // Override to crisp tracking Side View when cameraMode === 'side' (with Parry Zoom-In during slow-motion!)
       if (!isCinema) {
-        const clampedSideX = Math.max(-6.8, Math.min(6.8, sideFocusX));
-        _camGoalPos.set(clampedSideX, SIDE_CAMERA_Y, SIDE_CAMERA_Z);
-        _camGoalLook.set(clampedSideX, SIDE_LOOK_Y, 0);
-        camGoalFov = SIDE_CAMERA_FOV;
-        camDampLambda = 9.0;
+        const clampedSideX = Math.max(-4.5, Math.min(4.5, sideFocusX));
+        const parryZoomPullZ = slowMoBlend * 3.0 + parryEntryPunch * 0.65;
+        _camGoalPos.set(
+          clampedSideX,
+          SIDE_CAMERA_Y + sideFocusYBoost - slowMoBlend * 0.22,
+          SIDE_CAMERA_Z + sideFocusYBoost * 0.85 - parryZoomPullZ,
+        );
+        _camGoalLook.set(clampedSideX, SIDE_LOOK_Y + sideFocusYBoost * 0.72, 0);
+        camGoalFov = SIDE_CAMERA_FOV - slowMoBlend * 7.2 - parryEntryPunch * 2.0;
+        camDampLambda = parryEntryPunch > 0.18 ? 13.0 : 9.0;
       }
 
       // Responsive Mobile Zoom-Out (Portrait & Landscape + short-height viewports):
@@ -1863,6 +2380,27 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       if (shockRing.visible) {
         shockRing.lookAt(camera.position);
       }
+      if (parryRingMesh.visible) {
+        parryRingMesh.lookAt(camera.position);
+      }
+
+      // Suspended 3D frozen dust motes fade in smoothly during time-freeze slow-motion
+      if (slowMoBlend > 0.02) {
+        frozenDustPoints.visible = true;
+        frozenDustMat.uniforms.uTime.value = elapsedSec;
+        frozenDustMat.uniforms.uOpacity.value = Math.min(0.92, slowMoBlend * 0.95);
+      } else {
+        frozenDustPoints.visible = false;
+        frozenDustMat.uniforms.uOpacity.value = 0;
+      }
+
+      // Project incoming spell head into 2D screen UVs for Blur shockwave ripple center & radial focus pull
+      if (slowMoBlend > 0.01 || parryRippleActive) {
+        _parryProj.set(parrySpellX, parrySpellY, 0).project(camera);
+        const sUvX = THREE.MathUtils.clamp(_parryProj.x * 0.5 + 0.5, 0.08, 0.92);
+        const sUvY = THREE.MathUtils.clamp(_parryProj.y * 0.5 + 0.5, 0.12, 0.88);
+        (blitMat.uniforms.uSpellScreenUv.value as THREE.Vector2).set(sUvX, sUvY);
+      }
 
       // Position & update full-scene Clash Light Rays radiating directly from the projected 3D clash center
       if (clashRaysIntensity > 0.01) {
@@ -1879,20 +2417,82 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
         clashRaysMat.uniforms.uIntensity.value = 0;
       }
 
-      updateParticles(dt);
+      updateParticles(simDt);
 
       // Project 3D wizard positions to DOM HUD anchors (nameplates, opponent HP/guard bars, floating combat damage)
       syncWizardHudAnchor(p0HudRef.current, wiz0.root.position.x, !hideChars);
       syncWizardHudAnchor(p1HudRef.current, wiz1.root.position.x, !hideChars);
 
-      // Pass 1: Render full 3D pixel-art arena + full-scene Clash Light Rays + opaque spells & clash VFX on top
-      blitMat.uniforms.uFlash.value = hitStopFlash;
-      blitMat.uniforms.uOutlineStrength.value = Math.max(0, 1 - clashRaysIntensity * 0.96);
+      // Pass 1A: Render full 3D pixel-art arena + wizards + frozen dust + opaque spells & VFX
       renderer.setRenderTarget(renderTarget);
+      renderer.setClearColor('#f5f7fa', 1);
       renderer.clear(true, true, true);
+      camera.layers.set(0);
       renderer.render(scene, camera);
 
-      // Pass 2: Palette quantization + linearized depth 1-texel retro ink outlines + hit-stop flash
+      // Pass 1B: Selective-Color Vivid Mask (runs ONLY while slow-mo parry freeze is active!)
+      // Writes world/wizard depth first so occlusion stays exact, then writes alpha for the vivid incoming spell & sparks.
+      const useVividMask = slowMoBlend > 0.01 && clashRaysIntensity < 0.05;
+      if (useVividMask) {
+        const savedBg = scene.background;
+        const pRigVis = primarySlot.rig ? primarySlot.rig.group.visible : false;
+        const mPortalVis = mainPortal.group.visible;
+        const sRingVis = shockRing.visible;
+        const sRing2Vis = shockRing2.visible;
+        const pPtsVis = pPoints.visible;
+        const dustVis = frozenDustPoints.visible;
+        const parryRingVis = parryRingMesh.visible;
+
+        scene.background = null;
+        renderer.setRenderTarget(vividMaskTarget);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear(true, true, true);
+
+        // Depth-only pass for world/wizards/walls so anything in front of the spell properly occludes the vivid mask
+        if (primarySlot.rig) primarySlot.rig.group.visible = false;
+        mainPortal.group.visible = false;
+        shockRing.visible = false;
+        shockRing2.visible = false;
+        pPoints.visible = false;
+        frozenDustPoints.visible = false;
+        parryRingMesh.visible = false;
+        scene.overrideMaterial = depthOnlyMat;
+        camera.layers.set(0);
+        renderer.render(scene, camera);
+
+        // Vivid-only color/alpha pass on VIVID_LAYER (incoming spell, casting portal, shock rings & elemental sparks)
+        scene.overrideMaterial = null;
+        if (primarySlot.rig) primarySlot.rig.group.visible = pRigVis;
+        mainPortal.group.visible = mPortalVis;
+        shockRing.visible = sRingVis;
+        shockRing2.visible = sRing2Vis;
+        pPoints.visible = pPtsVis;
+        camera.layers.set(VIVID_LAYER);
+        renderer.render(scene, camera);
+
+        // Restore full scene state cleanly
+        camera.layers.set(0);
+        frozenDustPoints.visible = dustVis;
+        parryRingMesh.visible = parryRingVis;
+        scene.background = savedBg;
+        renderer.setClearColor('#f5f7fa', 1);
+      }
+
+      // Compute Blur-style shockwave ripple progress & decay envelope
+      const rippleNorm = parryRippleActive ? Math.min(1, parryRippleElapsed / 0.42) : 0;
+      const rippleProgress = parryRippleActive ? 0.04 + easeOutQuad(rippleNorm) * 1.48 : 0;
+      const rippleStrength = parryRippleActive
+        ? (prefersReducedMotion ? 0.42 : 1.0) * Math.pow(1 - rippleNorm, 0.72)
+        : 0;
+
+      // Pass 2: Palette quantization + 1-texel depth outlines + Blur shockwave ripple + selective monochrome world grade
+      blitMat.uniforms.uFlash.value = hitStopFlash;
+      blitMat.uniforms.uSlowMo.value = slowMoBlend;
+      blitMat.uniforms.uUseVividMask.value = useVividMask ? 1.0 : 0.0;
+      blitMat.uniforms.uAspect.value = aspect;
+      blitMat.uniforms.uRippleProgress.value = rippleProgress;
+      blitMat.uniforms.uRippleStrength.value = rippleStrength;
+      blitMat.uniforms.uOutlineStrength.value = Math.max(0, 1 - clashRaysIntensity * 0.96);
       renderer.setRenderTarget(null);
       renderer.clear(true, true, true);
       renderer.render(blitScene, blitCam);
@@ -1934,12 +2534,20 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       shockMat.dispose();
       shockGeo2.dispose();
       shockMat2.dispose();
+      scene.remove(parryRingMesh);
+      parryRingGeo.dispose();
+      parryRingMat.dispose();
+      scene.remove(frozenDustPoints);
+      frozenDustGeo.dispose();
+      frozenDustMat.dispose();
       pGeo.dispose();
       pMat.dispose();
       blitGeo.dispose();
       blitMat.dispose();
+      depthOnlyMat.dispose();
       renderTarget.dispose();
       renderDepthTex?.dispose();
+      vividMaskTarget.dispose();
       scene.remove(wiz0.root, wiz1.root);
       wiz0.dispose();
       wiz1.dispose();

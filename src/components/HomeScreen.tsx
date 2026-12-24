@@ -74,7 +74,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   return (
-    <div className="relative h-[100dvh] w-screen overflow-hidden bg-white text-[#111] select-none flex flex-col">
+    <div
+      className="relative w-full overflow-hidden bg-white text-[#111] select-none flex flex-col"
+      style={{ height: 'var(--app-h, 100svh)' }}
+    >
       {/* Top Duelist Split Bar (Crimson P1 / Cobalt P2) */}
       <div aria-hidden="true" className="relative z-20 w-full h-1.5 flex shrink-0">
         <div className="w-1/2 h-full bg-[#d62828]" />

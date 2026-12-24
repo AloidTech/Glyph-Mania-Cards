@@ -74,17 +74,22 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const [localLockSecondsLeft, setLocalLockSecondsLeft] = useState(
     Math.max(0, Math.ceil(unlockDelaySec)),
   );
-  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => ({
-    w: typeof window !== 'undefined' ? window.visualViewport?.width ?? window.innerWidth : 960,
-    h: typeof window !== 'undefined' ? window.visualViewport?.height ?? window.innerHeight : 720,
-  }));
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => {
+    if (typeof window === 'undefined') return { w: 960, h: 720 };
+    const vv = window.visualViewport;
+    return {
+      w: Math.round(vv && vv.width > 0 ? Math.min(window.innerWidth, vv.width) : window.innerWidth),
+      h: Math.round(vv && vv.height > 0 ? Math.min(window.innerHeight, vv.height) : window.innerHeight),
+    };
+  });
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncViewport = () => {
+      const vv = window.visualViewport;
       setViewportSize({
-        w: Math.round(window.visualViewport?.width ?? window.innerWidth),
-        h: Math.round(window.visualViewport?.height ?? window.innerHeight),
+        w: Math.round(vv && vv.width > 0 ? Math.min(window.innerWidth, vv.width) : window.innerWidth),
+        h: Math.round(vv && vv.height > 0 ? Math.min(window.innerHeight, vv.height) : window.innerHeight),
       });
     };
     syncViewport();
@@ -584,10 +589,10 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       onPointerMove={handleStagePointerMove}
       onPointerUp={handleStagePointerEnd}
       onPointerCancel={handleStagePointerEnd}
-      className={`fixed inset-0 h-[100dvh] w-full z-50 flex items-center justify-center overflow-hidden p-2 sm:p-3 select-none touch-none ${
+      className={`fixed top-0 left-0 right-0 w-full z-50 flex items-center justify-center overflow-hidden p-2 sm:p-3 select-none touch-none ${
         isInteractiveNow ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'
       }`}
-      style={{ perspective: '920px' }}
+      style={{ perspective: '920px', height: 'var(--app-h, 100%)' }}
     >
       {/* Lightweight atmospheric wooden/felt tabletop backdrop (no blur filters) */}
       <div

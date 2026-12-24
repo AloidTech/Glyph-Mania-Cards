@@ -3,7 +3,11 @@ import { Application, BlurFilter, Graphics, TextureStyle } from 'pixi.js';
 import {
   ARENA_LAUNCH_MS,
   ARENA_RESUME_MS,
-  evalLaunchSurgeU,
+  ARENA_SLOWMO_START_U,
+  evalCompressArcOffset,
+  evalLaunchFlightU,
+  evalResumeFlightU,
+  evalSlowMoFlightU,
   getClashRunwayPoints,
   getDefaultMageWorldX,
   getSpellRunwayPoints,
@@ -20,6 +24,7 @@ import type {
   ArenaClashVisual,
   ArenaFighterState,
 } from './ArenaScene';
+import type { ReactionSlowMoState } from './SpellStudioArenaLayer';
 
 interface PixiArenaFxProps {
   active: boolean;
@@ -27,6 +32,7 @@ interface PixiArenaFxProps {
   activePlayer: 0 | 1;
   actionVisual: ArenaActionVisual | null;
   clashVisual: ArenaClashVisual | null;
+  reactionSlowMo?: ReactionSlowMoState;
   hideCharacters: boolean;
   wizardReactions: [WizardReactionState, WizardReactionState];
   mageLRef: React.RefObject<HTMLDivElement | null>;
@@ -152,6 +158,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
   activePlayer,
   actionVisual,
   clashVisual,
+  reactionSlowMo,
   hideCharacters,
   wizardReactions,
   mageLRef,
@@ -173,6 +180,8 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
   actionRef.current = actionVisual;
   const clashRef = useRef(clashVisual);
   clashRef.current = clashVisual;
+  const reactionSlowMoRef = useRef<ReactionSlowMoState | undefined>(reactionSlowMo);
+  reactionSlowMoRef.current = reactionSlowMo;
   const hideCharsRef = useRef(hideCharacters);
   hideCharsRef.current = hideCharacters;
   const reactionsRef = useRef(wizardReactions);
@@ -184,7 +193,10 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
   const lastClashKeyRef = useRef('');
   const spawnStartRef = useRef(performance.now());
   const flightStartRef = useRef(performance.now());
+  const hoverStartRef = useRef(performance.now());
   const resumeStartRef = useRef(performance.now());
+  const currentFlightURef = useRef(0);
+  const resumeStartURef = useRef(ARENA_SLOWMO_START_U);
   const stage2StartRef = useRef(performance.now());
   const impactStartRef = useRef(performance.now());
   const clashPhaseStartRef = useRef(performance.now());
@@ -478,12 +490,20 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
 
     if (actionVisual.phase === 'spawning') {
       spawnStartRef.current = performance.now();
+      currentFlightURef.current = 0;
       spawnBurst(pts.fromX, originY, actionVisual.element, actionVisual.stage1Form, 0.75);
     } else if (actionVisual.phase === 'launching') {
       flightStartRef.current = performance.now();
+      currentFlightURef.current = 0;
       spawnBurst(pts.fromX, originY, actionVisual.element, actionVisual.stage1Form, 0.9);
+    } else if (actionVisual.phase === 'hover') {
+      hoverStartRef.current = performance.now();
     } else if (actionVisual.phase === 'resuming-impact') {
       resumeStartRef.current = performance.now();
+      resumeStartURef.current = Math.max(
+        ARENA_SLOWMO_START_U,
+        Math.min(0.95, currentFlightURef.current || ARENA_SLOWMO_START_U),
+      );
     } else if (actionVisual.phase === 'impact') {
       impactStartRef.current = performance.now();
       spawnBurst(
@@ -1838,23 +1858,38 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
               act.phase === 'hover' ||
               act.phase === 'resuming-impact'
             ) {
-              let bx: number;
-              let by: number;
-              if (act.phase === 'resuming-impact') {
-                const u = Math.min(1, (now - resumeStartRef.current) / ARENA_RESUME_MS);
-                const easeU = u * u;
-                bx = hoverPos.x + (to.x - hoverPos.x) * easeU;
-                by = hoverPos.y + (to.y - hoverPos.y) * easeU;
+              let flightU: number;
+              if (act.phase === 'launching') {
+                flightU = evalLaunchFlightU(now - flightStartRef.current, ARENA_LAUNCH_MS);
+              } else if (act.phase === 'hover') {
+                const sm = reactionSlowMoRef.current;
+                let slowP: number;
+                if (sm?.untimed) {
+                  slowP = Math.min(0.85, Math.max(0, (now - hoverStartRef.current) / 18000));
+                } else if (sm?.active && sm.openedAtMs !== undefined) {
+                  slowP = Math.min(1, Math.max(0, (now - sm.openedAtMs) / Math.max(1000, sm.totalSeconds * 1000)));
+                } else if (sm?.active && sm.remainingMs !== undefined && sm.syncedAtMs !== undefined) {
+                  const liveRem = Math.max(0, sm.remainingMs - (now - sm.syncedAtMs));
+                  slowP = Math.min(1, Math.max(0, 1 - liveRem / Math.max(1000, sm.totalSeconds * 1000)));
+                } else {
+                  slowP = Math.min(1, Math.max(0, (now - hoverStartRef.current) / Math.max(1000, (sm?.totalSeconds ?? 5) * 1000)));
+                }
+                flightU = evalSlowMoFlightU(slowP);
               } else {
-                const surgeU =
-                  act.phase === 'hover'
-                    ? 1
-                    : evalLaunchSurgeU(now - flightStartRef.current, ARENA_LAUNCH_MS);
-                bx = from.x + (hoverPos.x - from.x) * surgeU;
-                by = from.y + (hoverPos.y - from.y) * Math.max(0, surgeU);
+                flightU = evalResumeFlightU(
+                  resumeStartURef.current,
+                  now - resumeStartRef.current,
+                  ARENA_RESUME_MS,
+                );
               }
+              currentFlightURef.current = Math.max(0, flightU);
+              const bx = from.x + (to.x - from.x) * flightU;
+              const arcLift =
+                act.stage1Form === 'compress' ? evalCompressArcOffset(flightU, 96) : 0;
+              const by = from.y + (to.y - from.y) * Math.max(0, flightU) - arcLift;
               const bsx = toScreenX(bx);
-              if (Math.random() < 0.72) {
+              const fsx = toScreenX(from.x);
+              if (Math.random() < (act.phase === 'hover' ? 0.28 : 0.72)) {
                 const isBack = Math.random() < 0.32;
                 particlesRef.current.push({
                   layer: isBack ? 'back' : 'front',
@@ -1885,9 +1920,37 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
                   shrink: true,
                 });
               }
+              if (act.phase === 'hover') {
+                // 2D fallback parity: cool slate time-freeze wash behind vivid spell + expanding entry ripple + frozen dust
+                const hoverElapsed = Math.max(0, now - hoverStartRef.current);
+                const washAlpha = Math.min(0.42, (hoverElapsed / 220) * 0.42);
+                backCrispG.rect(0, 0, fw, fh).fill({ color: 0x1e2430, alpha: washAlpha });
+                if (hoverElapsed < 380) {
+                  const ru = hoverElapsed / 380;
+                  const rRadius = 22 + (1 - Math.pow(1 - ru, 2)) * Math.max(fw, fh) * 0.72;
+                  backCrispG
+                    .circle(bsx, by, rRadius)
+                    .stroke({ color: 0xeef6ff, width: Math.max(2, 7 * (1 - ru)), alpha: (1 - ru) * 0.85 });
+                }
+                for (let d = 0; d < 26; d++) {
+                  const dx = ((d * 197 + 41) % Math.max(1, Math.round(fw)));
+                  const dy = ((d * 131 + 29) % Math.max(1, Math.round(fh))) + Math.sin(now * 0.0012 + d) * 3;
+                  backCrispG
+                    .rect(snap(dx), snap(dy), d % 3 === 0 ? 4 : 3, d % 3 === 0 ? 4 : 3)
+                    .fill({ color: 0xe2e8f0, alpha: 0.48 + 0.3 * Math.sin(now * 0.003 + d * 1.7) });
+                }
+              }
               drawGroundShadowDither(bsx, groundY, actPal, 38, 0.85);
               if (act.surged) {
                 drawPowerSurgeHalo(bsx, by, now);
+              }
+              if (act.stage1Form === 'condense') {
+                // Anchored continuous beam shaft in 2D fallback
+                const beamX0 = Math.min(fsx, bsx);
+                const beamW = Math.max(12, Math.abs(bsx - fsx));
+                frontCrispG.rect(beamX0, by - 12, beamW, 24).fill({ color: actPal.ink });
+                frontCrispG.rect(beamX0, by - 8, beamW, 16).fill({ color: actPal.mid });
+                frontCrispG.rect(beamX0, by - 4, beamW, 8).fill({ color: actPal.core });
               }
               drawPhenomenonShape(bsx, by, act.stage1Form, act.element, now, dir, act.surged ? 1.18 : 1);
             } else if (act.phase === 'impact') {

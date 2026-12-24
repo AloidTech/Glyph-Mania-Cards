@@ -194,14 +194,15 @@ export const SPELL_VERTEX_SHADER = /* glsl */ `
   uniform vec2 uScroll;
   uniform float uDisplace;
   uniform float uIsCore;
+  uniform float uUvScaleY;
 
   varying vec2 vUv;
   varying vec3 vNormalView;
   varying vec3 vViewDir;
 
   void main() {
-    vUv = uv;
-    vec2 sUv = uv + uScroll * uTime;
+    vUv = vec2(uv.x, uv.y * uUvScaleY);
+    vec2 sUv = vUv + uScroll * uTime;
     float n = texture2D(uMap, sUv).r;
     float disp = uIsCore > 0.5 ? uDisplace * 0.35 : uDisplace;
     vec3 pos = position + normal * (n - 0.5) * disp;
@@ -284,11 +285,14 @@ export const SPELL_OUTLINE_VERTEX_SHADER = /* glsl */ `
   uniform vec2 uScroll;
   uniform float uDisplace;
   uniform float uOutlineWidth;
+  uniform float uUvScaleY;
+  uniform float uZNormalScale;
 
   void main() {
-    vec2 sUv = uv + uScroll * uTime;
+    vec2 sUv = vec2(uv.x, uv.y * uUvScaleY) + uScroll * uTime;
     float n = texture2D(uMap, sUv).r;
-    vec3 pos = position + normal * ((n - 0.5) * uDisplace + uOutlineWidth);
+    vec3 scaledN = vec3(normal.x, normal.y, normal.z * uZNormalScale);
+    vec3 pos = position + scaledN * ((n - 0.5) * uDisplace + uOutlineWidth);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
   }
 `;
@@ -403,9 +407,16 @@ export const BLIT_VERTEX_SHADER = /* glsl */ `
 export const BLIT_FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D tDiffuse;
   uniform sampler2D tDepth;
+  uniform sampler2D tVividMask;
   uniform vec2 uTexelSize;
   uniform float uPaletteSteps;
   uniform float uFlash;
+  uniform float uSlowMo;
+  uniform float uUseVividMask;
+  uniform vec2 uSpellScreenUv;
+  uniform float uAspect;
+  uniform float uRippleProgress;
+  uniform float uRippleStrength;
   uniform float uUseDepthOutline;
   uniform float uOutlineStrength;
   uniform float uCameraNear;
@@ -426,26 +437,110 @@ export const BLIT_FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
-    vec4 texel = texture2D(tDiffuse, vUv);
-    vec3 col = linearToSRGB(texel.rgb);
+    float slow = clamp(uSlowMo, 0.0, 1.0);
+    float rippleAmp = clamp(uRippleStrength, 0.0, 1.0);
+
+    // Aspect-corrected radial coordinates centered directly on the incoming spell's screen position
+    vec2 toUv = vUv - uSpellScreenUv;
+    vec2 toUvCorr = vec2(toUv.x * max(0.4, uAspect), toUv.y);
+    float distFromSpell = length(toUvCorr);
+    vec2 dirFromSpell = length(toUv) > 0.0005 ? normalize(toUv) : vec2(0.0);
+
+    // Blur-style dual-crest shockwave ripple distortion radiating from the incoming spell
+    float waveEnv = 0.0;
+    float echoEnv = 0.0;
+    float totalWave = 0.0;
+    vec2 sampleUv = vUv;
+
+    if (rippleAmp > 0.005) {
+      float waveDelta = distFromSpell - uRippleProgress;
+      waveEnv = exp(-(waveDelta * waveDelta) / 0.0085) * rippleAmp;
+      float echoDelta = distFromSpell - (uRippleProgress - 0.14);
+      echoEnv = exp(-(echoDelta * echoDelta) / 0.0042) * rippleAmp * 0.48;
+      totalWave = waveEnv + echoEnv;
+      sampleUv = clamp(vUv - dirFromSpell * totalWave * 0.038, 0.001, 0.999);
+    }
+
+    // Crisp RGB chromatic split along the shockwave crest + subtle peripheral parry-focus split
+    float edgeMask = smoothstep(0.36, 1.18, distFromSpell);
+    float chromaShift = totalWave * 0.017 + slow * edgeMask * 0.0036;
+    vec3 linCol;
+    if (chromaShift > 0.0004) {
+      float r = texture2D(tDiffuse, clamp(sampleUv + dirFromSpell * chromaShift, 0.001, 0.999)).r;
+      float g = texture2D(tDiffuse, sampleUv).g;
+      float b = texture2D(tDiffuse, clamp(sampleUv - dirFromSpell * chromaShift, 0.001, 0.999)).b;
+      linCol = vec3(r, g, b);
+    } else {
+      linCol = texture2D(tDiffuse, sampleUv).rgb;
+    }
+
+    // Subtle Blur-inspired peripheral radial speed-blur tunnel pull during entry punch & parry hold
+    float edgePull = edgeMask * (rippleAmp * 0.62 + slow * 0.24);
+    if (edgePull > 0.025) {
+      vec2 pullStep = dirFromSpell * edgePull * 0.015;
+      vec3 tap1 = texture2D(tDiffuse, clamp(sampleUv - pullStep, 0.001, 0.999)).rgb;
+      vec3 tap2 = texture2D(tDiffuse, clamp(sampleUv - pullStep * 2.0, 0.001, 0.999)).rgb;
+      linCol = mix(linCol, linCol * 0.52 + tap1 * 0.30 + tap2 * 0.18, clamp(edgePull * 0.68, 0.0, 0.58));
+    }
+
+    vec3 col = linearToSRGB(linCol);
 
     if (uPaletteSteps > 1.0) {
       col = floor(col * uPaletteSteps + 0.5) / uPaletteSteps;
     }
 
-    // Crisp 1-texel retro pixel-art ink outline around 3D silhouettes (fades behind full-scene clash light rays)
+    // Crisp 1-texel retro pixel-art ink outline around 3D silhouettes (warps cleanly with ripple, fades behind clash rays)
     if (uUseDepthOutline > 0.5 && uOutlineStrength > 0.04) {
-      float dC = linearizeDepth(texture2D(tDepth, vUv).r);
+      float dC = linearizeDepth(texture2D(tDepth, sampleUv).r);
       if (dC < uCameraFar * 0.55) {
-        float dL = linearizeDepth(texture2D(tDepth, vUv + vec2(-uTexelSize.x, 0.0)).r);
-        float dR = linearizeDepth(texture2D(tDepth, vUv + vec2(uTexelSize.x, 0.0)).r);
-        float dU = linearizeDepth(texture2D(tDepth, vUv + vec2(0.0, uTexelSize.y)).r);
-        float dD = linearizeDepth(texture2D(tDepth, vUv + vec2(0.0, -uTexelSize.y)).r);
+        float dL = linearizeDepth(texture2D(tDepth, sampleUv + vec2(-uTexelSize.x, 0.0)).r);
+        float dR = linearizeDepth(texture2D(tDepth, sampleUv + vec2(uTexelSize.x, 0.0)).r);
+        float dU = linearizeDepth(texture2D(tDepth, sampleUv + vec2(0.0, uTexelSize.y)).r);
+        float dD = linearizeDepth(texture2D(tDepth, sampleUv + vec2(0.0, -uTexelSize.y)).r);
         float maxDiff = max(max(dL - dC, dR - dC), max(dU - dC, dD - dC));
         float threshold = max(0.42, dC * 0.065);
         if (maxDiff > threshold) {
           col = mix(col, vec3(0.08, 0.07, 0.10), 0.78 * clamp(uOutlineStrength, 0.0, 1.0));
         }
+      }
+    }
+
+    // Selective Time-Freeze Parry Grade:
+    // Monochrome silver-slate world sweeps outward directly behind the expanding ripple wave while
+    // the incoming spell, casting magic circle & elemental sparks stay blazing in vivid full color!
+    if (slow > 0.01) {
+      float sweepFront = rippleAmp > 0.015
+        ? 1.0 - smoothstep(uRippleProgress - 0.06, uRippleProgress + 0.08, distFromSpell)
+        : 1.0;
+      float freezeFactor = slow * clamp(sweepFront, 0.0, 1.0);
+
+      float vividMask = 0.0;
+      if (uUseVividMask > 0.5) {
+        float mC = texture2D(tVividMask, sampleUv).a;
+        float mL = texture2D(tVividMask, sampleUv + vec2(-uTexelSize.x, 0.0)).a;
+        float mR = texture2D(tVividMask, sampleUv + vec2(uTexelSize.x, 0.0)).a;
+        float mU = texture2D(tVividMask, sampleUv + vec2(0.0, uTexelSize.y)).a;
+        float mD = texture2D(tVividMask, sampleUv + vec2(0.0, -uTexelSize.y)).a;
+        vividMask = clamp(max(mC, max(max(mL, mR), max(mU, mD)) * 0.88), 0.0, 1.0);
+      }
+
+      float luma = dot(col, vec3(0.299, 0.587, 0.114));
+      float contrastLuma = clamp((luma - 0.46) * 1.24 + 0.44, 0.0, 1.0);
+      vec3 monoWorld = vec3(contrastLuma) * vec3(0.92, 0.96, 1.03);
+      vec3 vividPop = clamp(mix(vec3(luma), col, 1.22) * 1.05, 0.0, 1.0);
+
+      col = mix(col, monoWorld, freezeFactor * (1.0 - vividMask) * 0.96);
+      col = mix(col, vividPop, vividMask * freezeFactor * 0.68);
+
+      // Dramatic cool-ink parry vignette around outer frame (never dims the vivid incoming spell)
+      vec2 centered = (vUv - 0.5) * 2.0;
+      float vig = smoothstep(0.56, 1.34, length(centered * vec2(0.92, 1.06)));
+      col = mix(col, vec3(0.05, 0.07, 0.11), vig * freezeFactor * (1.0 - vividMask * 0.85) * 0.48);
+
+      // Bright silver-cyan refraction glint along the Blur shockwave ripple crest
+      if (totalWave > 0.01) {
+        vec3 crestCol = mix(vec3(0.90, 0.96, 1.0), vec3(1.0, 0.95, 0.84), 0.25);
+        col = mix(col, crestCol, clamp(waveEnv * 0.48 + echoEnv * 0.24, 0.0, 0.56));
       }
     }
 
@@ -985,16 +1080,36 @@ export function buildArchetypeGeometry(recipe: SpellModelRecipe, scale = 1): THR
     return geo;
   }
 
-  // Lathe profiles for 'beam' (piercing lance) and 'vortex' (flared drill cone).
-  // After rotateX(PI / 2), h = 0 sits at z = 0 (back anchor) and h = 1 extends to z = +len (front tip)!
+  // Lathe profiles for 'beam' (continuous energy beam + piercing lance head) and 'vortex' (flared drill cone).
+  // After rotateX(PI / 2), h = 0 sits at z = 0 (back anchor at magic portal) and h = 1 extends to z = +len (front tip)!
   const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= 18; i++) {
-    const h = i / 18;
-    const rad =
-      recipe.archetype === 'vortex'
-        ? Math.max(0.05, r * (recipe.taper + (1 - recipe.taper) * Math.pow(h, 1.25))) +
-          0.09 * Math.sin(h * Math.PI * 3) * r
-        : Math.max(0.05, r * (1 - (1 - recipe.taper) * h) * (i === 0 ? 0.55 : 1));
+  const segs = recipe.archetype === 'beam' ? 28 : 18;
+  for (let i = 0; i <= segs; i++) {
+    const h = i / segs;
+    let rad: number;
+    if (recipe.archetype === 'vortex') {
+      rad =
+        Math.max(0.05, r * (recipe.taper + (1 - recipe.taper) * Math.pow(h, 1.25))) +
+        0.09 * Math.sin(h * Math.PI * 3) * r;
+    } else {
+      // Continuous Beam / Piercing Lance: flared muzzle collar -> solid ribbed energy shaft -> flared lance head -> needle tip
+      if (h <= 0.04) {
+        const t = h / 0.04;
+        rad = r * (0.42 + 0.78 * t);
+      } else if (h <= 0.1) {
+        const t = (h - 0.04) / 0.06;
+        rad = r * (1.2 - 0.36 * t);
+      } else if (h <= 0.84) {
+        const ripple = Math.sin(h * Math.PI * 10) * 0.055;
+        rad = r * (0.84 + ripple);
+      } else if (h <= 0.9) {
+        const t = (h - 0.84) / 0.06;
+        rad = r * (0.84 + 0.34 * t);
+      } else {
+        const t = (h - 0.9) / 0.1;
+        rad = Math.max(0.04, r * 1.18 * Math.pow(1 - t, 1.15));
+      }
+    }
     pts.push(new THREE.Vector2(rad, h * len));
   }
 
@@ -1059,6 +1174,7 @@ export function createSpellShaderMaterial(
       uIsCore: { value: isCore ? 1.0 : 0.0 },
       uOpacity: { value: 1.0 },
       uSurge: { value: 0.0 },
+      uUvScaleY: { value: 1.0 },
     },
   });
 }
@@ -1081,6 +1197,8 @@ export function createSpellOutlineMaterial(
       uOutlineWidth: { value: 0.06 },
       uOpacity: { value: 1.0 },
       uDissolve: { value: preset.dissolve },
+      uUvScaleY: { value: 1.0 },
+      uZNormalScale: { value: 1.0 },
     },
   });
 }
@@ -1118,7 +1236,10 @@ export function createDualShellSpellRig(
 
   const group = new THREE.Group();
   const bodyPivot = new THREE.Group();
-  const coreGeo = buildArchetypeGeometry(recipe, isOpenRibbon ? 0.88 : 0.82);
+  const coreGeo = buildArchetypeGeometry(
+    recipe,
+    isOpenRibbon ? 0.88 : recipe.archetype === 'beam' ? 1.0 : 0.82,
+  );
   const auraGeo = buildArchetypeGeometry(recipe, 1.0);
 
   // Align inner opaque core cleanly inside back-anchored aura shell so nothing bleeds through
@@ -1130,8 +1251,11 @@ export function createDualShellSpellRig(
     const auraSpan = auraGeo.boundingBox ? auraGeo.boundingBox.max.z - auraGeo.boundingBox.min.z : recipe.length;
     const coreSpan = coreGeo.boundingBox ? coreGeo.boundingBox.max.z - coreGeo.boundingBox.min.z : recipe.length * 0.88;
     coreGeo.translate(0, 0, (auraSpan - coreSpan) * 0.45);
+  } else if (recipe.archetype === 'beam') {
+    // Beam core spans full shaft & lance tip radially tucked cleanly inside the outer aura shell
+    coreGeo.scale(0.72, 0.72, 0.985);
   } else {
-    // Beam & vortex opaque core stretches to ~94% of aura length from the same z = 0 back anchor
+    // Vortex opaque core stretches to ~94% of aura length from the same z = 0 back anchor
     coreGeo.scale(1, 1, 1.15);
   }
 
@@ -1217,6 +1341,8 @@ export function updateSpellRigUniforms(
   dissolve: number,
   opacity: number,
   surged: boolean,
+  uvScaleY = 1.0,
+  zNormalScale = 1.0,
 ): void {
   const surgeVal = surged ? 1.0 : 0.0;
   for (let i = 0; i < rig.materials.length; i++) {
@@ -1225,13 +1351,72 @@ export function updateSpellRigUniforms(
     u.uDissolve.value = dissolve;
     u.uOpacity.value = opacity;
     u.uSurge.value = surgeVal;
+    u.uUvScaleY.value = uvScaleY;
   }
   if (rig.outlineMat) {
     rig.outlineMat.uniforms.uTime.value = elapsedSec;
     rig.outlineMat.uniforms.uDissolve.value = dissolve;
     rig.outlineMat.uniforms.uOpacity.value = opacity;
+    rig.outlineMat.uniforms.uUvScaleY.value = uvScaleY;
+    rig.outlineMat.uniforms.uZNormalScale.value = zNormalScale;
   }
   rig.accentMat.opacity = Math.max(0, Math.min(0.95, opacity * (1 - dissolve * 0.9)));
+}
+
+/**
+ * Creates a crisp pixel-art suspended dust-mote ShaderMaterial for time-freeze parry atmosphere.
+ * Renders diamond/square silver flakes that shimmer gently while hovering nearly motionless in 3D space.
+ */
+export function createFrozenDustMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+      uPixelScale: { value: 1 },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aSize;
+      attribute float aPhase;
+      uniform float uTime;
+      uniform float uPixelScale;
+      varying float vPhase;
+      varying float vDepthFade;
+
+      void main() {
+        vPhase = aPhase;
+        vec3 p = position;
+        // Glacial micro-hover bob so suspended dust feels frozen in thick air
+        p.y += sin(uTime * 0.65 + aPhase * 6.2831) * 0.08;
+        p.x += cos(uTime * 0.42 + aPhase * 9.4247) * 0.05;
+        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+        float dist = max(1.0, -mvPosition.z);
+        vDepthFade = smoothstep(26.0, 4.5, dist);
+        gl_PointSize = clamp((aSize * uPixelScale) / dist, 1.5, 9.0);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      varying float vPhase;
+      varying float vDepthFade;
+
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        // Crisp diamond pixel-art dust flake silhouette
+        float manhattan = abs(c.x) + abs(c.y);
+        if (manhattan > 0.48) discard;
+        float shimmer = 0.62 + 0.38 * sin(uTime * 2.2 + vPhase * 12.566);
+        float core = smoothstep(0.48, 0.12, manhattan);
+        vec3 col = mix(vec3(0.72, 0.78, 0.86), vec3(0.96, 0.98, 1.0), core);
+        float alpha = uOpacity * vDepthFade * shimmer * (0.45 + core * 0.55);
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
 }
 
 /**

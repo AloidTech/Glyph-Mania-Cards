@@ -1247,6 +1247,28 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     reactionSubmitting,
   ]);
 
+  const onlineReactionSlowMo = useMemo(
+    () => ({
+      active: Boolean(
+        isReactionWindow &&
+          reactionControlsReady &&
+          !effectiveFlipEvent &&
+          !isCardPlayHolding,
+      ),
+      totalSeconds: snapshot.settings.reactionWindowSec,
+      remainingMs: match.timerRemainingMs,
+      syncedAtMs: performance.now(),
+    }),
+    [
+      isReactionWindow,
+      reactionControlsReady,
+      effectiveFlipEvent,
+      isCardPlayHolding,
+      snapshot.settings.reactionWindowSec,
+      match.timerRemainingMs,
+    ],
+  );
+
   // Do not show Victory banner until any final card play, shatter, preview, or clash animation finishes!
   const winnerFighter =
     match.phase === 'victory' &&
@@ -1427,7 +1449,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   };
 
   return (
-    <div className="h-[100dvh] w-full overflow-clip bg-white text-[#111] flex flex-col">
+    <div className="h-full w-full overflow-clip bg-white text-[#111] flex flex-col">
       {/* Reconnecting Banner */}
       {connectionState === 'reconnecting' && (
         <div className="bg-[#fef3c7] border-b-2 border-[#111] px-4 py-1.5 text-center font-px text-[8.5px] text-[#92400e] flex items-center justify-center gap-2 shrink-0">
@@ -1832,6 +1854,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               hideCharacters={false}
               floatingTexts={floatingTexts}
               defenceState={defenceState}
+              reactionSlowMo={onlineReactionSlowMo}
               nextTurnPrompt={{
                 open: Boolean(
                   isRoundConcluded &&
@@ -1889,7 +1912,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               match.roundConcluded &&
               !winnerFighter &&
               (match.roundConcluded.nextPlayerSeat !== mySeat || proceedSubmitting) && (
-                <div className="absolute inset-x-3 bottom-4 sm:bottom-6 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,440px)]">
+                <div className="absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,440px)]">
                   <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3.5 pixel-shadow text-center">
                     <div className="font-px text-[9px] text-[#111]">
                       {proceedSubmitting
@@ -1911,7 +1934,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               reactionControlsReady &&
               !winnerFighter &&
               (!amIReacting || reactionSubmitting) && (
-                <div className="absolute inset-x-3 bottom-4 sm:bottom-6 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,440px)]">
+                <div className="absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,440px)]">
                   <div className="border-[4px] border-[#111] bg-white/95 px-4 py-3 pixel-shadow space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">

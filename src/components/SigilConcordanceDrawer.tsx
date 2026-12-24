@@ -32,7 +32,7 @@ import {
   StatusEffectPixelIcon,
 } from './PixelIcons';
 
-type ConcordanceCategory = 'effector' | 'form' | 'position';
+type ConcordanceCategory = 'effector' | 'form' | 'position' | 'mode';
 
 interface ConcordanceEntry {
   index: string;
@@ -202,13 +202,13 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
       'Dense pressurized sphere dealing strong initial damage (×1.25, below Condense) while massively boosting status effect power (×1.85) and tick speed (0.55× interval). Strongest status amplifier.',
   },
 
-  // ── 09–11: Position Anchor & Phenomenon Card Modes ──
+  // ── 09: Positional Anchor ──
   {
     index: '09',
     mlLabel: 'aug-position',
     name: 'Position Anchor',
     category: 'position',
-    categoryLabel: 'Position',
+    categoryLabel: 'Position Anchor',
     slotLabel: 'Cardinals (N · E · S · W)',
     validSlots: [...CARDINAL_SLOTS],
     accentColor: '#111111',
@@ -221,11 +221,13 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     tacticalNote:
       'Essential for stabilizing complex two-stage spells. Fill all 4 cardinal anchors to guarantee maximum Stage 2 stability (+30%).',
   },
+
+  // ── 10–11: Phenomenon Card Modes ──
   {
     index: '10',
     mlLabel: 'aug-pos-projection',
     name: 'Projectile Mode',
-    category: 'position',
+    category: 'mode',
     categoryLabel: 'Card Mode',
     slotLabel: 'Card Mode Strip (Shuffle)',
     validSlots: ['C'],
@@ -244,7 +246,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     index: '11',
     mlLabel: 'aug-pos-station',
     name: 'Stationary Mode',
-    category: 'position',
+    category: 'mode',
     categoryLabel: 'Card Mode',
     slotLabel: 'Card Mode Strip (Shuffle)',
     validSlots: ['C', ...CARDINAL_SLOTS],
@@ -463,9 +465,15 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
       },
       {
         id: 'position',
-        title: '09–11. Position Anchor & Card Modes',
-        subtitle: 'Cardinal stability anchors and Projectile / Stationary delivery modes',
+        title: '09. Positional Anchors',
+        subtitle: 'Cardinal stability anchors drawn along N, E, S, W (+7.5% stability each, up to +30%)',
         entries: CONCORDANCE_ENTRIES.filter((e) => e.category === 'position'),
+      },
+      {
+        id: 'mode',
+        title: '10–11. Phenomenon Card Modes',
+        subtitle: 'Projectile and Stationary delivery modes toggled on the Spell Card',
+        entries: CONCORDANCE_ENTRIES.filter((e) => e.category === 'mode'),
       },
     ];
     if (filter === 'all') return sections;
@@ -1431,7 +1439,8 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
       aria-modal="true"
       aria-label="Sigil Concordance"
       aria-hidden={!open}
-      className={`fixed inset-0 z-50 flex flex-col bg-white text-[#111] transition-[transform,visibility] duration-300 ease-out ${
+      style={{ height: 'var(--app-h, 100%)' }}
+      className={`fixed top-0 left-0 right-0 z-50 flex flex-col bg-white text-[#111] transition-[transform,visibility] duration-300 ease-out ${
         open ? 'translate-x-0 visible' : 'translate-x-full invisible pointer-events-none'
       }`}
     >
@@ -1465,7 +1474,8 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                 { id: 'all', label: 'All (11)' },
                 { id: 'effector', label: 'Effectors (4)' },
                 { id: 'form', label: 'Forms (4)' },
-                { id: 'position', label: 'Modes (3)' },
+                { id: 'position', label: 'Anchors (1)' },
+                { id: 'mode', label: 'Modes (2)' },
                 { id: 'clash', label: 'Clash Matrix' },
                 { id: 'tutorial', label: 'How to Play' },
               ] as const
@@ -1672,6 +1682,8 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                           <ElementPixelIcon element={entry.elementId} className="w-4 h-4 shrink-0" />
                         ) : entry.formKey ? (
                           <FormPixelIcon formKey={entry.formKey} className="w-4 h-4 shrink-0" />
+                        ) : entry.category === 'position' ? (
+                          <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0" />
                         ) : (
                           <StationaryModeIcon className="w-4 h-4 shrink-0" />
                         )}

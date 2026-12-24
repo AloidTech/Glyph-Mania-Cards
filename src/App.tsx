@@ -1247,11 +1247,13 @@ export default function App() {
       return new Promise<'counter' | 'yield' | 'expired'>((resolve) => {
         const totalSecs = matchSettingsRef.current.defendWindowSec;
         const windowMs = totalSecs * 1000;
+        const t0 = performance.now();
         setDefenceState({
           open: true,
           defenderName,
           secondsLeft: totalSecs,
           totalSeconds: totalSecs,
+          openedAtMs: t0,
           counterDrawSec: matchSettingsRef.current.counterTimeSec,
           incomingSpellName: incoming.spellName,
           incomingElement: incoming.element,
@@ -1259,8 +1261,6 @@ export default function App() {
           incomingForm: incoming.stage1Form,
           incomingClashPower: incoming.baseClashPower,
         });
-
-        const t0 = performance.now();
         let settled = false;
         let rafId = 0;
 
@@ -3667,8 +3667,13 @@ export default function App() {
     <div
       className={
         screen === 'home' || screen === 'online-hub' || screen === 'online-lobby'
-          ? 'min-h-[100dvh] w-full bg-white text-[#111]'
-          : 'fixed inset-0 h-[100dvh] w-full overflow-clip bg-white text-[#111]'
+          ? 'min-h-[100svh] w-full bg-white text-[#111]'
+          : 'fixed top-0 left-0 right-0 w-full overflow-clip bg-white text-[#111]'
+      }
+      style={
+        screen === 'home' || screen === 'online-hub' || screen === 'online-lobby'
+          ? undefined
+          : { height: 'var(--app-h, 100%)' }
       }
     >
       {/* Start Match Settings Modal */}

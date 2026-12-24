@@ -1,13 +1,19 @@
 import type { MovementMode } from './types';
 
 /** Total horizontal span of the side-scrolling arena runway as a multiple of viewport width. */
-export const ARENA_RUNWAY_SPAN = 2.6;
+export const ARENA_RUNWAY_SPAN = 1.36;
 
-/** Launch flight duration (ms) across the long runway before hovering for counter-cast. */
-export const ARENA_LAUNCH_MS = 1020;
+/** Initial fast launch duration (ms) from caster portal until cinematic time-slow begins before mid-runway. */
+export const ARENA_LAUNCH_MS = 620;
 
-/** Final charge duration (ms) from mid-runway hover into the defending wizard. */
-export const ARENA_RESUME_MS = 520;
+/** Final charge duration (ms) snapping back to full speed from slow-motion into the defending wizard. */
+export const ARENA_RESUME_MS = 420;
+
+/** Normalized flight fraction [0..1] where cinematic time-slow kicks in (clearly before midpoint 0.50). */
+export const ARENA_SLOWMO_START_U = 0.36;
+
+/** Normalized flight fraction [0..1] reached as the reaction window expires (just past midpoint 0.50). */
+export const ARENA_SLOWMO_END_U = 0.62;
 
 /** Shared mutable camera state synchronized across DOM, PixiJS, and Three.js layers. */
 export interface ArenaCameraState {
@@ -80,7 +86,7 @@ export interface SpellRunwayPoints {
   stage2StartX: number;
 }
 
-/** Computes exact caster origin, mid-runway hover, target impact, and Stage 2 spawn points in runway world X. */
+/** Computes exact caster origin, mid-runway slow-mo entry, target impact, and Stage 2 spawn points in runway world X. */
 export function getSpellRunwayPoints(
   caster: 0 | 1,
   target: 0 | 1,
@@ -101,8 +107,7 @@ export function getSpellRunwayPoints(
     ? fallbackFromX
     : Math.max(48, Math.min(runwayW - 48, casterX + dir * clearance));
 
-  // Hover slightly past runway midpoint so launch covers >1.1x full viewport widths and resume covers ~1.0x
-  const hoverX = dir > 0 ? runwayW * 0.54 : runwayW * 0.46;
+  const hoverX = fromX + (targetX - fromX) * ARENA_SLOWMO_START_U;
 
   // Stage 2 materializes clearly ahead of the target and rockets in across the final stretch
   const stage2Offset = Math.max(130, Math.min(290, viewW * 0.42));
@@ -176,11 +181,59 @@ export function getClashRunwayPoints(
   };
 }
 
-/** Shared launch progression curve: brief snap-back coil on first 10%, then smooth fast surge down the runway. */
+/** Shared launch progression curve: brief snap-back coil on first 8%, then smooth cubic deceleration into bullet-time. */
 export function evalLaunchSurgeU(elapsedMs: number, durationMs = ARENA_LAUNCH_MS): number {
   const u = Math.max(0, Math.min(1, elapsedMs / Math.max(1, durationMs)));
-  if (u < 0.1) {
-    return -(u / 0.1) * 0.04;
+  if (u < 0.08) {
+    return -(u / 0.08) * 0.03;
   }
-  return easeOutQuad((u - 0.1) / 0.9);
+  const t = (u - 0.08) / 0.92;
+  return 1 - Math.pow(1 - t, 3);
+}
+
+/** Normalized full-runway position [0 .. ARENA_SLOWMO_START_U] during initial fast launch. */
+export function evalLaunchFlightU(elapsedMs: number, durationMs = ARENA_LAUNCH_MS): number {
+  return evalLaunchSurgeU(elapsedMs, durationMs) * ARENA_SLOWMO_START_U;
+}
+
+/**
+ * Normalized full-runway position [ARENA_SLOWMO_START_U .. ARENA_SLOWMO_END_U] during the
+ * cinematic reaction-window time-slow, scaled linearly to the reaction timer so the spell
+ * glides smoothly from before mid-runway to just past midpoint right as time runs out.
+ */
+export function evalSlowMoFlightU(slowProgress: number): number {
+  const p = Math.max(0, Math.min(1, slowProgress));
+  return ARENA_SLOWMO_START_U + (ARENA_SLOWMO_END_U - ARENA_SLOWMO_START_U) * p;
+}
+
+/**
+ * Normalized full-runway position [startU .. 1.0] when time snaps back to normal speed
+ * after Take Hit or reaction timeout, accelerating cleanly from the exact slow-mo position.
+ */
+export function evalResumeFlightU(
+  startU: number,
+  elapsedMs: number,
+  durationMs = ARENA_RESUME_MS,
+): number {
+  const t = Math.max(0, Math.min(1, elapsedMs / Math.max(1, durationMs)));
+  const clampedStart = Math.max(0, Math.min(0.98, startU));
+  // Rapidly accelerates out of slow-motion and drives hard into impact at t = 1
+  const ease = t * t * (1.55 - 0.55 * t);
+  return clampedStart + (1 - clampedStart) * ease;
+}
+
+/**
+ * True parabolic gravity arc across the ENTIRE runway flight u ∈ [0..1] for Compress (orb) spells:
+ * rises smoothly during launch, crests right across mid-runway during slow-motion (apex at u = 0.5),
+ * and dives down onto the target when time resumes.
+ */
+export function evalCompressArcOffset(u: number, peakHeight: number): number {
+  const uc = Math.max(0, Math.min(1, u));
+  return 4 * uc * (1 - uc) * peakHeight;
+}
+
+/** Tangent slope dy/dx of the Compress parabolic arc for subtle pitching along trajectory. */
+export function evalCompressArcSlope(u: number, peakHeight: number, runwaySpan: number): number {
+  const uc = Math.max(0, Math.min(1, u));
+  return (4 * (1 - 2 * uc) * peakHeight) / Math.max(1, Math.abs(runwaySpan));
 }

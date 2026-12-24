@@ -5,7 +5,7 @@ import type { ActiveStatusEffect, ElementId, WizardReactionState } from './types
 /** Shared 3D Arena World Constants (X axis = duel runway, Y = up, Z = camera depth). */
 export const ARENA_3D_GROUND_Y = -1.35;
 export const ARENA_3D_CAST_Y = 0.08;
-export const ARENA_3D_WIZARD_X = 9.0;
+export const ARENA_3D_WIZARD_X = 5.4;
 export const ARENA_3D_HUD_Y = ARENA_3D_GROUND_Y + 2.95;
 
 export interface Wizard3DRig {
@@ -128,7 +128,7 @@ function createRunwayStripTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTe
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(6, 1);
+  tex.repeat.set(4.5, 1);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -636,7 +636,7 @@ export function createArena3DStage(
 
   // Bright retro sky & matching atmospheric horizon fog
   scene.background = new THREE.Color('#f5f7fa');
-  scene.fog = new THREE.Fog('#f5f7fa', 28, 72);
+  scene.fog = new THREE.Fog('#f5f7fa', 34, 86);
 
   // Mandatory procedural RoomEnvironment for crisp metallic highlights on every device
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -655,11 +655,11 @@ export function createArena3DStage(
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 2;
-    keyLight.shadow.camera.far = 48;
-    keyLight.shadow.camera.left = -16;
-    keyLight.shadow.camera.right = 16;
-    keyLight.shadow.camera.top = 12;
-    keyLight.shadow.camera.bottom = -12;
+    keyLight.shadow.camera.far = 42;
+    keyLight.shadow.camera.left = -12;
+    keyLight.shadow.camera.right = 12;
+    keyLight.shadow.camera.top = 10;
+    keyLight.shadow.camera.bottom = -10;
     keyLight.shadow.bias = -0.0005;
     keyLight.shadow.normalBias = 0.02;
   }
@@ -679,7 +679,7 @@ export function createArena3DStage(
       metalness: 0.02,
     }),
   );
-  const groundMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(150, 120)), groundMat);
+  const groundMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(180, 130)), groundMat);
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.position.y = ARENA_3D_GROUND_Y;
   groundMesh.receiveShadow = true;
@@ -698,7 +698,7 @@ export function createArena3DStage(
       polygonOffsetUnits: -1,
     }),
   );
-  const runwayMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(24, 4.6)), runwayMat);
+  const runwayMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(16, 4.6)), runwayMat);
   runwayMesh.rotation.x = -Math.PI / 2;
   runwayMesh.position.y = ARENA_3D_GROUND_Y + 0.015;
   runwayMesh.receiveShadow = true;
@@ -747,7 +747,7 @@ export function createArena3DStage(
     new THREE.MeshStandardMaterial({ color: '#52525b', roughness: 0.7, metalness: 0.2 }),
   );
 
-  const pillarXs = [-10.5, -5.25, 0, 5.25, 10.5];
+  const pillarXs = [-6.5, -3.25, 0, 3.25, 6.5];
   const baseGeo = trackGeo(new THREE.BoxGeometry(0.95, 0.34, 0.95));
   const shaftGeo = trackGeo(new THREE.BoxGeometry(0.62, 1.5, 0.62));
   const capGeo = trackGeo(new THREE.BoxGeometry(0.84, 0.24, 0.84));
@@ -806,12 +806,12 @@ export function createArena3DStage(
   group.add(keepWall, keepGate);
 
   // Flank horizon watchtowers (visible during over-the-shoulder & target-front shots!)
-  addTower(-15.5, -18, 2.0, 6.2);
-  addTower(15.5, -18, 2.0, 6.2);
-  addTower(-23.5, -3.5, 2.4, 7.0);
-  addTower(-23.5, 3.5, 2.4, 6.4);
-  addTower(23.5, -3.5, 2.4, 7.0);
-  addTower(23.5, 3.5, 2.4, 6.4);
+  addTower(-12.5, -17, 2.0, 6.2);
+  addTower(12.5, -17, 2.0, 6.2);
+  addTower(-18.5, -3.5, 2.4, 7.0);
+  addTower(-18.5, 3.5, 2.4, 6.4);
+  addTower(18.5, -3.5, 2.4, 7.0);
+  addTower(18.5, 3.5, 2.4, 6.4);
 
   // Low rolling distant pixel-block ridges along far perimeter
   const ridgeGeo = trackGeo(new THREE.BoxGeometry(12, 2.2, 5));

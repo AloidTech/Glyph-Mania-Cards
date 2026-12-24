@@ -213,6 +213,21 @@ class RetroAudioEngine {
       this.beep(440, 392, 0.1, 'square', 0.075, 0);
     }
   }
+
+  public playTimeSlowEnter(): void {
+    // Blur-inspired sub-bass time vacuum punch + shimmering crystalline incoming-threat lock
+    this.beep(190, 52, 0.26, 'sine', 0.11, 0);
+    this.beep(520, 130, 0.3, 'triangle', 0.08, 0.015);
+    this.beep(1080, 1480, 0.09, 'sine', 0.045, 0.02);
+    this.beep(840, 290, 0.22, 'sawtooth', 0.032, 0.05);
+  }
+
+  public playTimeSlowExit(): void {
+    // Pressurized speed-snap release back to 1.0x
+    this.beep(95, 420, 0.12, 'triangle', 0.09, 0);
+    this.beep(260, 820, 0.11, 'square', 0.05, 0.025);
+    this.beep(520, 1040, 0.08, 'sine', 0.04, 0.055);
+  }
 }
 
 export const retroAudio = new RetroAudioEngine();
