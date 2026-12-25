@@ -10,6 +10,7 @@ import {
   FullscreenPixelIcon,
   WizardSprite,
 } from './PixelIcons';
+import { HomePixelBackdrop } from './PixelArenaBackdrop';
 
 interface HomeScreenProps {
   matchSettings: MatchSettings;
@@ -84,54 +85,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <div className="w-1/2 h-full bg-[#1d4ed8]" />
       </div>
 
-      {/* Full-Bleed Retro Pixel Arena Backdrop */}
+      {/* Full-Bleed Detailed Retro Pixel Arena Backdrop */}
+      <HomePixelBackdrop />
+
+      {/* Grounded P1 & P2 Wizards Standing on Left & Right Horizon */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
-        <svg
-          className="absolute inset-0 w-full h-full"
-          viewBox="0 0 400 300"
-          preserveAspectRatio="xMidYMax slice"
-        >
-          {/* Pixel Clouds */}
-          <g fill="#ececec">
-            <rect x="24" y="34" width="64" height="12" />
-            <rect x="38" y="24" width="36" height="12" />
-            <rect x="12" y="46" width="88" height="8" />
-            <rect x="278" y="54" width="72" height="12" />
-            <rect x="292" y="44" width="42" height="12" />
-            <rect x="266" y="66" width="96" height="8" />
-          </g>
-          {/* Distant Pixel Castle Silhouette */}
-          <g fill="#e0e0e0" transform="translate(0,-16)">
-            <rect x="148" y="156" width="16" height="62" />
-            <rect x="144" y="148" width="24" height="10" />
-            <rect x="170" y="178" width="44" height="40" />
-            <rect x="176" y="172" width="8" height="6" />
-            <rect x="200" y="172" width="8" height="6" />
-            <rect x="220" y="162" width="16" height="56" />
-            <rect x="216" y="154" width="24" height="10" />
-            <rect x="184" y="194" width="14" height="24" fill="#d0d0d0" />
-          </g>
-        </svg>
-
-        {/* Pixel Ground Plane */}
-        <div className="absolute left-0 right-0 top-[89%] sm:top-[72%] bottom-0 bg-[#e9e9e9]">
-          <svg className="w-full h-full" preserveAspectRatio="none">
-            <defs>
-              <pattern
-                id="title-arena-dots"
-                width="24"
-                height="16"
-                patternUnits="userSpaceOnUse"
-              >
-                <rect x="4" y="4" width="4" height="4" fill="#bdbdbd" />
-                <rect x="16" y="12" width="4" height="4" fill="#bdbdbd" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#title-arena-dots)" />
-          </svg>
-        </div>
-        <div className="absolute left-0 right-0 top-[89%] sm:top-[72%] h-[4px] bg-[#111]" />
-
         {/* Player 1 Wizard Standing on Left Horizon */}
         <div className="absolute left-[18%] sm:left-[10%] lg:left-[15%] bottom-[5%] sm:bottom-[28%] flex flex-col items-center">
           <div className="animate-mage-idle-bob">
@@ -140,6 +98,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               className="w-[54px] h-[76px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
             />
           </div>
+          <div className="-mt-1.5 w-[52px] sm:w-[82px] h-[7px] sm:h-[9px] bg-[#111]/20 border-2 border-[#d62828]/55" />
         </div>
 
         {/* Player 2 Wizard Standing on Right Horizon */}
@@ -150,6 +109,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               className="w-[54px] h-[76px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
             />
           </div>
+          <div className="-mt-1.5 w-[52px] sm:w-[82px] h-[7px] sm:h-[9px] bg-[#111]/20 border-2 border-[#1d4ed8]/55" />
         </div>
       </div>
 

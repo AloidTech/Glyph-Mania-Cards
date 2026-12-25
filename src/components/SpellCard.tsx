@@ -1208,25 +1208,25 @@ export const SpellCard: React.FC<SpellCardProps> = ({
           {renderCardCloneHalf('left')}
           {renderCardCloneHalf('right')}
 
-          {/* Jagged Pixel Fracture Lightning Flash down center */}
+          {/* Chunky 2D Angular Fracture Lightning Wedge down center */}
           <svg
             viewBox="0 0 100 130"
             preserveAspectRatio="none"
             className="animate-crack-flash absolute inset-0 h-full w-full"
             aria-hidden="true"
           >
-            <polyline
-              points="52,0 46,23 55,44 44,68 56,91 47,112 52,130"
-              fill="none"
-              stroke="#111111"
-              strokeWidth="4.5"
+            <polygon
+              points="49,0 55,0 49,23 59,44 48,68 60,91 51,112 55,130 49,130 43,112 52,91 40,68 51,44 42,23"
+              fill="#111111"
             />
-            <polyline
-              points="52,0 46,23 55,44 44,68 56,91 47,112 52,130"
-              fill="none"
-              stroke="#d62828"
-              strokeWidth="2.2"
+            <polygon
+              points="51,0 53,0 47,23 56,44 45,68 57,91 48,112 53,130 50,130 45,112 54,91 42,68 53,44 44,23"
+              fill="#ef4444"
             />
+            <polygon points="36,34 42,38 38,44" fill="#111111" stroke="#ffffff" strokeWidth="1" />
+            <polygon points="61,58 67,62 62,68" fill="#ef4444" stroke="#111111" strokeWidth="1" />
+            <polygon points="37,86 43,89 39,96" fill="#ef4444" stroke="#111111" strokeWidth="1" />
+            <polygon points="59,102 65,105 61,112" fill="#111111" stroke="#ffffff" strokeWidth="1" />
           </svg>
 
           {/* Shattered Roll Notice */}

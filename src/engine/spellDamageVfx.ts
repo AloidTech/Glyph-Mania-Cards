@@ -2,10 +2,14 @@ import * as THREE from 'three';
 import {
   SPELL_ELEMENT_PRESETS,
   SpellStudioTextureCache,
+  buildFacetedRockGeometry,
+  createEarthRockMaterial,
   createSpellShaderMaterial,
   type SpellEffectPreset,
 } from './spellStudioVfx';
 import type { ElementId, FormKey } from './types';
+
+const _floorRockDummy = new THREE.Object3D();
 
 const easeOutExpo = (t: number) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
 const easeOutBack = (t: number) => {
@@ -196,17 +200,8 @@ export function createDamageEffectRig(
     basicMats.push(m);
     return m;
   };
-  const makeSolidMat = (hex: string, emissiveHex: string, roughness = 0.72, metalness = 0.14) => {
-    const m = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(hex),
-      emissive: new THREE.Color(emissiveHex),
-      emissiveIntensity: 0.42,
-      roughness,
-      metalness,
-      flatShading: true,
-      transparent: true,
-      opacity: 1,
-    });
+  const makeEarthRockMat = (tintHex = '#c27b3c', emissiveIntensity = 0.92) => {
+    const m = createEarthRockMaterial(textures, tintHex, emissiveIntensity);
     materials.push(m);
     stdMats.push(m);
     return m;
@@ -301,10 +296,10 @@ export function createDamageEffectRig(
         elementParts.push(m);
       }
     } else if (element === 'EARTH') {
-      // 5 jagged beveled basalt rock-splinters ripping upward from the ground gouge
-      const rockMat = makeSolidMat('#8c5327', '#f59e0b', 0.88, 0.08);
-      const shardGeo = trackGeo(new THREE.ConeGeometry(0.26, 1.25, 5));
-      shardGeo.translate(0, 0.6, 0);
+      // 5 jagged cracked pixel-basalt rock-splinters ripping upward from the ground gouge
+      const rockMat = makeEarthRockMat('#b8743b', 0.95);
+      const shardGeo = trackGeo(buildFacetedRockGeometry(0.32, 0, 11, 0.85, 2.2, 0.74));
+      shardGeo.translate(0, 0.56, 0);
       for (let i = 0; i < 5; i++) {
         const m = new THREE.Mesh(shardGeo, rockMat);
         const ang = (i / 5) * Math.PI * 2 + 0.3;
@@ -425,9 +420,9 @@ export function createDamageEffectRig(
         accentParts.push(m);
       }
     } else if (element === 'EARTH') {
-      // Giant faceted obsidian/basalt stalagmite impaling spikes + 6 radial stone shards
-      const rockMat = makeSolidMat('#7c4a21', '#d97706', 0.82, 0.18);
-      const shardGeo = trackGeo(new THREE.ConeGeometry(0.2, 1.15, 5));
+      // Giant faceted cracked basalt stalagmite impaling spikes + 6 radial stone shards
+      const rockMat = makeEarthRockMat('#a86934', 1.0);
+      const shardGeo = trackGeo(buildFacetedRockGeometry(0.25, 0, 29, 0.78, 2.2, 0.78));
       for (let i = 0; i < 6; i++) {
         const ang = (i / 6) * Math.PI * 2;
         const m = new THREE.Mesh(shardGeo, rockMat);
@@ -550,8 +545,8 @@ export function createDamageEffectRig(
     const orbiters: THREE.Mesh[] = [];
     const orbitGroup = new THREE.Group();
     if (element === 'EARTH') {
-      const rockMat = makeSolidMat('#9a622e', '#b45309', 0.9, 0.06);
-      const boulderGeo = trackGeo(new THREE.DodecahedronGeometry(0.24, 0));
+      const rockMat = makeEarthRockMat('#c27b3c', 0.88);
+      const boulderGeo = trackGeo(buildFacetedRockGeometry(0.25, 0, 47, 1.12, 0.86, 0.96));
       for (let i = 0; i < 8; i++) {
         const m = new THREE.Mesh(boulderGeo, rockMat);
         m.renderOrder = 17;
@@ -660,9 +655,9 @@ export function createDamageEffectRig(
     const radialGroup = new THREE.Group();
 
     if (element === 'EARTH') {
-      // Ring of 8 jagged stone crater slabs upheaving straight out of the floor!
-      const slabMat = makeSolidMat('#8b5426', '#d97706', 0.9, 0.08);
-      const slabGeo = trackGeo(new THREE.BoxGeometry(0.46, 1.15, 0.26));
+      // Ring of 8 jagged cracked bedrock crater slabs upheaving straight out of the floor!
+      const slabMat = makeEarthRockMat('#b8743b', 0.95);
+      const slabGeo = trackGeo(buildFacetedRockGeometry(0.36, 0, 73, 1.22, 1.75, 0.7));
       slabGeo.translate(0, 0.55, 0);
       for (let i = 0; i < 8; i++) {
         const ang = (i / 8) * Math.PI * 2;
@@ -872,6 +867,42 @@ export function createFloorBeamRig(
 
   group.add(coreMesh, auraMesh, climbRing1, climbRing2, floorDisc);
 
+  // Earth Floor-Beam upgrades: 6 solid basalt spikes tearing up around the fracture
+  // + 10 instanced tumbling rock chunks rocketing up inside the rising earthen beam!
+  const earthExtraGeos: THREE.BufferGeometry[] = [];
+  const earthExtraMats: THREE.Material[] = [];
+  const earthSpikes: THREE.Mesh[] = [];
+  let earthRisingRocks: THREE.InstancedMesh | null = null;
+  let earthRockMat: THREE.MeshStandardMaterial | null = null;
+  const EARTH_RISING_COUNT = 10;
+
+  if (element === 'EARTH') {
+    earthRockMat = createEarthRockMaterial(textures, '#b8743b', 1.05);
+    earthExtraMats.push(earthRockMat);
+
+    const spikeGeo = buildFacetedRockGeometry(0.36, 0, 107, 0.84, 2.35, 0.78);
+    spikeGeo.translate(0, 0.72, 0);
+    earthExtraGeos.push(spikeGeo);
+
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.22;
+      const rad = 0.78 + (i % 2) * 0.24;
+      const spike = new THREE.Mesh(spikeGeo, earthRockMat);
+      spike.position.set(Math.cos(ang) * rad, 0.02, Math.sin(ang) * rad);
+      spike.rotation.set(Math.sin(ang) * 0.34, ang, -Math.cos(ang) * 0.34);
+      spike.renderOrder = 13;
+      group.add(spike);
+      earthSpikes.push(spike);
+    }
+
+    const chunkGeo = buildFacetedRockGeometry(0.24, 0, 149, 1.12, 0.86, 0.96);
+    earthExtraGeos.push(chunkGeo);
+    earthRisingRocks = new THREE.InstancedMesh(chunkGeo, earthRockMat, EARTH_RISING_COUNT);
+    earthRisingRocks.frustumCulled = false;
+    earthRisingRocks.renderOrder = 14;
+    group.add(earthRisingRocks);
+  }
+
   return {
     group,
     element,
@@ -925,6 +956,48 @@ export function createFloorBeamRig(
       floorDisc.rotation.z = simTime * 3.8;
       baseGlowMat.color.set(surged ? '#f59e0b' : preset.colorMid);
       baseGlowMat.opacity = aliveAlpha * Math.min(0.92, 0.35 + chargeU * 0.65);
+
+      if (earthRockMat) {
+        earthRockMat.opacity = aliveAlpha;
+        earthRockMat.emissiveIntensity = surged ? 1.65 : 1.05;
+      }
+      if (earthSpikes.length > 0) {
+        const spikeRise = easeOutBack(Math.min(1, chargeU * 0.35 + eruptU * 1.45));
+        const spikeScaleBase = (surged ? 1.18 : 1.0) * (1 - fadeU * 0.45);
+        for (let i = 0; i < earthSpikes.length; i++) {
+          const sp = earthSpikes[i];
+          sp.visible = aliveAlpha > 0.02 && (chargeU > 0.15 || eruptU > 0.01);
+          const heightBias = 0.82 + (i % 3) * 0.24;
+          sp.scale.set(
+            spikeScaleBase,
+            Math.max(0.05, spikeRise * heightBias * spikeScaleBase),
+            spikeScaleBase,
+          );
+        }
+      }
+      if (earthRisingRocks) {
+        earthRisingRocks.visible = beamVisible;
+        if (beamVisible) {
+          const maxH = Math.max(1.2, pillarHeight * beamHeightScale * 0.9);
+          for (let i = 0; i < EARTH_RISING_COUNT; i++) {
+            const phase = (simTime * 1.45 + i / EARTH_RISING_COUNT) % 1;
+            const y = 0.25 + phase * maxH;
+            const ang = simTime * (4.8 + (i % 3) * 1.2) + i * 1.9;
+            const rad = (0.48 + (i % 3) * 0.28 + phase * 0.42) * Math.max(0.55, radiusFactor);
+            const sc = (0.62 + (i % 3) * 0.22) * Math.sin(phase * Math.PI) * (surged ? 1.2 : 1.0);
+            _floorRockDummy.position.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
+            _floorRockDummy.rotation.set(
+              simTime * 4.5 + i * 1.3,
+              simTime * 5.2 + i * 0.9,
+              simTime * 3.8 + i * 1.7,
+            );
+            _floorRockDummy.scale.setScalar(Math.max(0.01, sc));
+            _floorRockDummy.updateMatrix();
+            earthRisingRocks.setMatrixAt(i, _floorRockDummy.matrix);
+          }
+          earthRisingRocks.instanceMatrix.needsUpdate = true;
+        }
+      }
     },
     dispose: () => {
       coreGeo.dispose();
@@ -935,6 +1008,8 @@ export function createFloorBeamRig(
       auraMat.dispose();
       rimMat.dispose();
       baseGlowMat.dispose();
+      for (const g of earthExtraGeos) g.dispose();
+      for (const m of earthExtraMats) m.dispose();
     },
   };
 }

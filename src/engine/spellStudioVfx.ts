@@ -30,12 +30,21 @@ export interface SpellModelRecipe {
 
 export type ActivationCameraPreset = 'over-shoulder' | 'low-hero' | 'tight-arc';
 export type LaunchCameraPreset = 'side-view' | 'low-side-sweep' | 'chase-follow';
-export type ImpactCameraPreset = 'target-front' | 'impact-close' | 'high-angle-crash';
+export type ImpactCameraPreset =
+  | 'target-front'
+  | 'impact-close'
+  | 'high-angle-crash'
+  | 'low-worm-hero'
+  | 'over-attacker-shoulder'
+  | 'rear-flank-snap'
+  | 'orbit-whip'
+  | 'wide-horizon-pan';
 
 export interface CastCameraPlan {
   activation: ActivationCameraPreset;
   launch: LaunchCameraPreset;
   impact: ImpactCameraPreset;
+  stage2Impact: ImpactCameraPreset;
 }
 
 export interface SpellVfxRenderSettings {
@@ -66,14 +75,34 @@ const IMPACT_CAMERA_POOL: readonly ImpactCameraPreset[] = [
   'target-front',
   'impact-close',
   'high-angle-crash',
+  'low-worm-hero',
+  'over-attacker-shoulder',
+  'rear-flank-snap',
+  'orbit-whip',
+  'wide-horizon-pan',
 ];
 
+let _lastPickedImpactPreset: ImpactCameraPreset | null = null;
+
+export function pickRandomImpactPreset(exclude?: ImpactCameraPreset | null): ImpactCameraPreset {
+  const candidates = IMPACT_CAMERA_POOL.filter(
+    (p) => p !== exclude && p !== _lastPickedImpactPreset,
+  );
+  const pool = candidates.length > 0 ? candidates : IMPACT_CAMERA_POOL;
+  const picked = pool[Math.floor(Math.random() * pool.length)];
+  _lastPickedImpactPreset = picked;
+  return picked;
+}
+
 export function pickRandomCastCameraPlan(): CastCameraPlan {
+  const impact = pickRandomImpactPreset();
+  const stage2Impact = pickRandomImpactPreset(impact);
   return {
     activation:
       ACTIVATION_CAMERA_POOL[Math.floor(Math.random() * ACTIVATION_CAMERA_POOL.length)],
     launch: LAUNCH_CAMERA_POOL[Math.floor(Math.random() * LAUNCH_CAMERA_POOL.length)],
-    impact: IMPACT_CAMERA_POOL[Math.floor(Math.random() * IMPACT_CAMERA_POOL.length)],
+    impact,
+    stage2Impact,
   };
 }
 
@@ -679,6 +708,127 @@ function createNoiseDataTexture(kind: SpellNoiseKind, size = 64): THREE.DataText
 }
 
 /**
+ * Generates paired seamless procedural pixel-stone textures (albedo + glowing mana-vein emissive)
+ * reusing the Spell Studio Voronoi + FBM noise system so Earth rocks match the retro pixel aesthetic.
+ */
+function createCrackedRockTextures(size = 64): {
+  albedo: THREE.DataTexture;
+  emissive: THREE.DataTexture;
+} {
+  const albedoData = new Uint8Array(size * size * 4);
+  const emissiveData = new Uint8Array(size * size * 4);
+
+  const cellCount = 5;
+  const pts: Array<{ x: number; y: number; shade: number }> = [];
+  for (let cy = 0; cy < cellCount; cy++) {
+    for (let cx = 0; cx < cellCount; cx++) {
+      pts.push({
+        x: cx + 0.16 + hash2(cx, cy, cellCount, 19) * 0.68,
+        y: cy + 0.16 + hash2(cx, cy, cellCount, 43) * 0.68,
+        shade: hash2(cx, cy, cellCount, 71),
+      });
+    }
+  }
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const gx = u * cellCount;
+      const gy = v * cellCount;
+      const icx = Math.floor(gx);
+      const icy = Math.floor(gy);
+      let d1 = 9;
+      let d2 = 9;
+      let cellShade = 0.5;
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          const nx = ((icx + ox) % cellCount + cellCount) % cellCount;
+          const ny = ((icy + oy) % cellCount + cellCount) % cellCount;
+          const p = pts[ny * cellCount + nx];
+          const px = p.x + (icx + ox - nx);
+          const py = p.y + (icy + oy - ny);
+          const dist = Math.hypot(gx - px, gy - py);
+          if (dist < d1) {
+            d2 = d1;
+            d1 = dist;
+            cellShade = p.shade;
+          } else if (dist < d2) {
+            d2 = dist;
+          }
+        }
+      }
+
+      const edgeDist = d2 - d1;
+      const grain = periodicFbm(u, v, 8, 29);
+      const strata = 0.5 + 0.5 * Math.sin((v * 5 + grain * 1.15) * Math.PI * 2);
+      const idx = (y * size + x) * 4;
+
+      // Deep Voronoi fissure cracks carry molten amber-gold mana veins; stone plates stay earthy & faceted
+      if (edgeDist < 0.08) {
+        // Dark crack edge with glowing inner mana seam
+        const hot = Math.max(0, 1 - edgeDist / 0.08);
+        albedoData[idx] = Math.round(58 + hot * 95);
+        albedoData[idx + 1] = Math.round(38 + hot * 56);
+        albedoData[idx + 2] = Math.round(24 + hot * 18);
+        albedoData[idx + 3] = 255;
+
+        emissiveData[idx] = Math.round(215 + hot * 40);
+        emissiveData[idx + 1] = Math.round(125 + hot * 95);
+        emissiveData[idx + 2] = Math.round(18 + hot * 52);
+        emissiveData[idx + 3] = 255;
+      } else if (edgeDist < 0.145) {
+        // Chipped dark bevel shoulder framing each crack
+        albedoData[idx] = 66;
+        albedoData[idx + 1] = 48;
+        albedoData[idx + 2] = 34;
+        albedoData[idx + 3] = 255;
+
+        emissiveData[idx] = 0;
+        emissiveData[idx + 1] = 0;
+        emissiveData[idx + 2] = 0;
+        emissiveData[idx + 3] = 255;
+      } else {
+        // Quantized pixel-stone palette blending sandstone, ochre, and dark basalt plates
+        const tone = Math.round((cellShade * 0.42 + grain * 0.38 + strata * 0.2) * 5) / 5;
+        const r = Math.min(255, Math.max(0, Math.round(92 + tone * 98)));
+        const g = Math.min(255, Math.max(0, Math.round(68 + tone * 76)));
+        const b = Math.min(255, Math.max(0, Math.round(48 + tone * 52)));
+        albedoData[idx] = r;
+        albedoData[idx + 1] = g;
+        albedoData[idx + 2] = b;
+        albedoData[idx + 3] = 255;
+
+        emissiveData[idx] = 0;
+        emissiveData[idx + 1] = 0;
+        emissiveData[idx + 2] = 0;
+        emissiveData[idx + 3] = 255;
+      }
+    }
+  }
+
+  const albedo = new THREE.DataTexture(albedoData, size, size, THREE.RGBAFormat);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.wrapS = THREE.RepeatWrapping;
+  albedo.wrapT = THREE.RepeatWrapping;
+  albedo.minFilter = THREE.NearestFilter;
+  albedo.magFilter = THREE.NearestFilter;
+  albedo.generateMipmaps = false;
+  albedo.needsUpdate = true;
+
+  const emissive = new THREE.DataTexture(emissiveData, size, size, THREE.RGBAFormat);
+  emissive.colorSpace = THREE.SRGBColorSpace;
+  emissive.wrapS = THREE.RepeatWrapping;
+  emissive.wrapT = THREE.RepeatWrapping;
+  emissive.minFilter = THREE.NearestFilter;
+  emissive.magFilter = THREE.NearestFilter;
+  emissive.generateMipmaps = false;
+  emissive.needsUpdate = true;
+
+  return { albedo, emissive };
+}
+
+/**
  * Generates Spell Studio's hexagonal arcane summoning sigil texture on an offscreen canvas.
  */
 function createHexSigilTexture(size = 128): THREE.CanvasTexture {
@@ -952,6 +1102,8 @@ export function createDrawnGlyphCircleTexture(
 export class SpellStudioTextureCache {
   private readonly noiseMap: Record<SpellNoiseKind, THREE.DataTexture>;
   readonly sigilTexture: THREE.CanvasTexture;
+  readonly rockAlbedoTexture: THREE.DataTexture;
+  readonly rockEmissiveTexture: THREE.DataTexture;
   private readonly glyphCircleCache = new Map<string, THREE.CanvasTexture>();
 
   constructor() {
@@ -961,6 +1113,9 @@ export class SpellStudioTextureCache {
       swirl: createNoiseDataTexture('swirl', 64),
     };
     this.sigilTexture = createHexSigilTexture(128);
+    const rockTex = createCrackedRockTextures(64);
+    this.rockAlbedoTexture = rockTex.albedo;
+    this.rockEmissiveTexture = rockTex.emissive;
   }
 
   getNoise(kind: SpellNoiseKind): THREE.DataTexture {
@@ -993,6 +1148,8 @@ export class SpellStudioTextureCache {
     this.noiseMap.voronoi.dispose();
     this.noiseMap.swirl.dispose();
     this.sigilTexture.dispose();
+    this.rockAlbedoTexture.dispose();
+    this.rockEmissiveTexture.dispose();
     for (const tex of this.glyphCircleCache.values()) {
       tex.dispose();
     }
@@ -1272,6 +1429,101 @@ export function createSpellOutlineMaterial(
   });
 }
 
+/**
+ * Builds a watertight, deterministically faceted low-poly rock BufferGeometry.
+ * Perturbs vertices purely by normalized direction so shared face corners stay sealed (zero cracks/NaNs).
+ */
+export function buildFacetedRockGeometry(
+  radius: number,
+  detail = 1,
+  seed = 7,
+  scaleX = 1,
+  scaleY = 1,
+  scaleZ = 1,
+): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(Math.max(0.05, radius), detail);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const len = v.length() || 1;
+    const dx = v.x / len;
+    const dy = v.y / len;
+    const dz = v.z / len;
+    const f1 = Math.sin(dx * 5.2 + seed * 1.7) * Math.cos(dy * 4.6 - seed * 0.9);
+    const f2 = Math.cos(dz * 5.8 + dx * 3.1 + seed * 2.3) * 0.55;
+    const f3 = Math.sin((dx + dy + dz) * 7.4 - seed * 1.1) * 0.28;
+    const disp = 0.84 + Math.max(-0.22, Math.min(0.28, (f1 + f2 + f3) * 0.19));
+    pos.setXYZ(i, v.x * disp * scaleX, v.y * disp * scaleY, v.z * disp * scaleZ);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Builds a solid carved faceted basalt spear-pillar anchored at z = 0 extending to z = +length
+ * for Earth Condense spells.
+ */
+function buildEarthSolidLanceGeometry(radius: number, length: number): THREE.BufferGeometry {
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.02, 0),
+    new THREE.Vector2(radius * 1.15, length * 0.05),
+    new THREE.Vector2(radius * 0.82, length * 0.14),
+    new THREE.Vector2(radius * 0.96, length * 0.28),
+    new THREE.Vector2(radius * 0.78, length * 0.42),
+    new THREE.Vector2(radius * 0.94, length * 0.58),
+    new THREE.Vector2(radius * 0.76, length * 0.74),
+    new THREE.Vector2(radius * 1.12, length * 0.82),
+    new THREE.Vector2(radius * 0.52, length * 0.92),
+    new THREE.Vector2(0.02, length),
+  ];
+  const base = new THREE.LatheGeometry(pts, 7);
+  base.rotateX(Math.PI / 2);
+  const geo = base.toNonIndexed();
+  base.dispose();
+
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const r = Math.hypot(v.x, v.y);
+    if (r > 0.05) {
+      const ang = Math.atan2(v.y, v.x);
+      const crag = 1 + Math.sin(ang * 3 + v.z * 2.4) * 0.1 + Math.cos(v.z * 4.5 - ang * 2) * 0.06;
+      pos.setXYZ(i, v.x * crag, v.y * crag, v.z);
+    }
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** Creates a crisp pixel-stone PBR material wired to SpellStudioTextureCache's cracked rock textures. */
+export function createEarthRockMaterial(
+  textures: SpellStudioTextureCache,
+  tintHex = '#ffffff',
+  emissiveIntensity = 0.85,
+): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: new THREE.Color(tintHex),
+    map: textures.rockAlbedoTexture,
+    emissive: new THREE.Color('#f59e0b'),
+    emissiveMap: textures.rockEmissiveTexture,
+    emissiveIntensity,
+    roughness: 0.88,
+    metalness: 0.08,
+    flatShading: true,
+  });
+}
+
+// Reusable zero-GC scratch transform for tumbling rock instances in the render loop
+const _rockDummy = new THREE.Object3D();
+
 export interface DualShellSpellRig {
   group: THREE.Group;
   /** Inner body pivot so orbs spin around their center while group stays anchored at back tail (z = 0). */
@@ -1283,6 +1535,12 @@ export interface DualShellSpellRig {
   archetype: SpellArchetype;
   /** True for Whirl's spiraling vortex-beam variant (faster spin + twin helical energy coils). */
   isWhirlBeam: boolean;
+  /** True for solid rock monolith walls (stay firmly planted instead of spinning). */
+  isSolidRockWall?: boolean;
+  /** True for straight-up solid rock projectile forms (Earth Compress boulder & Condense spear). */
+  isSolidRockForm?: boolean;
+  /** Optional per-frame updater for embedded tumbling rocks & solid rock emissive surge glow. */
+  onUpdateRocks?: (elapsedSec: number, opacity: number, surged: boolean) => void;
   length: number;
   preset: SpellEffectPreset;
   dispose: () => void;
@@ -1299,14 +1557,232 @@ export function createDualShellSpellRig(
   form: FormKey | 'base',
   element: ElementId,
   textures: SpellStudioTextureCache,
+  isWall = false,
 ): DualShellSpellRig {
   const recipe = FORM_MODEL_RECIPES[form] ?? FORM_MODEL_RECIPES.dash;
   const preset = SPELL_ELEMENT_PRESETS[element];
   const noiseTex = textures.getNoise(preset.noise);
   const isOpenRibbon = recipe.archetype === 'crescent';
+  const isEarth = element === 'EARTH';
+  const isSolidEarthWall = isEarth && isWall;
+  const isSolidEarthBoulder = isEarth && !isWall && form === 'compress';
+  const isSolidEarthLance = isEarth && !isWall && form === 'condense';
+  const isSolidEarthForm = isSolidEarthWall || isSolidEarthBoulder || isSolidEarthLance;
 
   const group = new THREE.Group();
   const bodyPivot = new THREE.Group();
+  const extraGeos: THREE.BufferGeometry[] = [];
+  const extraMats: THREE.Material[] = [];
+  const rockMaterials: THREE.MeshStandardMaterial[] = [];
+
+  // Shared base accent ring (subtle dust/rune collar on solid rock forms, bright ring on energy forms)
+  const ringRadius =
+    recipe.archetype === 'orb'
+      ? recipe.radius * 1.24
+      : recipe.archetype === 'beam'
+        ? recipe.radius * 1.42
+        : recipe.archetype === 'vortex'
+          ? recipe.radius * 0.96
+          : recipe.radius * 1.08;
+  const ringTube = recipe.archetype === 'beam' ? 0.06 : 0.055;
+  const ringGeo = new THREE.TorusGeometry(ringRadius, ringTube, 8, 24);
+  const accentMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(isSolidEarthForm ? '#f59e0b' : preset.colorCore),
+    transparent: true,
+    opacity: isSolidEarthWall ? 0.55 : 0.96,
+    depthWrite: false,
+  });
+  const accentRing = new THREE.Mesh(ringGeo, accentMat);
+  accentRing.renderOrder = 13;
+
+  // ── STRAIGHT-UP SOLID ROCK EARTH RIGS (Wall Monolith, Compress Boulder, Condense Stone Lance) ──
+  if (isSolidEarthForm) {
+    const primaryRockMat = createEarthRockMaterial(textures, '#ffffff', 0.82);
+    const darkRockMat = createEarthRockMaterial(textures, '#b89f84', 0.65);
+    const warmRockMat = createEarthRockMaterial(textures, '#e6cfb2', 0.95);
+    rockMaterials.push(primaryRockMat, darkRockMat, warmRockMat);
+    extraMats.push(primaryRockMat, darkRockMat, warmRockMat);
+
+    // Thin inner glowing amber seam material for rune cracks / surge core
+    const runeCoreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#f59e0b'),
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    extraMats.push(runeCoreMat);
+
+    let trueLength = recipe.length;
+    let onUpdateRocks: DualShellSpellRig['onUpdateRocks'];
+
+    if (isSolidEarthWall) {
+      // Interlocking jagged stone barricade slabs erupting straight UP along +Z (orientVerticalWall rotates -PI/2 around X)
+      const wallHeight = 2.05;
+      trueLength = wallHeight;
+      const slabSpecs = [
+        { x: 0, y: 0, zH: 2.15, rx: 0.52, ry: 0.36, seed: 3, mat: primaryRockMat, tiltY: 0 },
+        { x: -0.58, y: 0.08, zH: 1.72, rx: 0.42, ry: 0.32, seed: 11, mat: darkRockMat, tiltY: 0.1 },
+        { x: 0.58, y: -0.06, zH: 1.78, rx: 0.44, ry: 0.32, seed: 17, mat: darkRockMat, tiltY: -0.1 },
+        { x: -1.04, y: 0.04, zH: 1.24, rx: 0.34, ry: 0.28, seed: 23, mat: warmRockMat, tiltY: 0.16 },
+        { x: 1.04, y: -0.04, zH: 1.28, rx: 0.34, ry: 0.28, seed: 31, mat: warmRockMat, tiltY: -0.16 },
+      ];
+      for (const s of slabSpecs) {
+        const g = buildFacetedRockGeometry(1.0, 1, s.seed, s.rx, s.ry, s.zH * 0.56);
+        g.computeBoundingBox();
+        if (g.boundingBox) {
+          g.translate(0, 0, -g.boundingBox.min.z);
+        }
+        extraGeos.push(g);
+        const slab = new THREE.Mesh(g, s.mat);
+        slab.position.set(s.x, s.y, 0);
+        slab.rotation.y = s.tiltY;
+        slab.castShadow = true;
+        slab.receiveShadow = true;
+        bodyPivot.add(slab);
+      }
+
+      // Chipped stone rubble buttresses bracing the base
+      const rubbleGeo = buildFacetedRockGeometry(0.28, 0, 41, 1.15, 0.9, 0.78);
+      extraGeos.push(rubbleGeo);
+      const rubbleCoords: Array<[number, number, number, number]> = [
+        [-0.78, 0.34, 0.18, 1.05],
+        [0.74, 0.32, 0.16, 0.95],
+        [-0.28, -0.34, 0.15, 1.1],
+        [0.34, -0.34, 0.16, 0.9],
+      ];
+      for (let i = 0; i < rubbleCoords.length; i++) {
+        const [rx, ry, rz, rs] = rubbleCoords[i];
+        const m = new THREE.Mesh(rubbleGeo, i % 2 === 0 ? warmRockMat : darkRockMat);
+        m.position.set(rx, ry, rz);
+        m.scale.setScalar(rs);
+        m.rotation.set(i * 0.9, i * 1.4, i * 0.6);
+        bodyPivot.add(m);
+      }
+
+      accentRing.position.z = 0.08;
+      group.add(bodyPivot, accentRing);
+
+      onUpdateRocks = (elapsedSec, _opacity, surged) => {
+        const pulse = (surged ? 1.55 : 0.78) + Math.sin(elapsedSec * 5.2) * 0.18;
+        for (let i = 0; i < rockMaterials.length; i++) {
+          rockMaterials[i].emissiveIntensity = pulse;
+        }
+      };
+    } else if (isSolidEarthBoulder) {
+      // Colossal solid cracked meteor boulder centered inside bodyPivot (at z = recipe.radius)
+      bodyPivot.position.z = recipe.radius;
+      trueLength = recipe.radius * 2;
+      const boulderGeo = buildFacetedRockGeometry(recipe.radius * 1.06, 1, 7, 1.02, 0.96, 1.04);
+      extraGeos.push(boulderGeo);
+      const boulderMesh = new THREE.Mesh(boulderGeo, primaryRockMat);
+      boulderMesh.castShadow = true;
+      boulderMesh.receiveShadow = true;
+      bodyPivot.add(boulderMesh);
+
+      // 6 orbiting stone satellites bound tightly to the boulder's gravity well
+      const satGeo = buildFacetedRockGeometry(recipe.radius * 0.22, 0, 29, 1.2, 0.85, 1.0);
+      extraGeos.push(satGeo);
+      const satCount = 6;
+      const satMesh = new THREE.InstancedMesh(satGeo, warmRockMat, satCount);
+      satMesh.frustumCulled = false;
+      const satColors = ['#e0c09b', '#b88f65', '#8c6947', '#d4ae84', '#a17c56', '#c9a176'];
+      const tmpColor = new THREE.Color();
+      for (let i = 0; i < satCount; i++) {
+        tmpColor.set(satColors[i % satColors.length]);
+        satMesh.setColorAt(i, tmpColor);
+      }
+      if (satMesh.instanceColor) satMesh.instanceColor.needsUpdate = true;
+      bodyPivot.add(satMesh);
+
+      // Subtle glowing amber core collar encircling the boulder
+      bodyPivot.add(accentRing);
+      group.add(bodyPivot);
+
+      onUpdateRocks = (elapsedSec, _opacity, surged) => {
+        const pulse = (surged ? 1.85 : 0.88) + Math.sin(elapsedSec * 8.0) * 0.2;
+        for (let i = 0; i < rockMaterials.length; i++) {
+          rockMaterials[i].emissiveIntensity = pulse;
+        }
+        const orbitR = recipe.radius * 1.34;
+        for (let i = 0; i < satCount; i++) {
+          const ang = elapsedSec * (2.6 + (i % 3) * 0.65) + (i / satCount) * Math.PI * 2;
+          const tilt = ((i % 2 === 0 ? 1 : -1) * 0.55) + Math.sin(elapsedSec * 2 + i) * 0.18;
+          _rockDummy.position.set(
+            Math.cos(ang) * orbitR,
+            Math.sin(ang) * orbitR * Math.cos(tilt),
+            Math.sin(ang) * orbitR * Math.sin(tilt),
+          );
+          _rockDummy.rotation.set(elapsedSec * 3.2 + i, elapsedSec * 2.4 - i, i * 0.8);
+          _rockDummy.scale.setScalar((0.75 + (i % 3) * 0.22) * (surged ? 1.15 : 1.0));
+          _rockDummy.updateMatrix();
+          satMesh.setMatrixAt(i, _rockDummy.matrix);
+        }
+        satMesh.instanceMatrix.needsUpdate = true;
+      };
+    } else {
+      // EARTH + CONDENSE: Solid faceted basalt spear-lance with chiseled stone collar rings & glowing mana veins
+      trueLength = recipe.length;
+      const lanceGeo = buildEarthSolidLanceGeometry(recipe.radius * 1.08, recipe.length);
+      extraGeos.push(lanceGeo);
+      const lanceMesh = new THREE.Mesh(lanceGeo, primaryRockMat);
+      lanceMesh.castShadow = true;
+      lanceMesh.receiveShadow = true;
+      bodyPivot.add(lanceMesh);
+
+      // 3 jagged stone collar bands + glowing amber fissure rings along the spear shaft
+      const collarGeo = buildFacetedRockGeometry(recipe.radius * 0.86, 0, 53, 1.32, 1.32, 0.34);
+      const glowRingGeo = new THREE.TorusGeometry(recipe.radius * 0.92, 0.045, 6, 14);
+      extraGeos.push(collarGeo, glowRingGeo);
+      const collarZ = [0.16, 0.48, 0.78];
+      for (let i = 0; i < collarZ.length; i++) {
+        const collar = new THREE.Mesh(collarGeo, i === 2 ? warmRockMat : darkRockMat);
+        collar.position.z = recipe.length * collarZ[i];
+        collar.rotation.z = i * 0.8;
+        bodyPivot.add(collar);
+
+        const gRing = new THREE.Mesh(glowRingGeo, runeCoreMat);
+        gRing.position.z = recipe.length * (collarZ[i] + 0.045);
+        gRing.renderOrder = 13;
+        bodyPivot.add(gRing);
+      }
+
+      accentRing.position.z = 0.08;
+      group.add(bodyPivot, accentRing);
+
+      onUpdateRocks = (elapsedSec, opacity, surged) => {
+        const pulse = (surged ? 1.9 : 0.92) + Math.sin(elapsedSec * 9.0) * 0.22;
+        for (let i = 0; i < rockMaterials.length; i++) {
+          rockMaterials[i].emissiveIntensity = pulse;
+        }
+        runeCoreMat.color.set(surged ? '#fef08a' : '#f59e0b');
+        runeCoreMat.opacity = Math.max(0, Math.min(0.95, opacity * 0.88));
+      };
+    }
+
+    return {
+      group,
+      bodyPivot,
+      materials: [],
+      outlineMat: null,
+      accentRing,
+      accentMat,
+      archetype: recipe.archetype,
+      isWhirlBeam: false,
+      isSolidRockWall: isSolidEarthWall,
+      isSolidRockForm: true,
+      onUpdateRocks,
+      length: trueLength,
+      preset,
+      dispose: () => {
+        ringGeo.dispose();
+        accentMat.dispose();
+        for (const g of extraGeos) g.dispose();
+        for (const m of extraMats) m.dispose();
+      },
+    };
+  }
+
+  // ── DUAL-SHELL ENERGY RIGS (Fire / Water / Air + Earth Rocks-in-the-Flow Whirl & Dash) ──
   const coreGeo = buildArchetypeGeometry(
     recipe,
     isOpenRibbon ? 0.88 : recipe.archetype === 'beam' ? 1.0 : 0.82,
@@ -1348,26 +1824,6 @@ export function createDualShellSpellRig(
 
   bodyPivot.add(coreMesh, auraMesh);
 
-  // Secondary 3D accent halo ring tailored to each archetype:
-  // Crescent (slash) and Orb keep encircling rings; Beam & Vortex place the outer ring at the back anchor (z = 0.08).
-  const ringRadius =
-    recipe.archetype === 'orb'
-      ? recipe.radius * 1.24
-      : recipe.archetype === 'beam'
-        ? recipe.radius * 1.42
-        : recipe.archetype === 'vortex'
-          ? recipe.radius * 0.96
-          : recipe.radius * 1.08;
-  const ringTube = recipe.archetype === 'beam' ? 0.06 : 0.055;
-  const ringGeo = new THREE.TorusGeometry(ringRadius, ringTube, 8, 24);
-  const accentMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(preset.colorCore),
-    transparent: true,
-    opacity: 0.96,
-    depthWrite: false,
-  });
-  const accentRing = new THREE.Mesh(ringGeo, accentMat);
-  accentRing.renderOrder = 13;
   if (recipe.archetype === 'crescent') {
     accentRing.rotation.y = Math.PI / 2;
     accentRing.position.z = recipe.length * 0.44;
@@ -1382,8 +1838,7 @@ export function createDualShellSpellRig(
   }
 
   const isWhirlBeam = form === 'whirl';
-  const extraGeos: THREE.BufferGeometry[] = [];
-  const extraMats: THREE.Material[] = [];
+  let onUpdateRocks: DualShellSpellRig['onUpdateRocks'];
 
   if (isWhirlBeam) {
     // Twin counter-offset helical energy ribbons coiling around the entire Whirl beam shaft
@@ -1415,6 +1870,90 @@ export function createDualShellSpellRig(
     midRing2.scale.setScalar(1.08);
     midRing2.renderOrder = 13;
     bodyPivot.add(midRing1, midRing2);
+
+    // EARTH + WHIRL (Rocks in the Flow): 18 jagged tumbling boulders & pebbles streaming helically along the earthen torrent!
+    if (isEarth) {
+      const chunkGeo = buildFacetedRockGeometry(0.24, 0, 19, 1.18, 0.86, 1.05);
+      const chunkMat = createEarthRockMaterial(textures, '#ffffff', 0.72);
+      extraGeos.push(chunkGeo);
+      extraMats.push(chunkMat);
+      rockMaterials.push(chunkMat);
+
+      const rockCount = 18;
+      const chunkInstanced = new THREE.InstancedMesh(chunkGeo, chunkMat, rockCount);
+      chunkInstanced.frustumCulled = false;
+      chunkInstanced.renderOrder = 14;
+      const palette = ['#dec09a', '#b68c61', '#886240', '#caa074', '#9a714a'];
+      const cTmp = new THREE.Color();
+      for (let i = 0; i < rockCount; i++) {
+        cTmp.set(palette[i % palette.length]);
+        chunkInstanced.setColorAt(i, cTmp);
+      }
+      if (chunkInstanced.instanceColor) chunkInstanced.instanceColor.needsUpdate = true;
+      bodyPivot.add(chunkInstanced);
+
+      onUpdateRocks = (elapsedSec, _opacity, surged) => {
+        chunkMat.emissiveIntensity = (surged ? 1.65 : 0.72) + Math.sin(elapsedSec * 9.0) * 0.16;
+        for (let i = 0; i < rockCount; i++) {
+          // Stream continuously forward along the beam length [0..recipe.length] in a tight helical orbit
+          const phase = (elapsedSec * (0.92 + (i % 4) * 0.12) + i / rockCount) % 1;
+          const zPos = phase * recipe.length;
+          const ang = phase * Math.PI * 6.4 + i * 2.1;
+          const env = 0.78 + Math.sin(phase * Math.PI) * 0.42;
+          const orbitR = recipe.radius * (1.02 + (i % 3) * 0.24) * env;
+          _rockDummy.position.set(Math.cos(ang) * orbitR, Math.sin(ang) * orbitR, zPos);
+          _rockDummy.rotation.set(elapsedSec * 5.2 + i, elapsedSec * 4.1 - i * 0.7, i * 1.1);
+          const sc = (0.62 + (i % 4) * 0.24) * (0.55 + Math.sin(phase * Math.PI) * 0.55) * (surged ? 1.18 : 1.0);
+          _rockDummy.scale.setScalar(sc);
+          _rockDummy.updateMatrix();
+          chunkInstanced.setMatrixAt(i, _rockDummy.matrix);
+        }
+        chunkInstanced.instanceMatrix.needsUpdate = true;
+      };
+    }
+  } else if (isEarth && isOpenRibbon) {
+    // EARTH + DASH / BASE (Rocks in the Flow): 9 jagged stone splinters riding & tumbling along the crescent wave arc!
+    const shardGeo = buildFacetedRockGeometry(0.22, 0, 37, 0.82, 1.38, 0.92);
+    const shardMat = createEarthRockMaterial(textures, '#ffffff', 0.8);
+    extraGeos.push(shardGeo);
+    extraMats.push(shardMat);
+    rockMaterials.push(shardMat);
+
+    const shardCount = 9;
+    const shardInstanced = new THREE.InstancedMesh(shardGeo, shardMat, shardCount);
+    shardInstanced.frustumCulled = false;
+    shardInstanced.renderOrder = 14;
+    const palette = ['#e4c7a1', '#b98e62', '#87603e', '#d1a77a'];
+    const cTmp = new THREE.Color();
+    for (let i = 0; i < shardCount; i++) {
+      cTmp.set(palette[i % palette.length]);
+      shardInstanced.setColorAt(i, cTmp);
+    }
+    if (shardInstanced.instanceColor) shardInstanced.instanceColor.needsUpdate = true;
+    bodyPivot.add(shardInstanced);
+
+    auraGeo.computeBoundingBox();
+    const maxZ = auraGeo.boundingBox ? auraGeo.boundingBox.max.z : recipe.length;
+    onUpdateRocks = (elapsedSec, _opacity, surged) => {
+      shardMat.emissiveIntensity = (surged ? 1.7 : 0.8) + Math.sin(elapsedSec * 8.5) * 0.16;
+      for (let i = 0; i < shardCount; i++) {
+        const u = (i + 0.5) / shardCount;
+        const arc = (u - 0.5) * 0.86 * Math.PI;
+        const edgeBow = Math.cos(arc);
+        // Embed shards along the leading crescent rim + staggered trailing stone chips
+        const trail = i % 2 === 0 ? 0.08 : -0.34 - (i % 3) * 0.14;
+        const yPos = Math.sin(arc) * recipe.radius * 1.18;
+        const zPos = Math.max(0.08, maxZ * (0.58 + edgeBow * 0.38) + trail);
+        const xPos = Math.sin(elapsedSec * 6.0 + i * 1.7) * 0.22 + (i % 2 === 0 ? 0.14 : -0.14);
+        _rockDummy.position.set(xPos, yPos, zPos);
+        _rockDummy.rotation.set(elapsedSec * 6.5 + i * 1.3, elapsedSec * 5.0 - i, arc * 0.6);
+        const sc = (0.72 + (i % 3) * 0.26) * (0.65 + edgeBow * 0.45) * (surged ? 1.16 : 1.0);
+        _rockDummy.scale.setScalar(sc);
+        _rockDummy.updateMatrix();
+        shardInstanced.setMatrixAt(i, _rockDummy.matrix);
+      }
+      shardInstanced.instanceMatrix.needsUpdate = true;
+    };
   }
 
   auraGeo.computeBoundingBox();
@@ -1440,6 +1979,7 @@ export function createDualShellSpellRig(
     accentMat,
     archetype: recipe.archetype,
     isWhirlBeam,
+    onUpdateRocks,
     length: trueLength,
     preset,
     dispose: () => {
@@ -1457,7 +1997,7 @@ export function createDualShellSpellRig(
 }
 
 /**
- * Updates shader uniforms on a DualShellSpellRig without allocating objects.
+ * Updates shader uniforms and any embedded Earth rock instances on a DualShellSpellRig without allocating objects.
  */
 export function updateSpellRigUniforms(
   rig: DualShellSpellRig,
@@ -1484,7 +2024,11 @@ export function updateSpellRigUniforms(
     rig.outlineMat.uniforms.uUvScaleY.value = uvScaleY;
     rig.outlineMat.uniforms.uZNormalScale.value = zNormalScale;
   }
-  rig.accentMat.opacity = Math.max(0, Math.min(0.95, opacity * (1 - dissolve * 0.9)));
+  rig.accentMat.opacity = Math.max(
+    0,
+    Math.min(rig.isSolidRockWall ? 0.55 : 0.95, opacity * (1 - dissolve * 0.9)),
+  );
+  rig.onUpdateRocks?.(elapsedSec, opacity, surged);
 }
 
 /**

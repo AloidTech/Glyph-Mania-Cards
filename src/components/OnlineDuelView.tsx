@@ -296,7 +296,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     [DamageCounterState | null, DamageCounterState | null]
   >([null, null]);
   const damageCounterTimersRef = useRef<[number | null, number | null]>([null, null]);
-  const [arenaFocusPlayer, setArenaFocusPlayer] = useState<0 | 1 | null>(null);
+  const [arenaFocusPlayer, setArenaFocusPlayer] = useState<0 | 1 | 'both' | null>(null);
   const [wizardReactions, setWizardReactions] = useState<[WizardReactionState, WizardReactionState]>([
     { kind: 'idle', intensity: 'normal', seq: 0 },
     { kind: 'idle', intensity: 'normal', seq: 0 },
@@ -526,7 +526,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         playbackTimersRef.current.push(id);
       };
 
-      const concludePlaybackWithFocus = (roundWinner: 0 | 1 | null) => {
+      const concludePlaybackWithFocus = (
+        roundWinner: 0 | 1 | null,
+        drawFocusBoth = false,
+      ) => {
         const cur = liveMatchRef.current;
         const p0Dead = cur.fighters[0].hp <= 0;
         const p1Dead = cur.fighters[1].hp <= 0;
@@ -563,10 +566,15 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         setActionVisual(null);
         setClashVisual(null);
         setCastingPlayer(null);
+        setHitPlayer(null);
         setTransientCaption(null);
         setFrozenFighters(null);
         setArenaFocusPlayer(
-          roundWinner !== null ? roundWinner : (cur.roundConcluded?.nextPlayerSeat ?? null),
+          roundWinner !== null
+            ? roundWinner
+            : drawFocusBoth
+              ? 'both'
+              : (cur.roundConcluded?.nextPlayerSeat ?? null),
         );
         setArenaPlaybackActive(false);
       };
@@ -726,6 +734,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           schedule(() => {
             // Reveal struck wizard & drop HP bars directly into custom 3D damage VFX (no double flight!)
             setClashVisual(null);
+            setCastingPlayer(null);
             setArenaPerspectiveSeat(postClashPerspective);
             setFrozenFighters(null);
             if (ev.directDamageToSeat !== null && ev.directDamageAmount > 0) {
@@ -759,6 +768,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               triggerHitReaction(ev.directDamageToSeat, ev.directElement, ev.directBoosted);
             } else if (ev.backlashSeat !== null && ev.backlashAmount > 0) {
               retroAudio.playImpact();
+              setArenaFocusPlayer(ev.backlashSeat === 'both' ? 'both' : ev.backlashSeat);
               if (ev.backlashSeat === 'both') {
                 addDamageCounter(0, ev.backlashAmount, '#d62828', 'WALL SHOCK');
                 addDamageCounter(1, ev.backlashAmount, '#d62828', 'WALL SHOCK');
@@ -767,9 +777,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 triggerHitReaction(ev.backlashSeat, c.element, false);
               }
             } else {
+              setArenaFocusPlayer('both');
               setTransientCaption(clash.headline ?? 'CLASH RESOLVED');
             }
-          }, 4150);
+          }, 4350);
           schedule(() => {
             const roundWinner: 0 | 1 | null =
               ev.directDamageToSeat !== null && ev.directDamageAmount > 0
@@ -781,8 +792,8 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     ? 1
                     : 0
                   : null;
-            concludePlaybackWithFocus(roundWinner);
-          }, 5450);
+            concludePlaybackWithFocus(roundWinner, roundWinner === null);
+          }, 6150);
         });
         return;
       }
@@ -1012,7 +1023,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       playbackTimersRef.current.push(id);
     };
 
-    const concludeDirectHitWithFocus = (roundWinner: 0 | 1 | null) => {
+    const concludeDirectHitWithFocus = (
+      roundWinner: 0 | 1 | null,
+      drawFocusBoth = false,
+    ) => {
       const cur = liveMatchRef.current;
       const p0Dead = cur.fighters[0].hp <= 0;
       const p1Dead = cur.fighters[1].hp <= 0;
@@ -1047,10 +1061,16 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       }
       setActionVisual(null);
       setClashVisual(null);
+      setHitPlayer(null);
+      setCastingPlayer(null);
       setTransientCaption(null);
       setFrozenFighters(null);
       setArenaFocusPlayer(
-        roundWinner !== null ? roundWinner : (cur.roundConcluded?.nextPlayerSeat ?? null),
+        roundWinner !== null
+          ? roundWinner
+          : drawFocusBoth
+            ? 'both'
+            : (cur.roundConcluded?.nextPlayerSeat ?? null),
       );
       setArenaPlaybackActive(false);
     };
@@ -1194,6 +1214,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         }, 2400);
         schedule(() => {
           setClashVisual(null);
+          setCastingPlayer(null);
           setArenaPerspectiveSeat(ev.attackerSeat);
           setFrozenFighters(null);
           if (!ev.blockedByWall && ev.damage > 0) {
@@ -1217,15 +1238,15 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             );
             triggerDefenderHitReaction(Date.now());
           } else {
-            pushHitFloat(ev.defenderSeat, 'BLOCKED · SHATTERED', '#1e3a8a', 2200);
+            setArenaFocusPlayer('both');
+            pushHitFloat(ev.defenderSeat, 'BLOCKED · SHATTERED', '#60a5fa', 2200);
             setTransientCaption(clash.headline ?? 'GUARD NULLIFIED & SHATTERED!');
           }
-        }, 4150);
+        }, 4350);
         schedule(() => {
-          concludeDirectHitWithFocus(
-            !ev.blockedByWall && ev.damage > 0 ? ev.attackerSeat : null,
-          );
-        }, 5550);
+          const wallWinner = !ev.blockedByWall && ev.damage > 0 ? ev.attackerSeat : null;
+          concludeDirectHitWithFocus(wallWinner, wallWinner === null);
+        }, 6150);
       }, startDelay);
       return;
     }
@@ -1853,7 +1874,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             aria-hidden={showArenaScene}
             className={`flex-none w-1/2 min-w-0 h-full min-h-0 flex flex-col overflow-y-auto overflow-x-clip overscroll-contain transition-colors duration-200 ${
               showArenaScene ? 'pointer-events-none ' : ''
-            }${(match.drawingSeat ?? match.activePlayer) === 0 ? 'bg-[#fff2f2]' : 'bg-[#eef5ff]'}`}
+            }${(match.drawingSeat ?? match.activePlayer) === 0 ? 'bg-drafting-p1' : 'bg-drafting-p2'}`}
           >
             <div
               aria-hidden="true"
@@ -2186,6 +2207,19 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                         dispatchHistory({ type: 'COMMIT', next });
                       }}
                       onTogglePreviewSlots={handleToggleGhostPreview}
+                      onPlayCard={handleSubmitCast}
+                      playDisabled={!isMyDraw || castSubmitting || Boolean(casterBreakEvent)}
+                      playReady={glyph.solid}
+                      isStationary={movementMode === 'STATIONARY'}
+                      playLabel={
+                        castSubmitting
+                          ? 'VERIFYING & CASTING…'
+                          : glyph.solid
+                            ? isCounterDraft
+                              ? `Unleash Counter (${glyph.stability.totalPercent}%)`
+                              : `Play Card (${glyph.stability.totalPercent}%)`
+                            : 'Fix Blocking Issues to Play'
+                      }
                     />
                   )}
                   <DiagnosticsTabs

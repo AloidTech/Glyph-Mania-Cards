@@ -42,6 +42,7 @@ import {
   PausePixelIcon,
   WizardSprite,
 } from './PixelIcons';
+import { ArenaFallbackSkySvg } from './PixelArenaBackdrop';
 
 export interface ActiveWallState {
   element: ElementId;
@@ -150,8 +151,8 @@ interface ArenaSceneProps {
   active: boolean;
   fighters: [ArenaFighterState, ArenaFighterState];
   activePlayer: 0 | 1;
-  /** Optional explicit wizard to frame after a round/match (winner, or next-turn player on draw/block). */
-  focusPlayer?: 0 | 1 | null;
+  /** Explicit wizard to frame after a round/match (winner 0 | 1, or 'both' on a clash draw). */
+  focusPlayer?: 0 | 1 | 'both' | null;
   castingPlayer: 0 | 1 | null;
   hitPlayer: 0 | 1 | null;
   hitSeq: number;
@@ -342,7 +343,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   activeRef.current = active;
   const activePlayerRef = useRef(activePlayer);
   activePlayerRef.current = activePlayer;
-  const focusPlayerRef = useRef<0 | 1 | null>(focusPlayer);
+  const focusPlayerRef = useRef<0 | 1 | 'both' | null>(focusPlayer);
   focusPlayerRef.current = focusPlayer;
   const castingPlayerRef = useRef(castingPlayer);
   castingPlayerRef.current = castingPlayer;
@@ -576,25 +577,33 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             dampLambda = 12.0;
           }
         } else {
-          // Idle / reaction / between turns — focus on round/match winner (or next-turn player on draw)
+          // Idle / reaction / between turns — focus on round/match winner, or center on both wizards for a draw
           if (hitPlayerRef.current !== null) {
             targetScroll = hitPlayerRef.current === 0 ? 0 : maxScroll;
+            dampLambda = 6.5;
           } else if (castingPlayerRef.current !== null) {
             targetScroll = castingPlayerRef.current === 0 ? 0 : maxScroll;
+            dampLambda = 6.5;
+          } else if (focusPlayerRef.current === 'both') {
+            targetScroll = maxScroll * 0.5;
+            dampLambda = 3.6;
           } else if (focusPlayerRef.current !== null) {
             targetScroll = focusPlayerRef.current === 0 ? 0 : maxScroll;
             lastFocusedSideRef.current = focusPlayerRef.current;
+            dampLambda = 3.6;
           } else if (floatingTextsRef.current.length > 0) {
             const latestTarget =
               floatingTextsRef.current[floatingTextsRef.current.length - 1].target;
             targetScroll = latestTarget === 0 ? 0 : maxScroll;
+            dampLambda = 6.5;
           } else if (nextTurnOpenRef.current) {
             targetScroll = lastFocusedSideRef.current === 0 ? 0 : maxScroll;
+            dampLambda = 6.5;
           } else {
             targetScroll = activePlayerRef.current === 0 ? 0 : maxScroll;
             lastFocusedSideRef.current = activePlayerRef.current;
+            dampLambda = 6.5;
           }
-          dampLambda = 6.5;
         }
 
         cam.targetScrollPx = Math.max(0, Math.min(maxScroll, targetScroll));
@@ -713,8 +722,71 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   const dmgNumOutline =
     '-3px -3px 0 #111, 3px -3px 0 #111, -3px 3px 0 #111, 3px 3px 0 #111, 0 -3px 0 #111, 0 3px 0 #111, -3px 0 0 #111, 3px 0 0 #111, 0 6px 0 #111';
 
+  // Colourful damage-tier palette that climbs up the spectrum as cumulative damage increases
+  const getDamageTierVisual = (total: number) => {
+    if (total >= 63) {
+      return {
+        color: '#f0abfc',
+        glow: '#d946ef',
+        accentGlow: '#fde047',
+        border: '#e879f9',
+        badgeText: '#fdf4ff',
+        scale: 1.2,
+      };
+    }
+    if (total >= 48) {
+      return {
+        color: '#ff3b5c',
+        glow: '#e11d48',
+        accentGlow: '#fb923c',
+        border: '#ff3b5c',
+        badgeText: '#fff1f2',
+        scale: 1.15,
+      };
+    }
+    if (total >= 35) {
+      return {
+        color: '#fb923c',
+        glow: '#ea580c',
+        accentGlow: '#fde047',
+        border: '#fb923c',
+        badgeText: '#fff7ed',
+        scale: 1.1,
+      };
+    }
+    if (total >= 23) {
+      return {
+        color: '#fde047',
+        glow: '#eab308',
+        accentGlow: '#f97316',
+        border: '#fde047',
+        badgeText: '#fefce8',
+        scale: 1.06,
+      };
+    }
+    if (total >= 13) {
+      return {
+        color: '#4ade80',
+        glow: '#16a34a',
+        accentGlow: '#22d3ee',
+        border: '#4ade80',
+        badgeText: '#f0fdf4',
+        scale: 1.03,
+      };
+    }
+    return {
+      color: '#38bdf8',
+      glow: '#0284c7',
+      accentGlow: '#67e8f9',
+      border: '#38bdf8',
+      badgeText: '#f0f9ff',
+      scale: 1.0,
+    };
+  };
+
   const renderTargetDamageStack = (targetIdx: 0 | 1, align: 'center' | 'left' | 'right') => {
     const counter = damageCounters?.[targetIdx] ?? null;
+    const dmgTier = counter ? getDamageTierVisual(counter.total) : null;
     const statusTexts = floatingTexts.filter((ft) => ft.target === targetIdx);
     const posCls =
       align === 'center'
@@ -728,17 +800,26 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
         {statusTexts.map((ft) => (
           <div
             key={ft.id}
-            className="animate-dmg-float-pop-edge whitespace-nowrap font-px text-[10px] sm:text-[12px] leading-none bg-[#111]/92 border-2 border-white/85 px-2 py-1 text-white max-w-[calc(100vw-24px)] truncate"
+            className="animate-dmg-float-pop-edge whitespace-nowrap font-px text-[10px] sm:text-[12px] leading-none border-[2.5px] px-2.5 py-1.5 max-w-[calc(100vw-24px)] truncate"
             style={{
-              borderColor: ft.color,
-              boxShadow: '2px 2px 0 #111',
+              backgroundColor: `color-mix(in srgb, ${ft.color} 32%, #111827)`,
+              borderColor: `color-mix(in srgb, ${ft.color} 72%, #ffffff)`,
+              boxShadow: `2px 2px 0 #09090b, 0 0 12px color-mix(in srgb, ${ft.color} 70%, transparent)`,
               animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
             }}
           >
-            <span style={{ color: ft.color }}>{ft.text}</span>
+            <span
+              style={{
+                color: `color-mix(in srgb, ${ft.color} 34%, #ffffff)`,
+                textShadow:
+                  '1px 1px 0 #09090b, -1px -1px 0 #09090b, 1px -1px 0 #09090b, -1px 1px 0 #09090b',
+              }}
+            >
+              {ft.text}
+            </span>
           </div>
         ))}
-        {counter && (
+        {counter && dmgTier && (
           <div
             key={`dmg-ctr-${targetIdx}-${counter.seq}`}
             className={`animate-dmg-counter-kick flex flex-col ${
@@ -748,16 +829,22 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             <div
               className="font-px text-[26px] sm:text-[36px] md:text-[44px] leading-none tracking-tight whitespace-nowrap tabular-nums"
               style={{
-                color: counter.color,
-                textShadow: `${dmgNumOutline}, 0 0 14px ${counter.color}`,
+                color: dmgTier.color,
+                transform: `scale(${dmgTier.scale})`,
+                transformOrigin: align === 'center' ? 'bottom center' : align === 'left' ? 'bottom left' : 'bottom right',
+                textShadow: `${dmgNumOutline}, 0 0 14px ${dmgTier.glow}, 0 0 26px ${dmgTier.accentGlow}`,
               }}
             >
               -{counter.total}
             </div>
             {(counter.hits > 1 || counter.subLabel) && (
               <div
-                className="mt-1 px-1.5 py-0.5 bg-[#111] border-2 font-px text-[7.5px] sm:text-[8.5px] uppercase tracking-wider text-white whitespace-nowrap"
-                style={{ borderColor: counter.color, boxShadow: '2px 2px 0 #111' }}
+                className="mt-1 px-1.5 py-0.5 bg-[#111] border-2 font-px text-[7.5px] sm:text-[8.5px] uppercase tracking-wider whitespace-nowrap"
+                style={{
+                  borderColor: dmgTier.border,
+                  color: dmgTier.badgeText,
+                  boxShadow: `2px 2px 0 #111, 0 0 8px ${dmgTier.glow}`,
+                }}
               >
                 {counter.hits > 1 ? `${counter.hits} HITS` : ''}
                 {counter.hits > 1 && counter.subLabel ? ' · ' : ''}
@@ -841,44 +928,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             className="pointer-events-none absolute top-0 bottom-[38%] left-0 will-change-transform"
             style={{ width: `${Math.round((1 + (ARENA_RUNWAY_SPAN - 1) * 0.36) * 100)}%` }}
           >
-            <svg
-              className="w-full h-full"
-              viewBox="0 0 900 220"
-              preserveAspectRatio="xMidYMax slice"
-            >
-              <g fill="#ececec">
-                <rect x="44" y="34" width="66" height="12" />
-                <rect x="58" y="24" width="38" height="12" />
-                <rect x="30" y="46" width="92" height="8" />
-                <rect x="278" y="56" width="76" height="12" />
-                <rect x="294" y="46" width="44" height="12" />
-                <rect x="262" y="68" width="104" height="8" />
-                <rect x="524" y="32" width="72" height="12" />
-                <rect x="540" y="22" width="40" height="12" />
-                <rect x="510" y="44" width="98" height="8" />
-                <rect x="748" y="60" width="74" height="12" />
-                <rect x="764" y="50" width="42" height="12" />
-                <rect x="734" y="72" width="98" height="8" />
-              </g>
-              <g fill="#e4e4e4">
-                <rect x="130" y="156" width="16" height="64" />
-                <rect x="126" y="148" width="24" height="10" />
-                <rect x="150" y="176" width="28" height="44" />
-                <rect x="742" y="156" width="16" height="64" />
-                <rect x="738" y="148" width="24" height="10" />
-                <rect x="710" y="176" width="28" height="44" />
-              </g>
-              <g fill="#dedede">
-                <rect x="404" y="138" width="16" height="82" />
-                <rect x="400" y="128" width="24" height="12" />
-                <rect x="426" y="162" width="48" height="58" />
-                <rect x="434" y="154" width="10" height="8" />
-                <rect x="456" y="154" width="10" height="8" />
-                <rect x="480" y="144" width="16" height="76" />
-                <rect x="476" y="134" width="24" height="12" />
-                <rect x="442" y="182" width="16" height="38" fill="#cfcfcf" />
-              </g>
-            </svg>
+            <ArenaFallbackSkySvg />
           </div>
         )}
 

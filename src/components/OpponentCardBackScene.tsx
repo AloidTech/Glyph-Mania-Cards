@@ -326,18 +326,16 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
                       className="animate-crack-flash pointer-events-none absolute inset-0 h-full w-full"
                       aria-hidden="true"
                     >
-                      <polyline
-                        points="52,0 46,23 55,44 44,68 56,91 47,112 52,130"
-                        fill="none"
-                        stroke="#111111"
-                        strokeWidth="4.5"
+                      <polygon
+                        points="49,0 55,0 49,23 59,44 48,68 60,91 51,112 55,130 49,130 43,112 52,91 40,68 51,44 42,23"
+                        fill="#111111"
                       />
-                      <polyline
-                        points="52,0 46,23 55,44 44,68 56,91 47,112 52,130"
-                        fill="none"
-                        stroke="#d62828"
-                        strokeWidth="2.2"
+                      <polygon
+                        points="51,0 53,0 47,23 56,44 45,68 57,91 48,112 53,130 50,130 45,112 54,91 42,68 53,44 44,23"
+                        fill="#ef4444"
                       />
+                      <polygon points="36,34 42,38 38,44" fill="#111111" stroke="#ffffff" strokeWidth="1" />
+                      <polygon points="61,58 67,62 62,68" fill="#ef4444" stroke="#111111" strokeWidth="1" />
                     </svg>
                     <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 border-[3px] border-[#111] bg-[#111]/92 text-white px-3 py-2 text-center pixel-shadow-red">
                       <div className="font-px text-[10px] text-[#fca5a5]">

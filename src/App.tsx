@@ -1113,7 +1113,7 @@ export default function App() {
     [DamageCounterState | null, DamageCounterState | null]
   >([null, null]);
   const damageCounterTimersRef = useRef<[number | null, number | null]>([null, null]);
-  const [arenaFocusPlayer, setArenaFocusPlayer] = useState<0 | 1 | null>(null);
+  const [arenaFocusPlayer, setArenaFocusPlayer] = useState<0 | 1 | 'both' | null>(null);
 
   const clearDamageCounters = useCallback(() => {
     for (const idx of [0, 1] as const) {
@@ -1248,19 +1248,19 @@ export default function App() {
             pushFloatingText(
               target,
               `${boosted ? 'SURGE ' : ''}STUN -${formatSecondsShort(stunSec)}`,
-              '#d62828',
+              '#fb7185',
             );
           }
         } else if (st.effectType === 'BLEEDING') {
-          pushFloatingText(target, 'BLEEDING', '#b91c1c');
+          pushFloatingText(target, 'BLEEDING', '#f87171');
         } else if (st.effectType === 'WAVE_SURGE') {
-          pushFloatingText(target, 'WAVE SURGE', '#0284c7');
+          pushFloatingText(target, 'WAVE SURGE', '#22d3ee');
         } else if (st.effectType === 'BURNING') {
-          pushFloatingText(target, 'BURNING', '#ea580c');
+          pushFloatingText(target, 'BURNING', '#fb923c');
         } else if (st.effectType === 'SLOWED') {
-          pushFloatingText(target, 'SOAKED', '#1d4ed8');
+          pushFloatingText(target, 'SOAKED', '#38bdf8');
         } else if (st.effectType === 'GALE_MARK') {
-          pushFloatingText(target, 'GALE PUSH', '#475569');
+          pushFloatingText(target, 'GALE PUSH', '#34d399');
         }
       }
       // Wind always inflicts stun & Clash-Boosted Fire/Water also inflict Surge Stun
@@ -1268,7 +1268,7 @@ export default function App() {
         pushFloatingText(
           target,
           `${boosted ? 'SURGE ' : ''}STUN -${formatSecondsShort(stunSec)}`,
-          '#d62828',
+          '#fb7185',
         );
       }
     },
@@ -2546,9 +2546,15 @@ export default function App() {
   );
 
   const finishTurnOrGameOver = useCallback(
-    (nextPlayerIdx: 0 | 1, roundWinner: 0 | 1 | null = null) => {
+    (
+      nextPlayerIdx: 0 | 1,
+      roundWinner: 0 | 1 | null = null,
+      options?: { drawFocusBoth?: boolean },
+    ) => {
       setActionVisual(null);
       setClashVisual(null);
+      setHitPlayer(null);
+      setCastingPlayer(null);
       setHideCharacters(false);
       setCounterContext(null);
       counterContextRef.current = null;
@@ -2622,8 +2628,10 @@ export default function App() {
         return;
       }
 
-      // Focus arena camera on the round winner; on draws/blocks/misfires, focus on the player whose turn is next
-      setArenaFocusPlayer(roundWinner !== null ? roundWinner : nextPlayerIdx);
+      // Focus arena camera smoothly on the round winner, or both wizards on a clash draw/block
+      setArenaFocusPlayer(
+        roundWinner !== null ? roundWinner : options?.drawFocusBoth ? 'both' : nextPlayerIdx,
+      );
       setPendingNextPlayer(nextPlayerIdx);
       setPhase('awaiting-next');
       setPhaseLine(`Ready for ${fightersRef.current[nextPlayerIdx].name}'s turn`);
@@ -2645,7 +2653,7 @@ export default function App() {
         resumeFromHover?: boolean;
         skipApproach?: boolean;
       },
-    ): Promise<{ dealtDamage: boolean; lethal: boolean }> => {
+    ): Promise<{ dealtDamage: boolean; lethal: boolean; blockedDraw?: boolean }> => {
       const el = contender.element;
       const elVis = ELEMENT_VISUALS[el];
       const stage1Form = contender.stage1Form;
@@ -2745,13 +2753,14 @@ export default function App() {
           setWizardReaction(targetIdx, 'idle');
           retroAudio.playClashNullify();
           retroAudio.playShatter();
-          await sleep(1850);
+          await sleep(1950);
           setClashVisual(null);
+          setArenaFocusPlayer('both');
           setActivePlayer(casterIdx);
           setHideCharacters(false);
-          pushFloatingText(targetIdx, 'BLOCKED · SHATTERED', '#1e3a8a');
-          await sleep(650);
-          return { dealtDamage: false, lethal: false };
+          pushFloatingText(targetIdx, 'BLOCKED · SHATTERED', '#60a5fa');
+          await sleep(1050);
+          return { dealtDamage: false, lethal: false, blockedDraw: true };
         }
 
         // Projectile breached the Standing Stationary phenomenon -> NO Power Surge boost (1.0x base)
@@ -2764,7 +2773,7 @@ export default function App() {
         });
         retroAudio.playShatter();
         triggerCameraShake('heavy');
-        await sleep(1750);
+        await sleep(1950);
         // Transition directly from clash breakthrough arrival into the dedicated 3D damage model (no duplicate flight!)
         setClashVisual(null);
         setActivePlayer(casterIdx);
@@ -2922,9 +2931,9 @@ export default function App() {
       );
 
       if (effectiveSurged) {
-        pushFloatingText(targetIdx, 'SURGE +35%!', '#d97706');
+        pushFloatingText(targetIdx, 'SURGE +35%!', '#facc15');
       } else if (effectiveBreached) {
-        pushFloatingText(targetIdx, 'BREACHED!', '#1e3a8a');
+        pushFloatingText(targetIdx, 'BREACHED!', '#38bdf8');
       }
       if (stage1Dealt > 0) {
         triggerHit(targetIdx, 760);
@@ -2938,7 +2947,7 @@ export default function App() {
         await playElementalReaction(targetIdx, el, stage1StunSec, effectiveSurged);
       } else {
         setWizardReaction(targetIdx, 'idle');
-        pushFloatingText(targetIdx, 'BLOCKED', '#1e3a8a');
+        pushFloatingText(targetIdx, 'BLOCKED', '#60a5fa');
         await sleep(760);
         setHitPlayer(null);
         return { dealtDamage: false, lethal: false };
@@ -3073,15 +3082,19 @@ export default function App() {
         }
       }
 
-      // Clear the spell phenomenon rig now that direct, Whirl, and Stage 2 hits have landed
-      setActionVisual(null);
+      // Keep camera locked on the struck target during DOT & post-impact settle (prevents zooming out to two players before panning to winner).
+      // Only stop the sustained Whirl beam if Stage 2 did not already replace it, while anchoring focus on targetIdx.
+      if (stage1Form === 'whirl' && !spawnedStage2) {
+        setArenaFocusPlayer(targetIdx);
+        setActionVisual(null);
+      }
 
       const dotDealt = tickStatusesForFighter(
         targetIdx,
         stage1Form === 'whirl' ? GAME_TICK_CONFIG.TICK_HZ * 2 : GAME_TICK_CONFIG.TICK_HZ,
       );
       liveTargetHp = Math.max(0, liveTargetHp - dotDealt);
-      await sleep(850);
+      await sleep(1150);
 
       if (!tutorialActiveRef.current && liveTargetHp <= 0) {
         await playLethalFinish(targetIdx, casterIdx);
@@ -3128,6 +3141,7 @@ export default function App() {
       }
 
       let roundWinner: 0 | 1 | null = null;
+      let drawFocusBoth = false;
       if (ctx.incomingContender.mode === 'STATIONARY') {
         retroAudio.playWard();
         erectStationaryWall(ctx.attackerIdx, ctx.incomingContender);
@@ -3162,9 +3176,10 @@ export default function App() {
           },
         );
         roundWinner = res.dealtDamage ? ctx.attackerIdx : null;
+        drawFocusBoth = Boolean(res.blockedDraw);
       }
 
-      finishTurnOrGameOver(ctx.defenderIdx, roundWinner);
+      finishTurnOrGameOver(ctx.defenderIdx, roundWinner, { drawFocusBoth });
     },
     [deliverProjectileImpact, erectStationaryWall, finishTurnOrGameOver, showTransientCaption],
   );
@@ -3538,8 +3553,23 @@ export default function App() {
           return next;
         });
 
-        await sleep(1850);
+        const overloadWinner: 0 | 1 | null =
+          recoilDmg > 0 && recoilTarget === 'incoming'
+            ? activeCounter.defenderIdx
+            : recoilDmg > 0 && recoilTarget === 'counter'
+              ? activeCounter.attackerIdx
+              : null;
+
+        await sleep(2000);
         setClashVisual(null);
+        // Anchor directly on the struck wizard (or both on a draw/mutual shock) so the camera never drifts to idle wide view
+        setArenaFocusPlayer(
+          recoilDmg > 0 && recoilTarget === 'incoming'
+            ? activeCounter.attackerIdx
+            : recoilDmg > 0 && recoilTarget === 'counter'
+              ? activeCounter.defenderIdx
+              : 'both',
+        );
         setActivePlayer(activeCounter.attackerIdx);
         setHideCharacters(false);
         if (recoilDmg > 0) {
@@ -3552,20 +3582,16 @@ export default function App() {
             addDamageCounter(activeCounter.defenderIdx, recoilDmg, '#d62828', 'WALL SHOCK');
           }
         }
-        await sleep(750);
+        await sleep(1100);
         if (attackerHpAfter <= 0 || defenderHpAfter <= 0) {
           const loserIdx: 0 | 1 =
             attackerHpAfter <= 0 ? activeCounter.attackerIdx : activeCounter.defenderIdx;
           const winnerIdx: 0 | 1 = loserIdx === 0 ? 1 : 0;
           await playLethalFinish(loserIdx, winnerIdx);
         }
-        const overloadWinner: 0 | 1 | null =
-          recoilDmg > 0 && recoilTarget === 'incoming'
-            ? activeCounter.defenderIdx
-            : recoilDmg > 0 && recoilTarget === 'counter'
-              ? activeCounter.attackerIdx
-              : null;
-        finishTurnOrGameOver(activeCounter.defenderIdx, overloadWinner);
+        finishTurnOrGameOver(activeCounter.defenderIdx, overloadWinner, {
+          drawFocusBoth: overloadWinner === null,
+        });
         return;
       }
 
@@ -3597,18 +3623,19 @@ export default function App() {
           });
         }
 
-        await sleep(1900);
+        await sleep(2050);
         setClashVisual(null);
+        // Draw / Blocked clash -> glide straight to framing both wizards cleanly
+        setArenaFocusPlayer('both');
         setActivePlayer(activeCounter.attackerIdx);
         setHideCharacters(false);
         if (resolution.outcome === 'MUTUAL_NULLIFY') {
-          pushFloatingText(activeCounter.defenderIdx, 'DRAW · NULLIFIED', '#1e3a8a');
+          pushFloatingText(activeCounter.defenderIdx, 'DRAW · NULLIFIED', '#a78bfa');
         } else {
-          pushFloatingText(activeCounter.defenderIdx, 'BLOCKED · SHATTERED', '#1e3a8a');
+          pushFloatingText(activeCounter.defenderIdx, 'BLOCKED · SHATTERED', '#60a5fa');
         }
-        await sleep(650);
-        // Draw / Blocked round -> focus on the player whose turn is next
-        finishTurnOrGameOver(activeCounter.defenderIdx, null);
+        await sleep(1050);
+        finishTurnOrGameOver(activeCounter.defenderIdx, null, { drawFocusBoth: true });
         return;
       }
 
@@ -3617,7 +3644,7 @@ export default function App() {
         retroAudio.playPowerSurge();
         triggerCameraShake('heavy');
         setClashVisual((prev) => (prev ? { ...prev, phase: 'resolve-surge' } : null));
-        await sleep(1800);
+        await sleep(2000);
         setClashVisual(null);
         setActivePlayer(activeCounter.attackerIdx);
         setHideCharacters(false);
@@ -3637,6 +3664,7 @@ export default function App() {
         finishTurnOrGameOver(
           activeCounter.defenderIdx,
           res.dealtDamage ? activeCounter.attackerIdx : null,
+          { drawFocusBoth: !res.dealtDamage },
         );
         return;
       }
@@ -3655,7 +3683,7 @@ export default function App() {
         retroAudio.playShatter();
         triggerCameraShake('heavy');
         setClashVisual((prev) => (prev ? { ...prev, phase: 'resolve-breach' } : null));
-        await sleep(1750);
+        await sleep(1950);
         setClashVisual(null);
         setActivePlayer(activeCounter.attackerIdx);
         setHideCharacters(false);
@@ -3675,6 +3703,7 @@ export default function App() {
         finishTurnOrGameOver(
           activeCounter.defenderIdx,
           res.dealtDamage ? activeCounter.attackerIdx : null,
+          { drawFocusBoth: !res.dealtDamage },
         );
         return;
       }
@@ -3684,7 +3713,7 @@ export default function App() {
         retroAudio.playPowerSurge();
         triggerCameraShake('heavy');
         setClashVisual((prev) => (prev ? { ...prev, phase: 'resolve-surge' } : null));
-        await sleep(1800);
+        await sleep(2000);
         setClashVisual(null);
         setActivePlayer(activeCounter.defenderIdx);
         setHideCharacters(false);
@@ -3704,6 +3733,7 @@ export default function App() {
         finishTurnOrGameOver(
           activeCounter.defenderIdx,
           res.dealtDamage ? activeCounter.defenderIdx : null,
+          { drawFocusBoth: !res.dealtDamage },
         );
         return;
       }
@@ -3721,7 +3751,7 @@ export default function App() {
       retroAudio.playShatter();
       triggerCameraShake('heavy');
       setClashVisual((prev) => (prev ? { ...prev, phase: 'resolve-breach' } : null));
-      await sleep(1750);
+      await sleep(1950);
       setClashVisual(null);
       setActivePlayer(activeCounter.defenderIdx);
       setHideCharacters(false);
@@ -3741,6 +3771,7 @@ export default function App() {
       finishTurnOrGameOver(
         activeCounter.defenderIdx,
         res.dealtDamage ? activeCounter.defenderIdx : null,
+        { drawFocusBoth: !res.dealtDamage },
       );
       return;
     }
@@ -4297,7 +4328,7 @@ export default function App() {
           aria-hidden={atArena}
           className={`flex-none w-1/2 min-w-0 h-full flex flex-col overflow-y-auto overflow-x-clip overscroll-contain transition-colors duration-200 ${
             atArena ? 'pointer-events-none ' : ''
-          }${activePlayer === 0 ? 'bg-[#fff2f2]' : 'bg-[#eef5ff]'}`}
+          }${activePlayer === 0 ? 'bg-drafting-p1' : 'bg-drafting-p2'}`}
         >
           {/* Full-width Active Player Signature Color Bar (P1 Crimson / P2 Cobalt) */}
           <div
@@ -4690,6 +4721,17 @@ export default function App() {
                     commitStrokes(next);
                   }}
                   onTogglePreviewSlots={handleToggleGhostPreview}
+                  onPlayCard={() => void handlePlayCard()}
+                  playDisabled={dockLocked}
+                  playReady={glyph.solid}
+                  isStationary={movementMode === 'STATIONARY'}
+                  playLabel={
+                    glyph.solid
+                      ? counterContext
+                        ? `Unleash Counter (${glyph.stability.totalPercent}%)`
+                        : `Play Card · P${activePlayer + 1} (${glyph.stability.totalPercent}%)`
+                      : 'Fix Blocking Issues to Play'
+                  }
                 />
               )}
 

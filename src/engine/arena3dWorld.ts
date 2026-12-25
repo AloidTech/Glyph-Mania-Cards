@@ -26,64 +26,125 @@ export interface Wizard3DRig {
   dispose: () => void;
 }
 
+export type ArenaSkyTheme = 'day' | 'p1' | 'p2';
+
 export interface Arena3DStage {
   group: THREE.Group;
   envTexture: THREE.Texture;
   clouds: THREE.Group;
+  update: (elapsedSec: number, dt?: number, skyTheme?: ArenaSkyTheme) => void;
   dispose: () => void;
 }
 
-/** Procedural crisp retro pixel-dotted stone ground texture (100% zero-404). */
+/** Procedural crisp retro pixel-art interlocking warm travertine courtyard texture (100% zero-404). */
 function createGroundStoneTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
-  const size = 128;
+  const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#e7e8ec';
+    ctx.fillStyle = '#c8beac';
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle stone flagstone tile grid
-    ctx.strokeStyle = '#d4d6dc';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, size - 2, size - 2);
-    ctx.beginPath();
-    ctx.moveTo(0, size / 2);
-    ctx.lineTo(size, size / 2);
-    ctx.moveTo(size / 2, 0);
-    ctx.lineTo(size / 2, size / 2);
-    ctx.moveTo(size / 4, size / 2);
-    ctx.lineTo(size / 4, size);
-    ctx.moveTo((size * 3) / 4, size / 2);
-    ctx.lineTo((size * 3) / 4, size);
-    ctx.stroke();
+    // Interlocking staggered warm sandstone/travertine flagstones with tonal variety
+    const rowH = 64;
+    const tones = ['#cfc6b5', '#c5baa7', '#d6cebe', '#bfb4a0', '#ccc2b0', '#c7bca9'];
+    let idx = 0;
+    for (let row = 0; row < 4; row++) {
+      const y = row * rowH;
+      const offset = row % 2 === 0 ? 0 : 48;
+      const widths = row % 2 === 0 ? [96, 80, 80] : [80, 96, 80];
+      let x = -offset;
+      while (x < size) {
+        const w = widths[idx % widths.length];
+        const tone = tones[(idx * 5 + row * 3) % tones.length];
+        ctx.fillStyle = tone;
+        ctx.fillRect(x + 2, y + 2, w - 4, rowH - 4);
 
-    // Retro pixel stipple dots matching Glyph Mania's arena aesthetic
-    ctx.fillStyle = '#c4c7cf';
-    const dots = [
-      [14, 18],
-      [48, 28],
-      [88, 16],
-      [108, 46],
-      [22, 82],
-      [64, 96],
-      [96, 78],
-      [114, 112],
-    ];
-    for (const [dx, dy] of dots) {
-      ctx.fillRect(dx, dy, 6, 6);
+        // Top-left sunlit cream bevel
+        ctx.fillStyle = '#e4ddd0';
+        ctx.fillRect(x + 2, y + 2, w - 4, 3);
+        ctx.fillRect(x + 2, y + 2, 3, rowH - 4);
+
+        // Bottom-right warm shadow bevel
+        ctx.fillStyle = '#a89c88';
+        ctx.fillRect(x + 2, y + rowH - 5, w - 4, 3);
+        ctx.fillRect(x + w - 5, y + 2, 3, rowH - 4);
+
+        // Crisp earthy mortar seam
+        ctx.fillStyle = '#8b7f6c';
+        ctx.fillRect(x, y, w, 2);
+        ctx.fillRect(x, y, 2, rowH);
+
+        x += w;
+        idx++;
+      }
     }
-    ctx.fillStyle = '#f4f5f7';
-    ctx.fillRect(28, 12, 8, 4);
-    ctx.fillRect(76, 68, 8, 4);
+
+    // Fine weathering cracks
+    ctx.fillStyle = '#978b77';
+    const cracks: Array<[number, number, number, number]> = [
+      [18, 20, 14, 2],
+      [30, 22, 2, 10],
+      [142, 42, 18, 2],
+      [158, 36, 2, 8],
+      [74, 96, 16, 2],
+      [88, 98, 2, 12],
+      [204, 156, 14, 2],
+      [42, 212, 20, 2],
+      [58, 214, 2, 8],
+      [172, 228, 12, 2],
+    ];
+    for (const [cx, cy, cw, ch] of cracks) {
+      ctx.fillRect(cx, cy, cw, ch);
+    }
+
+    // Retro pixel pebble speckles
+    ctx.fillStyle = '#9c907d';
+    const dots: Array<[number, number, number]> = [
+      [14, 14, 4],
+      [56, 38, 4],
+      [112, 22, 4],
+      [188, 50, 4],
+      [228, 18, 4],
+      [26, 84, 4],
+      [126, 108, 4],
+      [196, 88, 4],
+      [62, 152, 4],
+      [154, 174, 4],
+      [234, 142, 4],
+      [96, 222, 4],
+      [212, 236, 4],
+    ];
+    for (const [dx, dy, ds] of dots) {
+      ctx.fillRect(dx, dy, ds, ds);
+    }
+
+    // Subtle sunlit limestone flecks
+    ctx.fillStyle = '#ece6d9';
+    ctx.fillRect(40, 16, 8, 4);
+    ctx.fillRect(164, 78, 8, 4);
+    ctx.fillRect(88, 144, 8, 4);
+    ctx.fillRect(184, 204, 8, 4);
+
+    // Lively moss & grass tufts peeking from stone corners
+    ctx.fillStyle = '#658858';
+    ctx.fillRect(92, 58, 8, 6);
+    ctx.fillRect(204, 122, 8, 6);
+    ctx.fillRect(44, 186, 8, 6);
+    ctx.fillRect(156, 246, 8, 6);
+    ctx.fillStyle = '#82a672';
+    ctx.fillRect(94, 58, 4, 3);
+    ctx.fillRect(206, 122, 4, 3);
+    ctx.fillRect(46, 186, 4, 3);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(34, 28);
+  tex.repeat.set(22, 18);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -91,36 +152,77 @@ function createGroundStoneTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTe
   return tex;
 }
 
-/** Procedural crisp rune-bordered stone runway strip texture. */
+/** Procedural crisp rune-bordered stone duelists' runway strip texture with gold frieze & slate curbs. */
 function createRunwayStripTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
-  const w = 256;
-  const h = 64;
+  const w = 512;
+  const h = 128;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#eceef2';
+    // Cool ashlar slate center lane (contrasts sharply against warm courtyard)
+    ctx.fillStyle = '#d8dee8';
     ctx.fillRect(0, 0, w, h);
 
-    // Top & bottom crisp ink border stripes
-    ctx.fillStyle = '#27272a';
-    ctx.fillRect(0, 0, w, 4);
-    ctx.fillRect(0, h - 4, w, 4);
-
-    // Inner stone trim lines
-    ctx.fillStyle = '#cbd0d8';
-    ctx.fillRect(0, 6, w, 3);
-    ctx.fillRect(0, h - 9, w, 3);
-
-    // Subtle tile seams & distance dashes
-    ctx.fillStyle = '#d4d8e0';
-    for (let x = 0; x < w; x += 32) {
-      ctx.fillRect(x, 10, 2, h - 20);
+    // Alternating stone slab bands along runway
+    for (let x = 0; x < w; x += 64) {
+      ctx.fillStyle = (x / 64) % 2 === 0 ? '#dde3ec' : '#cfd7e3';
+      ctx.fillRect(x, 20, 64, h - 40);
+      ctx.fillStyle = '#9aa5b8';
+      ctx.fillRect(x, 20, 2, h - 40);
+      ctx.fillStyle = '#eef3fa';
+      ctx.fillRect(x + 2, 20, 2, h - 40);
     }
-    ctx.fillStyle = '#9ca3af';
-    for (let x = 12; x < w; x += 32) {
-      ctx.fillRect(x, h / 2 - 2, 10, 4);
+
+    // Outer crisp dark slate ink curbs
+    ctx.fillStyle = '#232833';
+    ctx.fillRect(0, 0, w, 6);
+    ctx.fillRect(0, h - 6, w, 6);
+
+    // Warm sandstone & burnished gold engraved border frieze bands
+    ctx.fillStyle = '#5a6375';
+    ctx.fillRect(0, 6, w, 14);
+    ctx.fillRect(0, h - 20, w, 14);
+    ctx.fillStyle = '#3c4352';
+    ctx.fillRect(0, 19, w, 2);
+    ctx.fillRect(0, h - 21, w, 2);
+
+    // Repeating burnished gold pixel-rune frieze along both margins
+    for (let x = 8; x < w; x += 32) {
+      ctx.fillStyle = '#d4a147';
+      ctx.fillRect(x + 4, 9, 8, 2);
+      ctx.fillRect(x + 2, 11, 12, 3);
+      ctx.fillRect(x + 4, 14, 8, 2);
+      ctx.fillStyle = '#f7df99';
+      ctx.fillRect(x + 6, 11, 4, 3);
+
+      ctx.fillStyle = '#d4a147';
+      ctx.fillRect(x + 4, h - 16, 8, 2);
+      ctx.fillRect(x + 2, h - 14, 12, 3);
+      ctx.fillRect(x + 4, h - 11, 8, 2);
+      ctx.fillStyle = '#f7df99';
+      ctx.fillRect(x + 6, h - 14, 4, 3);
+
+      // Divider stud between frieze motifs
+      ctx.fillStyle = '#b48332';
+      ctx.fillRect(x + 22, 11, 3, 3);
+      ctx.fillRect(x + 22, h - 14, 3, 3);
+    }
+
+    // Inner center runner guide lines & slate sight dashes
+    ctx.fillStyle = '#a9b4c6';
+    ctx.fillRect(0, h / 2 - 15, w, 2);
+    ctx.fillRect(0, h / 2 + 13, w, 2);
+
+    ctx.fillStyle = '#6f7c91';
+    for (let x = 18; x < w; x += 64) {
+      ctx.fillRect(x, h / 2 - 3, 20, 6);
+      ctx.fillStyle = '#e7edf6';
+      ctx.fillRect(x + 2, h / 2 - 2, 16, 2);
+      ctx.fillStyle = '#c49642';
+      ctx.fillRect(x + 28, h / 2 - 2, 4, 4);
+      ctx.fillStyle = '#6f7c91';
     }
   }
 
@@ -128,7 +230,372 @@ function createRunwayStripTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTe
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(4.5, 1);
+  tex.repeat.set(3.5, 1);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Procedural pixel-art warm sandstone / weathered masonry brick texture for citadel towers & walls. */
+function createStoneBrickTexture(
+  renderer: THREE.WebGLRenderer,
+  baseHex = '#c8b89d',
+  altHex = '#b8a589',
+  darkHex = '#a69276',
+  mortarHex = '#726452',
+  highlightHex = '#e0d4be',
+): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, size, size);
+
+    const brickH = 16;
+    const brickW = 32;
+    for (let row = 0; row < size / brickH; row++) {
+      const y = row * brickH;
+      const shift = (row % 2) * (brickW / 2);
+      for (let col = -1; col <= size / brickW; col++) {
+        const x = col * brickW + shift;
+        const hash = Math.abs(row * 7 + col * 13) % 5;
+        ctx.fillStyle = hash === 0 ? darkHex : hash <= 2 ? altHex : baseHex;
+        ctx.fillRect(x + 1, y + 1, brickW - 2, brickH - 2);
+        // Sunlit top pixel ridge
+        ctx.fillStyle = highlightHex;
+        ctx.fillRect(x + 1, y + 1, brickW - 2, 2);
+        // Bottom shaded edge
+        ctx.fillStyle = darkHex;
+        ctx.fillRect(x + 1, y + brickH - 3, brickW - 2, 2);
+        // Crisp dark mortar joints
+        ctx.fillStyle = mortarHex;
+        ctx.fillRect(x, y, brickW, 2);
+        ctx.fillRect(x, y, 2, brickH);
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Procedural scalloped pixel-art roof shingle texture (royal blue, crimson, or cobalt). */
+function createRoofTileTexture(
+  renderer: THREE.WebGLRenderer,
+  baseHex: string,
+  highlightHex: string,
+  shadowHex: string,
+): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, size, size);
+
+    const rowH = 16;
+    const tileW = 16;
+    for (let row = 0; row < size / rowH; row++) {
+      const y = row * rowH;
+      const shift = (row % 2) * (tileW / 2);
+      for (let col = -1; col <= size / tileW; col++) {
+        const x = col * tileW + shift;
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(x + 1, y + 1, tileW - 2, rowH - 3);
+        // Sunlit tile crest
+        ctx.fillStyle = highlightHex;
+        ctx.fillRect(x + 2, y + 2, tileW - 4, 3);
+        // Deep overlap shadow under each shingle row
+        ctx.fillStyle = shadowHex;
+        ctx.fillRect(x, y + rowH - 3, tileW, 3);
+        ctx.fillRect(x, y, 2, rowH);
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Procedural stepped retro pixel sky dome texture for daylight, P1 Crimson cast, or P2 Cobalt cast. */
+function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTexture {
+  const w = 256;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const bands: Array<[number, number, string]> =
+      theme === 'p1'
+        ? [
+            [0, 22, '#6f1122'],
+            [22, 38, '#971c2f'],
+            [38, 54, '#be2d41'],
+            [54, 68, '#dc4d58'],
+            [68, 82, '#ef7b7a'],
+            [82, 128, '#f6b0a4'],
+          ]
+        : theme === 'p2'
+          ? [
+              [0, 22, '#10225e'],
+              [22, 38, '#1a368f'],
+              [38, 54, '#2750c2'],
+              [54, 68, '#3f72e0'],
+              [68, 82, '#689df2'],
+              [82, 128, '#99c2fa'],
+            ]
+          : [
+              [0, 22, '#6caee8'],
+              [22, 38, '#84bff0'],
+              [38, 54, '#a2d2f6'],
+              [54, 68, '#bfe1fa'],
+              [68, 82, '#d6ecfb'],
+              [82, 128, '#d6ebfa'],
+            ];
+
+    for (const [y0, y1, col] of bands) {
+      ctx.fillStyle = col;
+      ctx.fillRect(0, y0, w, y1 - y0);
+    }
+
+    // Crisp retro 2px dither stitches along every sky band boundary
+    const stitches: Array<[number, string]> = [
+      [21, bands[1][2]],
+      [37, bands[2][2]],
+      [53, bands[3][2]],
+      [67, bands[4][2]],
+    ];
+    for (const [sy, scol] of stitches) {
+      ctx.fillStyle = scol;
+      for (let x = 0; x < w; x += 4) {
+        ctx.fillRect(x, sy, 2, 2);
+        ctx.fillRect(x + 2, sy - 2, 2, 2);
+      }
+    }
+
+    // Sunlit / thematic arcane glow disc high in the back-right sky
+    const sunX = 182;
+    const sunY = 36;
+    ctx.fillStyle =
+      theme === 'p1'
+        ? 'rgba(253, 186, 116, 0.42)'
+        : theme === 'p2'
+          ? 'rgba(125, 211, 252, 0.42)'
+          : 'rgba(254, 240, 138, 0.34)';
+    ctx.fillRect(sunX - 20, sunY - 14, 40, 28);
+    ctx.fillStyle =
+      theme === 'p1'
+        ? 'rgba(254, 240, 138, 0.78)'
+        : theme === 'p2'
+          ? 'rgba(224, 242, 254, 0.78)'
+          : 'rgba(255, 251, 235, 0.72)';
+    ctx.fillRect(sunX - 11, sunY - 8, 22, 16);
+    ctx.fillStyle = '#fffef5';
+    ctx.fillRect(sunX - 5, sunY - 5, 10, 10);
+
+    // High-altitude pixel cloud wisps shaded to contrast against each sky theme
+    ctx.fillStyle =
+      theme === 'p1'
+        ? 'rgba(255, 228, 214, 0.62)'
+        : theme === 'p2'
+          ? 'rgba(219, 234, 254, 0.62)'
+          : 'rgba(255, 255, 255, 0.75)';
+    const wisps: Array<[number, number, number]> = [
+      [18, 54, 36],
+      [26, 52, 20],
+      [92, 60, 44],
+      [104, 58, 18],
+      [204, 56, 34],
+      [212, 54, 16],
+      [142, 46, 26],
+    ];
+    for (const [wx, wy, ww] of wisps) {
+      ctx.fillRect(wx, wy, ww, 2);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Procedural carved stone compass & elemental clash medallion inlay for X = 0. */
+function createClashMedallionTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const c = size / 2;
+
+    // Outer dark slate stone bezel
+    ctx.fillStyle = '#333a47';
+    ctx.beginPath();
+    ctx.arc(c, c, 122, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Burnished sandstone-gold inlaid ring
+    ctx.fillStyle = '#cfa458';
+    ctx.beginPath();
+    ctx.arc(c, c, 112, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner engraved slate ring
+    ctx.strokeStyle = '#3e4756';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(c, c, 94, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner pale parchment-stone field
+    ctx.fillStyle = '#e7e1d5';
+    ctx.beginPath();
+    ctx.arc(c, c, 87, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 8-point arcane compass star
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const isCardinal = i % 2 === 0;
+      const rOuter = isCardinal ? 82 : 62;
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate(a);
+      ctx.fillStyle = isCardinal ? '#3f4859' : '#9c8356';
+      ctx.beginPath();
+      ctx.moveTo(0, -rOuter);
+      ctx.lineTo(isCardinal ? 11 : 7, 0);
+      ctx.lineTo(0, 12);
+      ctx.lineTo(isCardinal ? -11 : -7, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 4 vivid elemental inlay gems at diagonal corners (Fire/Water/Earth/Air)
+    const gemColors = ['#dc2626', '#2563eb', '#b45309', '#0891b2'];
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const gx = Math.round(c + Math.cos(a) * 101);
+      const gy = Math.round(c + Math.sin(a) * 101);
+      ctx.fillStyle = '#1f242d';
+      ctx.fillRect(gx - 8, gy - 8, 16, 16);
+      ctx.fillStyle = gemColors[i];
+      ctx.fillRect(gx - 6, gy - 6, 12, 12);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(gx - 4, gy - 4, 3, 3);
+    }
+
+    // Center dark-slate & gold keystone
+    ctx.fillStyle = '#2b3240';
+    ctx.beginPath();
+    ctx.arc(c, c, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(c - 9, c - 9, 18, 18);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(c - 4, c - 4, 8, 8);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Procedural crisp runic casting circle floor inlay for P1 (crimson) and P2 (cobalt). */
+function createCastingCircleTexture(
+  renderer: THREE.WebGLRenderer,
+  primaryHex: string,
+  accentHex: string,
+): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const c = size / 2;
+
+    // Outer double ring
+    ctx.strokeStyle = primaryHex;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(c, c, 114, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(c, c, 94, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inscribed square & rotated diamond (classic arcane seal)
+    ctx.strokeStyle = primaryHex;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(c - 64, c - 64, 128, 128);
+    ctx.save();
+    ctx.translate(c, c);
+    ctx.rotate(Math.PI / 4);
+    ctx.strokeRect(-64, -64, 128, 128);
+    ctx.restore();
+
+    // 8 pixel-rune notches between outer & inner rings
+    ctx.fillStyle = primaryHex;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const rx = Math.round(c + Math.cos(a) * 104);
+      const ry = Math.round(c + Math.sin(a) * 104);
+      ctx.fillRect(rx - 5, ry - 5, 10, 10);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(rx - 2, ry - 2, 4, 4);
+      ctx.fillStyle = primaryHex;
+    }
+
+    // Center subtle circle
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(c, c, 36, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -648,8 +1115,10 @@ export function updateWizard3DAnimation(
 
 /**
  * Builds the 360-degree 3D Pixel-Art Outdoor Duel Arena Stage with Studio IBL,
- * warm/cool lighting, extended stone terrain, duel runway, pedestals, obelisks,
- * distant horizon citadel, watchtowers, and floating pixel clouds.
+ * warm/cool lighting, stepped pixel sky dome, ashlar stone terrain, rune-frieze
+ * duel runway, compass medallion, casting circles, carved obelisk pillars with
+ * fluttering banners, grand multi-part arcane citadel, aqueduct curtain walls,
+ * flank watchtowers, stepped mountain peaks, cypress groves, and sculpted pixel clouds.
  */
 export function createArena3DStage(
   scene: THREE.Scene,
@@ -669,10 +1138,61 @@ export function createArena3DStage(
     materials.push(m);
     return m;
   };
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    textures.push(t);
+    return t;
+  };
 
-  // Bright retro sky & matching atmospheric horizon fog
-  scene.background = new THREE.Color('#f5f7fa');
-  scene.fog = new THREE.Fog('#f5f7fa', 34, 86);
+  // Bright azure daylight sky & distant horizon fog (smoothly transitions to Crimson/Cobalt when a player casts!)
+  const bgColor = new THREE.Color('#d6ebfa');
+  const fogInstance = new THREE.Fog('#d6ebfa', 54, 132);
+  scene.background = bgColor;
+  scene.fog = fogInstance;
+
+  // Stepped Pixel Sky Dome with smooth 3-way Day / P1 Crimson / P2 Cobalt shader crossfade
+  const skyTexDay = trackTex(createPixelSkyDomeTexture('day'));
+  const skyTexCrimson = trackTex(createPixelSkyDomeTexture('p1'));
+  const skyTexCobalt = trackTex(createPixelSkyDomeTexture('p2'));
+  const skyMat = trackMat(
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uTexDay: { value: skyTexDay },
+        uTexCrimson: { value: skyTexCrimson },
+        uTexCobalt: { value: skyTexCobalt },
+        uCrimsonMix: { value: 0 },
+        uCobaltMix: { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uTexDay;
+        uniform sampler2D uTexCrimson;
+        uniform sampler2D uTexCobalt;
+        uniform float uCrimsonMix;
+        uniform float uCobaltMix;
+        varying vec2 vUv;
+        void main() {
+          vec3 dayCol = texture2D(uTexDay, vUv).rgb;
+          vec3 crimCol = texture2D(uTexCrimson, vUv).rgb;
+          vec3 cobCol = texture2D(uTexCobalt, vUv).rgb;
+          float dayW = max(0.0, 1.0 - uCrimsonMix - uCobaltMix);
+          vec3 finalCol = dayCol * dayW + crimCol * uCrimsonMix + cobCol * uCobaltMix;
+          gl_FragColor = vec4(finalCol, 1.0);
+        }
+      `,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+    }),
+  );
+  const skyDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(96, 24, 16)), skyMat);
+  skyDome.renderOrder = -10;
+  group.add(skyDome);
 
   // Mandatory procedural RoomEnvironment for crisp metallic highlights on every device
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -680,20 +1200,20 @@ export function createArena3DStage(
   scene.environment = envTexture;
   pmrem.dispose();
 
-  // Warm/Cool 3-Point Outdoor Lighting Rig (1 shadow caster)
-  const hemiLight = new THREE.HemisphereLight('#eef5ff', '#cbd5e1', 1.15);
-  hemiLight.position.set(0, 24, 0);
+  // Balanced Warm/Cool 3-Point Outdoor Lighting Rig (preserves rich color saturation & crisp shadows)
+  const hemiLight = new THREE.HemisphereLight('#c8e2ff', '#a89680', 0.94);
+  hemiLight.position.set(0, 26, 0);
   group.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight('#fff6e8', 1.55);
-  keyLight.position.set(8, 18, 12);
+  const keyLight = new THREE.DirectionalLight('#fff1d4', 1.38);
+  keyLight.position.set(10, 19, 13);
   if (!isSoftwareGl) {
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 2;
-    keyLight.shadow.camera.far = 42;
-    keyLight.shadow.camera.left = -12;
-    keyLight.shadow.camera.right = 12;
+    keyLight.shadow.camera.far = 44;
+    keyLight.shadow.camera.left = -13;
+    keyLight.shadow.camera.right = 13;
     keyLight.shadow.camera.top = 10;
     keyLight.shadow.camera.bottom = -10;
     keyLight.shadow.bias = -0.0005;
@@ -701,13 +1221,12 @@ export function createArena3DStage(
   }
   group.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight('#dbeafe', 0.65);
-  rimLight.position.set(-10, 10, -14);
+  const rimLight = new THREE.DirectionalLight('#b7d5ff', 0.52);
+  rimLight.position.set(-11, 11, -15);
   group.add(rimLight);
 
-  // Extended outdoor stone courtyard floor (150 x 120, fades smoothly into horizon fog)
-  const groundTex = createGroundStoneTexture(renderer);
-  textures.push(groundTex);
+  // Extended outdoor warm travertine stone courtyard floor (184 x 136)
+  const groundTex = trackTex(createGroundStoneTexture(renderer));
   const groundMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: groundTex,
@@ -715,15 +1234,14 @@ export function createArena3DStage(
       metalness: 0.02,
     }),
   );
-  const groundMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(180, 130)), groundMat);
+  const groundMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(184, 136)), groundMat);
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.position.y = ARENA_3D_GROUND_Y;
   groundMesh.receiveShadow = true;
   group.add(groundMesh);
 
-  // Central Duel Runway Stone Strip (y = GROUND_Y + 0.015 with polygonOffset to avoid Z-fighting)
-  const runwayTex = createRunwayStripTexture(renderer);
-  textures.push(runwayTex);
+  // Central Carved Duel Runway Stone Strip (y = GROUND_Y + 0.015 with polygonOffset to avoid Z-fighting)
+  const runwayTex = trackTex(createRunwayStripTexture(renderer));
   const runwayMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: runwayTex,
@@ -734,170 +1252,1064 @@ export function createArena3DStage(
       polygonOffsetUnits: -1,
     }),
   );
-  const runwayMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(16, 4.6)), runwayMat);
+  const runwayMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(16.4, 4.8)), runwayMat);
   runwayMesh.rotation.x = -Math.PI / 2;
   runwayMesh.position.y = ARENA_3D_GROUND_Y + 0.015;
   runwayMesh.receiveShadow = true;
   group.add(runwayMesh);
 
-  // Center Clash Medallion Ring at X = 0
-  const medMat = trackMat(
+  // Warm sandstone & cool slate architectural materials for runway pillars & curbs
+  const stoneLightMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#c9bba3', roughness: 0.9, metalness: 0.04 }),
+  );
+  const stoneDarkMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#6b7280', roughness: 0.84, metalness: 0.1 }),
+  );
+  const stoneTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#3b4252', roughness: 0.68, metalness: 0.22 }),
+  );
+  const brickTex = trackTex(createStoneBrickTexture(renderer));
+  brickTex.repeat.set(1.5, 2.5);
+  const brickPillarMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: brickTex, roughness: 0.88, metalness: 0.05 }),
+  );
+
+  const thresholdGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.08, 4.9));
+  for (const side of [-1, 1] as const) {
+    const thresh = new THREE.Mesh(thresholdGeo, stoneTrimMat);
+    thresh.position.set(side * 8.35, ARENA_3D_GROUND_Y + 0.04, 0);
+    thresh.receiveShadow = true;
+    group.add(thresh);
+  }
+
+  // Center Carved Compass & Elemental Clash Medallion at X = 0
+  const medTex = trackTex(createClashMedallionTexture(renderer));
+  const medPlaneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: '#52525b',
-      roughness: 0.65,
-      metalness: 0.25,
+      map: medTex,
+      transparent: true,
+      roughness: 0.78,
+      metalness: 0.14,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     }),
   );
-  const centerRing = new THREE.Mesh(trackGeo(new THREE.RingGeometry(1.1, 1.38, 20)), medMat);
-  centerRing.rotation.x = -Math.PI / 2;
-  centerRing.position.set(0, ARENA_3D_GROUND_Y + 0.025, 0);
-  group.add(centerRing);
+  const centerMedallion = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.2, 3.2)), medPlaneMat);
+  centerMedallion.rotation.x = -Math.PI / 2;
+  centerMedallion.position.set(0, ARENA_3D_GROUND_Y + 0.024, 0);
+  centerMedallion.receiveShadow = true;
+  group.add(centerMedallion);
 
-  // Crimson & Cobalt Wizard Casting Pedestal Rings at X = ±9.0
-  const pedGeo = trackGeo(new THREE.RingGeometry(0.95, 1.24, 18));
+  // Crimson (P1) & Cobalt (P2) Runic Casting Circles at X = ±ARENA_3D_WIZARD_X
+  const p1CircleTex = trackTex(createCastingCircleTexture(renderer, '#dc2626', '#f87171'));
+  const p2CircleTex = trackTex(createCastingCircleTexture(renderer, '#2563eb', '#60a5fa'));
+  const castPlaneGeo = trackGeo(new THREE.PlaneGeometry(2.7, 2.7));
   const p1PedMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: '#dc2626', transparent: true, opacity: 0.72 }),
+    new THREE.MeshBasicMaterial({
+      map: p1CircleTex,
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
   );
   const p2PedMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: '#2563eb', transparent: true, opacity: 0.72 }),
+    new THREE.MeshBasicMaterial({
+      map: p2CircleTex,
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
   );
-  const p1Ped = new THREE.Mesh(pedGeo, p1PedMat);
+  const p1Ped = new THREE.Mesh(castPlaneGeo, p1PedMat);
   p1Ped.rotation.x = -Math.PI / 2;
   p1Ped.position.set(-ARENA_3D_WIZARD_X, ARENA_3D_GROUND_Y + 0.026, 0);
-  const p2Ped = new THREE.Mesh(pedGeo, p2PedMat);
+  const p2Ped = new THREE.Mesh(castPlaneGeo, p2PedMat);
   p2Ped.rotation.x = -Math.PI / 2;
   p2Ped.position.set(ARENA_3D_WIZARD_X, ARENA_3D_GROUND_Y + 0.026, 0);
   group.add(p1Ped, p2Ped);
 
-  // Runway Distance Stone Pillars (North side: taller obelisks; South side: low curb blocks so side view stays open)
-  const stoneLightMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#d4d6dc', roughness: 0.9, metalness: 0.04 }),
+  // 4 Low Corner Rune-Marker Stones framing each Casting Circle
+  const markerGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.14, 0.24));
+  for (const wx of [-ARENA_3D_WIZARD_X, ARENA_3D_WIZARD_X]) {
+    for (const dx of [-1.22, 1.22]) {
+      for (const dz of [-1.22, 1.22]) {
+        const mk = new THREE.Mesh(markerGeo, stoneTrimMat);
+        mk.position.set(wx + dx, ARENA_3D_GROUND_Y + 0.07, dz);
+        mk.receiveShadow = true;
+        group.add(mk);
+      }
+    }
+  }
+
+  // Animated handles updated subtly each frame
+  const animatedBanners: Array<{ mesh: THREE.Mesh; phase: number }> = [];
+  const animatedCrystals: Array<{ mesh: THREE.Mesh; baseY: number; phase: number }> = [];
+
+  // Composite Carved Rune Obelisk Pillars & Low Courtyard Balustrade along North (-Z) & South (+Z)
+  const bannerCrimsonMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#c82323', roughness: 0.8, metalness: 0.05, side: THREE.DoubleSide }),
   );
-  const stoneDarkMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.85, metalness: 0.08 }),
+  const bannerCobaltMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.8, metalness: 0.05, side: THREE.DoubleSide }),
   );
-  const stoneTrimMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#52525b', roughness: 0.7, metalness: 0.2 }),
+  const bannerGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.65, metalness: 0.22, side: THREE.DoubleSide }),
+  );
+  const insetSlateMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.78, metalness: 0.15 }),
+  );
+  const brassMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#d49b2a', roughness: 0.3, metalness: 0.76 }),
+  );
+  const crystalRedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#f87171',
+      emissive: '#dc2626',
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+      metalness: 0.18,
+      flatShading: true,
+    }),
+  );
+  const crystalBlueMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#60a5fa',
+      emissive: '#2563eb',
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+      metalness: 0.18,
+      flatShading: true,
+    }),
+  );
+  const crystalGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#fde68a',
+      emissive: '#f59e0b',
+      emissiveIntensity: 0.95,
+      roughness: 0.18,
+      metalness: 0.2,
+      flatShading: true,
+    }),
   );
 
-  const pillarXs = [-6.5, -3.25, 0, 3.25, 6.5];
-  const baseGeo = trackGeo(new THREE.BoxGeometry(0.95, 0.34, 0.95));
-  const shaftGeo = trackGeo(new THREE.BoxGeometry(0.62, 1.5, 0.62));
-  const capGeo = trackGeo(new THREE.BoxGeometry(0.84, 0.24, 0.84));
-  const southCurbGeo = trackGeo(new THREE.BoxGeometry(0.86, 0.28, 0.52));
+  const pillarXs = [-6.8, -3.4, 0, 3.4, 6.8];
+  const plinthLowGeo = trackGeo(new THREE.BoxGeometry(1.16, 0.22, 1.16));
+  const plinthMidGeo = trackGeo(new THREE.BoxGeometry(0.92, 0.2, 0.92));
+  const shaftGeo = trackGeo(new THREE.BoxGeometry(0.64, 1.56, 0.64));
+  const insetGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.96, 0.68));
+  const neckRingGeo = trackGeo(new THREE.BoxGeometry(0.78, 0.12, 0.78));
+  const capGeo = trackGeo(new THREE.BoxGeometry(0.94, 0.22, 0.94));
+  const finialPyGeo = trackGeo(new THREE.ConeGeometry(0.32, 0.42, 4));
+  const obeliskCrystalGeo = trackGeo(new THREE.OctahedronGeometry(0.18, 0));
+  const bannerPoleGeo = trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 0.62, 6));
+  const bannerClothGeo = trackGeo(new THREE.PlaneGeometry(0.46, 0.96));
+  bannerClothGeo.translate(0, -0.48, 0);
 
-  for (const px of pillarXs) {
+  const balustradeGeo = trackGeo(new THREE.BoxGeometry(2.65, 0.34, 0.32));
+  const balustradeCapGeo = trackGeo(new THREE.BoxGeometry(2.72, 0.08, 0.42));
+  const southCurbGeo = trackGeo(new THREE.BoxGeometry(0.88, 0.26, 0.52));
+  const southCapGeo = trackGeo(new THREE.BoxGeometry(0.96, 0.07, 0.58));
+  const southRailGeo = trackGeo(new THREE.BoxGeometry(2.62, 0.12, 0.22));
+
+  for (let idx = 0; idx < pillarXs.length; idx++) {
+    const px = pillarXs[idx];
     const isCenter = px === 0;
+    const isOuter = Math.abs(px) > 5;
+    const shaftScaleY = isCenter ? 1.42 : isOuter ? 1.12 : 0.98;
+    const shaftH = 1.56 * shaftScaleY;
+
     const pillar = new THREE.Group();
-    pillar.position.set(px, ARENA_3D_GROUND_Y, -4.1);
-    const base = new THREE.Mesh(baseGeo, stoneDarkMat);
-    base.position.y = 0.17;
-    base.castShadow = true;
-    base.receiveShadow = true;
-    const shaft = new THREE.Mesh(shaftGeo, stoneLightMat);
-    shaft.scale.y = isCenter ? 1.38 : 1.0;
-    shaft.position.y = 0.34 + (isCenter ? 1.03 : 0.75);
+    pillar.position.set(px, ARENA_3D_GROUND_Y, -4.35);
+
+    const pLow = new THREE.Mesh(plinthLowGeo, stoneTrimMat);
+    pLow.position.y = 0.11;
+    pLow.castShadow = true;
+    pLow.receiveShadow = true;
+
+    const pMid = new THREE.Mesh(plinthMidGeo, stoneLightMat);
+    pMid.position.y = 0.32;
+    pMid.castShadow = true;
+    pMid.receiveShadow = true;
+
+    const shaft = new THREE.Mesh(shaftGeo, brickPillarMat);
+    shaft.scale.y = shaftScaleY;
+    shaft.position.y = 0.42 + shaftH / 2;
     shaft.castShadow = true;
+    shaft.receiveShadow = true;
+
+    const inset = new THREE.Mesh(insetGeo, insetSlateMat);
+    inset.scale.y = shaftScaleY * 0.85;
+    inset.position.y = 0.42 + shaftH / 2;
+
+    const neck = new THREE.Mesh(neckRingGeo, brassMat);
+    neck.position.y = 0.42 + shaftH + 0.06;
+
     const cap = new THREE.Mesh(capGeo, stoneTrimMat);
-    cap.position.y = 0.34 + (isCenter ? 2.1 : 1.56);
-    pillar.add(base, shaft, cap);
+    cap.position.y = 0.42 + shaftH + 0.22;
+    cap.castShadow = true;
+
+    pillar.add(pLow, pMid, shaft, inset, neck, cap);
+
+    if (isCenter || isOuter) {
+      const cMat = isCenter ? crystalGoldMat : px < 0 ? crystalRedMat : crystalBlueMat;
+      const crystal = new THREE.Mesh(obeliskCrystalGeo, cMat);
+      const baseY = 0.42 + shaftH + 0.62;
+      crystal.position.y = baseY;
+      pillar.add(crystal);
+      animatedCrystals.push({ mesh: crystal, baseY, phase: idx * 1.4 });
+
+      const pole = new THREE.Mesh(bannerPoleGeo, brassMat);
+      pole.rotation.z = Math.PI / 2;
+      pole.position.set(0, 0.42 + shaftH - 0.14, 0.4);
+      const bMat = isCenter ? bannerGoldMat : px < 0 ? bannerCrimsonMat : bannerCobaltMat;
+      const cloth = new THREE.Mesh(bannerClothGeo, bMat);
+      cloth.position.set(0, 0.42 + shaftH - 0.16, 0.42);
+      pillar.add(pole, cloth);
+      animatedBanners.push({ mesh: cloth, phase: idx * 1.1 });
+    } else {
+      const finial = new THREE.Mesh(finialPyGeo, brassMat);
+      finial.rotation.y = Math.PI / 4;
+      finial.position.y = 0.42 + shaftH + 0.54;
+      pillar.add(finial);
+    }
+
     group.add(pillar);
 
-    // Low distance curb on the +Z flank (never obstructs camera)
+    // Connecting low stone terrace balustrade between north pillars
+    if (idx < pillarXs.length - 1) {
+      const midX = (px + pillarXs[idx + 1]) / 2;
+      const wall = new THREE.Mesh(balustradeGeo, stoneLightMat);
+      wall.position.set(midX, ARENA_3D_GROUND_Y + 0.17, -4.35);
+      wall.receiveShadow = true;
+      const wallCap = new THREE.Mesh(balustradeCapGeo, stoneTrimMat);
+      wallCap.position.set(midX, ARENA_3D_GROUND_Y + 0.38, -4.35);
+      wallCap.receiveShadow = true;
+      group.add(wall, wallCap);
+
+      // Subtle low floor coping along south edge (never blocks side camera)
+      const sRail = new THREE.Mesh(southRailGeo, stoneLightMat);
+      sRail.position.set(midX, ARENA_3D_GROUND_Y + 0.06, 4.35);
+      sRail.receiveShadow = true;
+      group.add(sRail);
+    }
+
+    // Sculpted low stone curb bollard on the +Z flank (keeps side view wide open)
     const curb = new THREE.Mesh(southCurbGeo, stoneDarkMat);
-    curb.position.set(px, ARENA_3D_GROUND_Y + 0.14, 4.1);
+    curb.position.set(px, ARENA_3D_GROUND_Y + 0.13, 4.35);
     curb.receiveShadow = true;
-    group.add(curb);
+    const curbCap = new THREE.Mesh(southCapGeo, stoneTrimMat);
+    curbCap.position.set(px, ARENA_3D_GROUND_Y + 0.295, 4.35);
+    group.add(curb, curbCap);
   }
 
-  // Distant Retro Pixel-Art Citadel + Flank Outpost Towers (North, West, East horizons for 360° camera shots)
-  const citadelMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#dce0e8', roughness: 0.94, metalness: 0.02 }),
+  // Grand Arcane Citadel Materials: Warm Sandstone Walls, Cool Slate Trim, Royal/Crimson/Cobalt Shingled Roofs, Stained Glass & Ivy
+  const citadelBrickTex = trackTex(
+    createStoneBrickTexture(renderer, '#c7b699', '#b6a385', '#a38f72', '#6f614e', '#dfd3bc'),
   );
-  const citadelShadowMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#c4cad6', roughness: 0.94, metalness: 0.02 }),
+  citadelBrickTex.repeat.set(2, 4);
+  const citadelMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: citadelBrickTex, roughness: 0.9, metalness: 0.03 }),
+  );
+  const citadelWarmStoneMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#bda98a', roughness: 0.9, metalness: 0.03 }),
+  );
+  const citadelPlinthMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#586070', roughness: 0.86, metalness: 0.08 }),
+  );
+  const citadelTrimSlateMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#475063', roughness: 0.82, metalness: 0.12 }),
+  );
+  const citadelOakMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#613c21', roughness: 0.88, metalness: 0.04 }),
+  );
+  const ironPortcullisMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#242933', roughness: 0.55, metalness: 0.45 }),
   );
 
-  const addTower = (x: number, z: number, w: number, h: number) => {
-    const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, w)), citadelMat);
-    body.position.set(x, ARENA_3D_GROUND_Y + h / 2, z);
-    const crown = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(w * 1.24, 0.7, w * 1.24)),
-      citadelShadowMat,
+  // Shingled Roof Materials (Royal Slate-Blue Keep, Crimson West Wing, Cobalt East Wing)
+  const royalRoofTex = trackTex(createRoofTileTexture(renderer, '#2c4c7e', '#4670ad', '#192f52'));
+  const crimsonRoofTex = trackTex(createRoofTileTexture(renderer, '#9f2a2a', '#c84747', '#611717'));
+  const cobaltRoofTex = trackTex(createRoofTileTexture(renderer, '#204ba0', '#3d72d1', '#122c63'));
+  const royalRoofMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: royalRoofTex, roughness: 0.72, metalness: 0.08, flatShading: true }),
+  );
+  const crimsonRoofMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: crimsonRoofTex, roughness: 0.72, metalness: 0.08, flatShading: true }),
+  );
+  const cobaltRoofMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: cobaltRoofTex, roughness: 0.72, metalness: 0.08, flatShading: true }),
+  );
+
+  const windowDarkMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#1e2636', roughness: 0.9, metalness: 0.08 }),
+  );
+  const stainedGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#f59e0b',
+      emissive: '#d97706',
+      emissiveIntensity: 0.55,
+      roughness: 0.35,
+      metalness: 0.15,
+    }),
+  );
+  const stainedTealMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#0284c7',
+      emissiveIntensity: 0.45,
+      roughness: 0.35,
+      metalness: 0.15,
+    }),
+  );
+  const lanternGlowMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: '#fde047' }),
+  );
+  const ivyMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#3b7349', roughness: 0.92, metalness: 0.02 }),
+  );
+
+  // Reusable architectural accent geometries
+  const merlonGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.44, 0.36));
+  const slitGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.92, 0.14));
+  const slitFrameGeo = trackGeo(new THREE.BoxGeometry(0.48, 1.08, 0.1));
+  const spireFlagGeo = trackGeo(new THREE.PlaneGeometry(1.15, 0.44));
+  spireFlagGeo.translate(0.58, 0, 0);
+  const wallTapestryGeo = trackGeo(new THREE.PlaneGeometry(0.76, 2.35));
+  wallTapestryGeo.translate(0, -1.175, 0);
+  const goldFinialOrbGeo = trackGeo(new THREE.OctahedronGeometry(0.18, 0));
+
+  type RoofTheme = 'royal' | 'crimson' | 'cobalt';
+
+  const addDetailedTower = (
+    x: number,
+    z: number,
+    w: number,
+    h: number,
+    opts?: {
+      spire?: boolean;
+      spireHeight?: number;
+      roofTheme?: RoofTheme;
+      bannerColor?: 'crimson' | 'cobalt' | 'gold';
+      tapestry?: 'crimson' | 'cobalt' | 'gold';
+      stainedGlass?: boolean;
+    },
+  ) => {
+    const tower = new THREE.Group();
+    tower.position.set(x, ARENA_3D_GROUND_Y, z);
+
+    // Flared dark-slate stone foundation plinth
+    const base = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(w * 1.2, 1.15, w * 1.2)),
+      citadelPlinthMat,
     );
-    crown.position.set(x, ARENA_3D_GROUND_Y + h + 0.35, z);
-    group.add(body, crown);
+    base.position.y = 0.575;
+    tower.add(base);
+
+    // Warm sandstone masonry shaft
+    const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, w)), citadelMat);
+    body.position.y = h / 2;
+    tower.add(body);
+
+    // Contrasting vertical corner stone quoins on front corners for crisp silhouette detail
+    const quoinGeo = trackGeo(new THREE.BoxGeometry(0.24, h - 0.6, 0.24));
+    for (const qx of [-w / 2, w / 2]) {
+      for (const qz of [-w / 2, w / 2]) {
+        const q = new THREE.Mesh(quoinGeo, citadelPlinthMat);
+        q.position.set(qx, h / 2 + 0.1, qz);
+        tower.add(q);
+      }
+    }
+
+    // Mid-height slate & gold string-course molding
+    const band = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(w * 1.1, 0.3, w * 1.1)),
+      citadelTrimSlateMat,
+    );
+    band.position.y = h * 0.54;
+    tower.add(band);
+
+    const goldBand = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(w * 1.12, 0.12, w * 1.12)),
+      brassMat,
+    );
+    goldBand.position.y = h * 0.54 + 0.2;
+    tower.add(goldBand);
+
+    // Corbelled dark-slate parapet gallery
+    const crownW = w * 1.26;
+    const crown = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(crownW, 0.65, crownW)),
+      citadelTrimSlateMat,
+    );
+    crown.position.y = h + 0.325;
+    tower.add(crown);
+
+    // Warm sandstone battlement merlons contrasting against dark parapet
+    const merlonY = h + 0.86;
+    const halfC = crownW / 2 - 0.2;
+    const mOffsets = [-halfC, 0, halfC];
+    for (const ox of mOffsets) {
+      const mf = new THREE.Mesh(merlonGeo, citadelWarmStoneMat);
+      mf.position.set(ox, merlonY, halfC);
+      const mb = new THREE.Mesh(merlonGeo, citadelWarmStoneMat);
+      mb.position.set(ox, merlonY, -halfC);
+      tower.add(mf, mb);
+    }
+    const ml = new THREE.Mesh(merlonGeo, citadelWarmStoneMat);
+    ml.position.set(-halfC, merlonY, 0);
+    const mr = new THREE.Mesh(merlonGeo, citadelWarmStoneMat);
+    mr.position.set(halfC, merlonY, 0);
+    tower.add(ml, mr);
+
+    // Framed dark arched arrow-slit windows (or glowing stained-glass windows on primary towers)
+    const upperWinMat = opts?.stainedGlass
+      ? opts.roofTheme === 'cobalt'
+        ? stainedTealMat
+        : stainedGoldMat
+      : windowDarkMat;
+    for (let wi = 0; wi < 2; wi++) {
+      const wy = wi === 0 ? h * 0.34 : h * 0.75;
+      const wMat = wi === 1 ? upperWinMat : windowDarkMat;
+      const frameF = new THREE.Mesh(slitFrameGeo, citadelTrimSlateMat);
+      frameF.position.set(0, wy, w / 2 + 0.01);
+      const wf = new THREE.Mesh(slitGeo, wMat);
+      wf.position.set(0, wy, w / 2 + 0.04);
+      const wb = new THREE.Mesh(slitGeo, wMat);
+      wb.position.set(0, wy, -(w / 2 + 0.04));
+      tower.add(frameF, wf, wb);
+    }
+
+    // Optional long vertical faction tapestry draped on the tower front face
+    if (opts?.tapestry) {
+      const tMat =
+        opts.tapestry === 'crimson'
+          ? bannerCrimsonMat
+          : opts.tapestry === 'cobalt'
+            ? bannerCobaltMat
+            : bannerGoldMat;
+      const rod = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.96, 0.1, 0.14)),
+        brassMat,
+      );
+      rod.position.set(0, h * 0.56, w / 2 + 0.12);
+      const tap = new THREE.Mesh(wallTapestryGeo, tMat);
+      tap.position.set(0, h * 0.55, w / 2 + 0.15);
+      tower.add(rod, tap);
+      animatedBanners.push({ mesh: tap, phase: x * 0.4 + 0.7 });
+    }
+
+    // Shingled Pointed Spire Roof + Gold Finial Orb + Mast + Fluttering Pennant
+    if (opts?.spire !== false) {
+      const sh = opts?.spireHeight ?? w * 1.4;
+      const rMat =
+        opts?.roofTheme === 'crimson'
+          ? crimsonRoofMat
+          : opts?.roofTheme === 'cobalt'
+            ? cobaltRoofMat
+            : royalRoofMat;
+      const spire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(w * 0.84, sh, 4)), rMat);
+      spire.rotation.y = Math.PI / 4;
+      spire.position.y = h + 0.65 + sh / 2;
+      tower.add(spire);
+
+      const orb = new THREE.Mesh(goldFinialOrbGeo, brassMat);
+      orb.position.y = h + 0.65 + sh + 0.06;
+      tower.add(orb);
+
+      const mast = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.04, 0.055, 1.45, 6)),
+        ironPortcullisMat,
+      );
+      mast.position.y = h + 0.65 + sh + 0.72;
+      tower.add(mast);
+
+      if (opts?.bannerColor) {
+        const fMat =
+          opts.bannerColor === 'crimson'
+            ? bannerCrimsonMat
+            : opts.bannerColor === 'cobalt'
+              ? bannerCobaltMat
+              : bannerGoldMat;
+        const flag = new THREE.Mesh(spireFlagGeo, fMat);
+        flag.position.set(0.03, h + 0.65 + sh + 1.18, 0);
+        tower.add(flag);
+        animatedBanners.push({ mesh: flag, phase: x * 0.3 + z * 0.2 });
+      }
+    }
+
+    group.add(tower);
   };
 
-  // Grand central north citadel
-  addTower(-3.2, -21, 2.2, 8.2);
-  addTower(3.2, -21, 2.2, 7.6);
-  const keepWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.6, 5.2, 2.4)), citadelMat);
-  keepWall.position.set(0, ARENA_3D_GROUND_Y + 2.6, -21.2);
-  const keepGate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.8, 3.0, 2.55)), citadelShadowMat);
-  keepGate.position.set(0, ARENA_3D_GROUND_Y + 1.5, -21.15);
-  group.add(keepWall, keepGate);
+  // Grand Central North Citadel: Royal-Blue High Spire Keep + Crimson/Cobalt Gatehouse Towers + Oak Portcullis Gate
+  addDetailedTower(0, -25.2, 3.6, 11.4, {
+    spire: true,
+    spireHeight: 5.2,
+    roofTheme: 'royal',
+    bannerColor: 'gold',
+    tapestry: 'gold',
+    stainedGlass: true,
+  });
+  addDetailedTower(-3.6, -21.0, 2.45, 8.6, {
+    spire: true,
+    spireHeight: 3.4,
+    roofTheme: 'crimson',
+    bannerColor: 'crimson',
+    tapestry: 'crimson',
+    stainedGlass: true,
+  });
+  addDetailedTower(3.6, -21.0, 2.45, 8.6, {
+    spire: true,
+    spireHeight: 3.4,
+    roofTheme: 'cobalt',
+    bannerColor: 'cobalt',
+    tapestry: 'cobalt',
+    stainedGlass: true,
+  });
 
-  // Flank horizon watchtowers (visible during over-the-shoulder & target-front shots!)
-  addTower(-12.5, -17, 2.0, 6.2);
-  addTower(12.5, -17, 2.0, 6.2);
-  addTower(-18.5, -3.5, 2.4, 7.0);
-  addTower(-18.5, 3.5, 2.4, 6.4);
-  addTower(18.5, -3.5, 2.4, 7.0);
-  addTower(18.5, 3.5, 2.4, 6.4);
+  // Main Citadel Keep Curtain Wall + Dark Slate Parapet + Sandstone Battlements
+  const keepWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.2, 5.5, 2.5)), citadelMat);
+  keepWall.position.set(0, ARENA_3D_GROUND_Y + 2.75, -21.2);
+  group.add(keepWall);
 
-  // Low rolling distant pixel-block ridges along far perimeter
-  const ridgeGeo = trackGeo(new THREE.BoxGeometry(12, 2.2, 5));
-  const ridgePositions: Array<[number, number, number]> = [
-    [-22, -26, 1.4],
-    [0, -30, 1.8],
-    [22, -26, 1.5],
-    [-30, -14, 1.3],
-    [30, -14, 1.3],
-  ];
-  for (const [rx, rz, sy] of ridgePositions) {
-    const ridge = new THREE.Mesh(ridgeGeo, citadelShadowMat);
-    ridge.position.set(rx, ARENA_3D_GROUND_Y + 1.1 * sy, rz);
-    ridge.scale.set(1, sy, 1);
-    group.add(ridge);
+  const keepBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.4, 0.9, 2.75)), citadelPlinthMat);
+  keepBase.position.set(0, ARENA_3D_GROUND_Y + 0.45, -21.2);
+  group.add(keepBase);
+
+  const keepParapet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.4, 0.48, 2.8)), citadelTrimSlateMat);
+  keepParapet.position.set(0, ARENA_3D_GROUND_Y + 5.65, -21.2);
+  group.add(keepParapet);
+
+  const keepGoldTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.45, 0.12, 2.86)), brassMat);
+  keepGoldTrim.position.set(0, ARENA_3D_GROUND_Y + 5.38, -21.2);
+  group.add(keepGoldTrim);
+
+  for (const mx of [-1.8, -0.9, 0, 0.9, 1.8]) {
+    const km = new THREE.Mesh(merlonGeo, citadelWarmStoneMat);
+    km.position.set(mx, ARENA_3D_GROUND_Y + 6.1, -20.02);
+    group.add(km);
   }
 
-  // Floating 3D Retro Pixel Clouds
-  const clouds = new THREE.Group();
-  const cloudMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: '#e6e9ef', transparent: true, opacity: 0.9 }),
+  // Grand Gatehouse Archway + Warm Oak Timber Doors + Wrought-Iron Portcullis + Gold Keystone + Glowing Sconces
+  const gateFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.55, 3.6, 2.68)), citadelTrimSlateMat);
+  gateFrame.position.set(0, ARENA_3D_GROUND_Y + 1.8, -21.15);
+  const gateDoors = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.88, 3.05, 2.74)), citadelOakMat);
+  gateDoors.position.set(0, ARENA_3D_GROUND_Y + 1.52, -21.12);
+  const gateKeystone = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.48, 0.25)), brassMat);
+  gateKeystone.position.set(0, ARENA_3D_GROUND_Y + 3.45, -19.74);
+  group.add(gateFrame, gateDoors, gateKeystone);
+
+  // Portcullis iron lattice bars across the oak doors
+  const barGeo = trackGeo(new THREE.BoxGeometry(0.09, 1.55, 0.1));
+  for (const bx of [-0.6, -0.2, 0.2, 0.6]) {
+    const bar = new THREE.Mesh(barGeo, ironPortcullisMat);
+    bar.position.set(bx, ARENA_3D_GROUND_Y + 2.25, -19.72);
+    group.add(bar);
+  }
+  const crossBarGeo = trackGeo(new THREE.BoxGeometry(1.85, 0.09, 0.1));
+  for (const by of [1.85, 2.45]) {
+    const cb = new THREE.Mesh(crossBarGeo, ironPortcullisMat);
+    cb.position.set(0, ARENA_3D_GROUND_Y + by, -19.72);
+    group.add(cb);
+  }
+  // Twin Glowing Amber Gatehouse Lanterns in iron cages
+  const lanternCageGeo = trackGeo(new THREE.BoxGeometry(0.34, 0.44, 0.34));
+  const lanternGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.32, 0.36));
+  for (const lx of [-1.52, 1.52]) {
+    const cage = new THREE.Mesh(lanternCageGeo, ironPortcullisMat);
+    cage.position.set(lx, ARENA_3D_GROUND_Y + 2.45, -19.76);
+    const lantern = new THREE.Mesh(lanternGeo, lanternGlowMat);
+    lantern.position.set(lx, ARENA_3D_GROUND_Y + 2.45, -19.75);
+    group.add(cage, lantern);
+  }
+
+  // Sweeping Arched Side Curtain Walls / Aqueduct with Creeping Green Ivy
+  const sideWallGeo = trackGeo(new THREE.BoxGeometry(8.4, 3.8, 1.45));
+  const archCutGeo = trackGeo(new THREE.BoxGeometry(1.3, 1.95, 1.54));
+  const ivyPatchGeo = trackGeo(new THREE.BoxGeometry(1.1, 1.45, 0.18));
+  for (const side of [-1, 1] as const) {
+    const wallGroup = new THREE.Group();
+    wallGroup.position.set(side * 8.5, ARENA_3D_GROUND_Y, -19.2);
+    wallGroup.rotation.y = side * -0.26;
+    const sw = new THREE.Mesh(sideWallGeo, citadelMat);
+    sw.position.y = 1.9;
+    const swBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.5, 0.72, 1.65)), citadelPlinthMat);
+    swBase.position.y = 0.36;
+    const swTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.55, 0.38, 1.68)), citadelTrimSlateMat);
+    swTop.position.y = 3.92;
+    wallGroup.add(sw, swBase, swTop);
+    for (const ax of [-2.4, 0, 2.4]) {
+      const arch = new THREE.Mesh(archCutGeo, windowDarkMat);
+      arch.position.set(ax, 1.05, 0);
+      const bm = new THREE.Mesh(merlonGeo, citadelWarmStoneMat);
+      bm.position.set(ax, 4.32, 0.58);
+      wallGroup.add(arch, bm);
+    }
+    // Organic lush green ivy creeping up lower masonry piers
+    const ivy1 = new THREE.Mesh(ivyPatchGeo, ivyMat);
+    ivy1.position.set(-1.2, 1.1, 0.78);
+    const ivy2 = new THREE.Mesh(ivyPatchGeo, ivyMat);
+    ivy2.scale.set(0.8, 1.25, 1);
+    ivy2.position.set(1.3, 1.25, 0.78);
+    wallGroup.add(ivy1, ivy2);
+    group.add(wallGroup);
+  }
+
+  // Flank Horizon Watchtowers (North-West Crimson, North-East Cobalt, West & East Outposts)
+  addDetailedTower(-13.4, -17.4, 2.2, 6.8, {
+    spire: true,
+    spireHeight: 2.9,
+    roofTheme: 'crimson',
+    bannerColor: 'crimson',
+    stainedGlass: true,
+  });
+  addDetailedTower(13.4, -17.4, 2.2, 6.8, {
+    spire: true,
+    spireHeight: 2.9,
+    roofTheme: 'cobalt',
+    bannerColor: 'cobalt',
+    stainedGlass: true,
+  });
+
+  // West (P1 Crimson) & East (P2 Cobalt) Twin Gatehouse Outposts with connecting arched bridge walls
+  addDetailedTower(-19.2, -3.8, 2.45, 7.5, {
+    spire: true,
+    spireHeight: 3.1,
+    roofTheme: 'crimson',
+    bannerColor: 'crimson',
+    tapestry: 'crimson',
+  });
+  addDetailedTower(-19.2, 3.8, 2.45, 6.9, {
+    spire: true,
+    spireHeight: 2.8,
+    roofTheme: 'royal',
+  });
+  const westWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 4.1, 6.4)), citadelMat);
+  westWall.position.set(-19.2, ARENA_3D_GROUND_Y + 2.05, 0);
+  const westCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.8, 0.36, 6.5)), citadelTrimSlateMat);
+  westCap.position.set(-19.2, ARENA_3D_GROUND_Y + 4.25, 0);
+  const westGate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.74, 2.5, 2.1)), citadelOakMat);
+  westGate.position.set(-19.2, ARENA_3D_GROUND_Y + 1.25, 0);
+  group.add(westWall, westCap, westGate);
+
+  addDetailedTower(19.2, -3.8, 2.45, 7.5, {
+    spire: true,
+    spireHeight: 3.1,
+    roofTheme: 'cobalt',
+    bannerColor: 'cobalt',
+    tapestry: 'cobalt',
+  });
+  addDetailedTower(19.2, 3.8, 2.45, 6.9, {
+    spire: true,
+    spireHeight: 2.8,
+    roofTheme: 'royal',
+  });
+  const eastWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 4.1, 6.4)), citadelMat);
+  eastWall.position.set(19.2, ARENA_3D_GROUND_Y + 2.05, 0);
+  const eastCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.8, 0.36, 6.5)), citadelTrimSlateMat);
+  eastCap.position.set(19.2, ARENA_3D_GROUND_Y + 4.25, 0);
+  const eastGate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.74, 2.5, 2.1)), citadelOakMat);
+  eastGate.position.set(19.2, ARENA_3D_GROUND_Y + 1.25, 0);
+  group.add(eastWall, eastCap, eastGate);
+
+  // Layered Stepped Landscape: Sunlit Meadow-Green Foothills + Misty Blue-Slate Alpine Mountain Peaks
+  const hillMeadowMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#789e69', roughness: 0.94, metalness: 0.01 }),
   );
-  const cloudCenters: Array<[number, number, number, number]> = [
-    [-16, 7.8, -22, 1.1],
-    [-5, 9.4, -26, 1.25],
-    [7, 8.2, -24, 1.05],
-    [18, 9.6, -21, 1.15],
-    [-22, 8.4, 4, 0.95],
-    [22, 8.4, 4, 0.95],
+  const hillMeadowHighMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#8db27b', roughness: 0.94, metalness: 0.01 }),
+  );
+  const hillRockBaseMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#9c9282', roughness: 0.94, metalness: 0.02 }),
+  );
+  const alpineMidMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#7c94b8', roughness: 0.94, metalness: 0.01 }),
+  );
+  const alpineHighMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#91a8ca', roughness: 0.94, metalness: 0.01 }),
+  );
+  const snowCapMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#f3f7fc', roughness: 0.88, metalness: 0.01 }),
+  );
+
+  const addSteppedPeak = (
+    x: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    far: boolean,
+  ) => {
+    const g = new THREE.Group();
+    g.position.set(x, ARENA_3D_GROUND_Y, z);
+
+    const tier1 = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(w, h * 0.42, d)),
+      far ? alpineMidMat : hillRockBaseMat,
+    );
+    tier1.position.y = h * 0.21;
+    const tier2 = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(w * 0.72, h * 0.36, d * 0.76)),
+      far ? alpineHighMat : hillMeadowMat,
+    );
+    tier2.position.y = h * 0.42 + h * 0.18;
+    const tier3 = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(w * 0.42, h * 0.24, d * 0.48)),
+      far ? snowCapMat : hillMeadowHighMat,
+    );
+    tier3.position.y = h * 0.78 + h * 0.12;
+    g.add(tier1, tier2, tier3);
+    group.add(g);
+  };
+
+  // Near lush green terraced foothills
+  addSteppedPeak(-23, -24, 15, 5.4, 7, false);
+  addSteppedPeak(-8.5, -28, 13, 6.2, 7, false);
+  addSteppedPeak(9.5, -28, 14, 6.0, 7, false);
+  addSteppedPeak(23, -24, 15, 5.6, 7, false);
+  addSteppedPeak(-31, -13, 12, 5.0, 10, false);
+  addSteppedPeak(31, -13, 12, 5.2, 10, false);
+  addSteppedPeak(-30, 12, 12, 4.4, 10, false);
+  addSteppedPeak(30, 12, 12, 4.4, 10, false);
+
+  // Far towering snow-capped alpine peaks in cool atmospheric blue-slate
+  addSteppedPeak(-34, -38, 22, 13.0, 11, true);
+  addSteppedPeak(-14, -42, 20, 14.8, 11, true);
+  addSteppedPeak(12, -43, 22, 15.6, 12, true);
+  addSteppedPeak(34, -37, 20, 12.6, 11, true);
+  addSteppedPeak(0, -47, 18, 14.0, 10, true);
+  addSteppedPeak(-42, -4, 14, 10.8, 18, true);
+  addSteppedPeak(42, -4, 14, 10.8, 18, true);
+
+  // Instanced Rich Forest-Green Pixel Cypress & Pine Trees framing the Citadel & Foothills
+  const treeCoords: Array<[number, number, number]> = [
+    [-10.2, -11.5, 1.0],
+    [-11.8, -12.6, 0.85],
+    [-15.8, -14.2, 1.15],
+    [-17.4, -12.4, 0.92],
+    [-15.2, -9.8, 0.88],
+    [-8.6, -15.4, 1.08],
+    [-6.2, -16.8, 0.9],
+    [6.4, -16.6, 0.96],
+    [8.8, -15.0, 1.12],
+    [10.8, -11.8, 0.94],
+    [12.2, -13.0, 0.86],
+    [15.6, -14.0, 1.16],
+    [17.2, -12.0, 0.92],
+    [15.0, -9.6, 0.84],
+    [-15.6, -6.4, 1.05],
+    [-16.4, 6.8, 0.98],
+    [-14.2, 9.2, 0.86],
+    [15.6, -6.4, 1.04],
+    [16.4, 6.8, 0.95],
+    [14.2, 9.2, 0.88],
+    [-21.0, -10.5, 1.2],
+    [21.0, -10.5, 1.18],
+    [-22.5, -16.2, 1.1],
+    [22.5, -16.2, 1.12],
   ];
-  const cloudMainGeo = trackGeo(new THREE.BoxGeometry(5.2, 1.0, 2.0));
-  const cloudTopGeo = trackGeo(new THREE.BoxGeometry(3.0, 0.85, 1.6));
-  for (const [cx, cy, cz, sc] of cloudCenters) {
+
+  const trunkGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.72, 0.24));
+  const trunkMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#5c3c24', roughness: 0.95, metalness: 0.0 }),
+  );
+  const foliageLowGeo = trackGeo(new THREE.BoxGeometry(1.08, 1.18, 1.08));
+  const foliageTopGeo = trackGeo(new THREE.BoxGeometry(0.68, 1.18, 0.68));
+  const foliageMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, metalness: 0.02 }),
+  );
+
+  const treeCount = treeCoords.length;
+  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+  const folLowInst = new THREE.InstancedMesh(foliageLowGeo, foliageMat, treeCount);
+  const folTopInst = new THREE.InstancedMesh(foliageTopGeo, foliageMat, treeCount);
+
+  const dummy = new THREE.Object3D();
+  const tintColor = new THREE.Color();
+  const foliageShades = ['#2f6b47', '#3c7e54', '#265a3c', '#488d5f'];
+
+  for (let i = 0; i < treeCount; i++) {
+    const [tx, tz, sc] = treeCoords[i];
+    const yaw = ((i * 37) % 10) * 0.14;
+
+    dummy.position.set(tx, ARENA_3D_GROUND_Y + 0.36 * sc, tz);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(sc, sc, sc);
+    dummy.updateMatrix();
+    trunkInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(tx, ARENA_3D_GROUND_Y + (0.68 + 0.56) * sc, tz);
+    dummy.updateMatrix();
+    folLowInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(tx, ARENA_3D_GROUND_Y + (0.68 + 1.48) * sc, tz);
+    dummy.updateMatrix();
+    folTopInst.setMatrixAt(i, dummy.matrix);
+
+    tintColor.set(foliageShades[i % foliageShades.length]);
+    folLowInst.setColorAt(i, tintColor);
+    tintColor.offsetHSL(0, 0.02, 0.06);
+    folTopInst.setColorAt(i, tintColor);
+  }
+  trunkInst.instanceMatrix.needsUpdate = true;
+  folLowInst.instanceMatrix.needsUpdate = true;
+  folTopInst.instanceMatrix.needsUpdate = true;
+  if (folLowInst.instanceColor) folLowInst.instanceColor.needsUpdate = true;
+  if (folTopInst.instanceColor) folTopInst.instanceColor.needsUpdate = true;
+  trunkInst.computeBoundingSphere();
+  folLowInst.computeBoundingSphere();
+  folTopInst.computeBoundingSphere();
+  group.add(trunkInst, folLowInst, folTopInst);
+
+  // Sculpted Multi-Tier 3D Retro Pixel Clouds with Continuous Ambient Drift & Distinct Complementary Shades
+  const clouds = new THREE.Group();
+  const cloudTopMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.96 }),
+  );
+  const cloudShadeMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: '#bfd9f5', transparent: true, opacity: 0.94 }),
+  );
+  // [startX, baseY, z, scale, driftSpeedX, bobPhase]
+  const cloudSpecs: Array<[number, number, number, number, number, number]> = [
+    [-34, 9.2, -27, 1.18, 0.52, 0.4],
+    [-21, 8.8, -24, 1.15, 0.64, 1.1],
+    [-9, 10.8, -28, 1.32, 0.46, 2.2],
+    [4, 9.4, -26, 1.08, 0.58, 3.0],
+    [16, 11.0, -23, 1.24, 0.42, 4.1],
+    [27, 8.6, -20, 0.98, 0.72, 5.2],
+    [38, 10.2, -25, 1.12, 0.5, 0.9],
+    [-26, 9.0, 5, 0.96, 0.68, 2.6],
+    [2, 11.4, -34, 1.42, 0.36, 3.7],
+    [24, 8.9, 6, 0.95, 0.62, 4.9],
+  ];
+  const cloudBellyGeo = trackGeo(new THREE.BoxGeometry(5.8, 0.55, 2.0));
+  const cloudMidGeo = trackGeo(new THREE.BoxGeometry(4.8, 0.85, 1.9));
+  const cloudCrownGeo = trackGeo(new THREE.BoxGeometry(2.6, 0.85, 1.55));
+  const cloudPuffGeo = trackGeo(new THREE.BoxGeometry(1.7, 0.65, 1.45));
+
+  const driftingClouds: Array<{
+    group: THREE.Group;
+    startX: number;
+    baseY: number;
+    z: number;
+    speed: number;
+    phase: number;
+  }> = [];
+
+  for (let i = 0; i < cloudSpecs.length; i++) {
+    const [cx, cy, cz, sc, speed, phase] = cloudSpecs[i];
     const c = new THREE.Group();
-    const b1 = new THREE.Mesh(cloudMainGeo, cloudMat);
-    const b2 = new THREE.Mesh(cloudTopGeo, cloudMat);
-    b2.position.y = 0.85;
-    c.add(b1, b2);
+    const belly = new THREE.Mesh(cloudBellyGeo, cloudShadeMat);
+    belly.position.y = -0.32;
+    const mid = new THREE.Mesh(cloudMidGeo, cloudTopMat);
+    mid.position.y = 0.22;
+    const crown = new THREE.Mesh(cloudCrownGeo, cloudTopMat);
+    crown.position.set(i % 2 === 0 ? -0.35 : 0.35, 0.92, 0);
+    const sidePuff = new THREE.Mesh(cloudPuffGeo, cloudTopMat);
+    sidePuff.position.set(i % 2 === 0 ? 1.45 : -1.45, 0.64, 0.08);
+    c.add(belly, mid, crown, sidePuff);
     c.position.set(cx, cy, cz);
     c.scale.setScalar(sc);
     clouds.add(c);
+    driftingClouds.push({ group: c, startX: cx, baseY: cy, z: cz, speed, phase });
   }
   group.add(clouds);
 
+  // Expanded Flocks of Gliding & Flapping Sky Birds with Adaptive Sky-Contrast Colors
+  const birdsGroup = new THREE.Group();
+  const birdWingGeo = trackGeo(new THREE.BoxGeometry(0.34, 0.055, 0.13));
+  const birdBodyGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.08, 0.26));
+  const birdMat = trackMat(new THREE.MeshBasicMaterial({ color: '#1e293b' }));
+  const birds: Array<{
+    root: THREE.Group;
+    leftW: THREE.Mesh;
+    rightW: THREE.Mesh;
+    centerX: number;
+    centerZ: number;
+    radiusX: number;
+    radiusZ: number;
+    baseY: number;
+    speed: number;
+    phase: number;
+    flapRate: number;
+  }> = [];
+
+  const birdSeeds: Array<[number, number, number, number, number, number, number, number]> = [
+    // Flock 1: Circling high around the Grand Citadel spires
+    [0, -20.5, 5.8, 2.8, 6.4, 0.24, 0.2, 1.0],
+    [0.8, -21.0, 6.8, 3.2, 7.1, 0.25, 0.9, 0.92],
+    [-0.6, -20.0, 7.8, 3.6, 6.8, 0.23, 1.65, 1.08],
+    [0.4, -22.0, 9.2, 4.1, 7.8, 0.21, 2.5, 0.95],
+    [-1.2, -19.5, 10.4, 4.4, 8.3, 0.2, 3.4, 1.15],
+    // Flock 2: Mid-sky sweeping above the arena & flank watchtowers
+    [-9.5, -13.5, 8.5, 4.2, 5.6, 0.28, 0.5, 1.12],
+    [-8.4, -14.2, 9.1, 4.4, 6.1, 0.28, 0.85, 0.96],
+    [-10.2, -13.0, 8.8, 4.0, 5.9, 0.28, 1.15, 0.88],
+    [9.8, -14.0, 8.6, 4.2, 6.0, -0.26, 2.1, 1.1],
+    [10.8, -14.8, 9.2, 4.5, 6.5, -0.26, 2.45, 0.94],
+    [8.9, -13.4, 8.2, 3.9, 5.7, -0.26, 2.75, 0.9],
+    // Flock 3: Wide high-altitude gliders sweeping across the full sky dome
+    [0, -15.5, 18.5, 7.5, 9.4, 0.16, 0.4, 1.28],
+    [0, -16.5, 19.8, 8.0, 10.1, 0.16, 1.2, 1.18],
+    [0, -14.8, 17.2, 6.8, 8.9, -0.17, 4.0, 1.22],
+  ];
+
+  for (let i = 0; i < birdSeeds.length; i++) {
+    const [centerX, centerZ, radiusX, radiusZ, baseY, speed, phase, sc] = birdSeeds[i];
+    const bRoot = new THREE.Group();
+    const body = new THREE.Mesh(birdBodyGeo, birdMat);
+    const lw = new THREE.Mesh(birdWingGeo, birdMat);
+    lw.position.x = -0.17;
+    const rw = new THREE.Mesh(birdWingGeo, birdMat);
+    rw.position.x = 0.17;
+    bRoot.add(body, lw, rw);
+    bRoot.scale.setScalar(sc);
+    birdsGroup.add(bRoot);
+    birds.push({
+      root: bRoot,
+      leftW: lw,
+      rightW: rw,
+      centerX,
+      centerZ,
+      radiusX,
+      radiusZ,
+      baseY,
+      speed,
+      phase,
+      flapRate: 6.2 + (i % 4) * 0.75,
+    });
+  }
+  group.add(birdsGroup);
+
   scene.add(group);
+
+  // Pre-allocated theme colors for smooth, GC-free sky / cloud / bird / light transitions
+  const cDayBg = new THREE.Color('#d6ebfa');
+  const cP1Bg = new THREE.Color('#f4a89d');
+  const cP2Bg = new THREE.Color('#8cb8f5');
+
+  const cDayHemi = new THREE.Color('#c8e2ff');
+  const cP1Hemi = new THREE.Color('#ffbfb3');
+  const cP2Hemi = new THREE.Color('#96c2ff');
+
+  const cDayRim = new THREE.Color('#b7d5ff');
+  const cP1Rim = new THREE.Color('#ff7b72');
+  const cP2Rim = new THREE.Color('#60a5fa');
+
+  // Distinct complementary cloud shades so clouds ALWAYS read like clouds against red/blue/day skies!
+  const cDayCloudTop = new THREE.Color('#ffffff');
+  const cP1CloudTop = new THREE.Color('#ffeadc'); // warm sunset cream-peach crown against crimson sky
+  const cP2CloudTop = new THREE.Color('#e0f2fe'); // crisp frost-silver crown against cobalt sky
+
+  const cDayCloudShade = new THREE.Color('#bfd9f5');
+  const cP1CloudShade = new THREE.Color('#78243f'); // deep plum-berry underside (distinct from scarlet sky)
+  const cP2CloudShade = new THREE.Color('#2d3b72'); // cool storm-indigo underside (distinct from bright cobalt)
+
+  // Adaptive high-contrast bird colors so birds stay razor-visible against every sky!
+  const cDayBird = new THREE.Color('#1e293b'); // crisp dark ink against bright azure sky
+  const cP1Bird = new THREE.Color('#fef3c7'); // sunlit cream-gold against deep crimson sky
+  const cP2Bird = new THREE.Color('#f0f9ff'); // bright frost-white against deep cobalt sky
+
+  let crimsonMix = 0;
+  let cobaltMix = 0;
+
+  const blendThreeColors = (
+    out: THREE.Color,
+    day: THREE.Color,
+    p1: THREE.Color,
+    p2: THREE.Color,
+    m1: number,
+    m2: number,
+  ) => {
+    const m0 = Math.max(0, 1 - m1 - m2);
+    out.setRGB(
+      day.r * m0 + p1.r * m1 + p2.r * m2,
+      day.g * m0 + p1.g * m1 + p2.g * m2,
+      day.b * m0 + p1.b * m1 + p2.b * m2,
+    );
+  };
+
+  const CLOUD_WRAP_SPAN = 92; // Wraps seamlessly from -46 to +46 beyond horizon edges
+
+  const update = (elapsedSec: number, dt = 0.016, skyTheme: ArenaSkyTheme = 'day') => {
+    // Smooth dramatic sky / atmosphere transition toward active casting player's theme color
+    const goalCrimson = skyTheme === 'p1' ? 1 : 0;
+    const goalCobalt = skyTheme === 'p2' ? 1 : 0;
+    const skyLambda = skyTheme === 'day' ? 2.6 : 4.2;
+    const alpha = 1 - Math.exp(-skyLambda * Math.min(0.08, Math.max(0.001, dt)));
+    crimsonMix += (goalCrimson - crimsonMix) * alpha;
+    cobaltMix += (goalCobalt - cobaltMix) * alpha;
+
+    skyMat.uniforms.uCrimsonMix.value = crimsonMix;
+    skyMat.uniforms.uCobaltMix.value = cobaltMix;
+
+    blendThreeColors(bgColor, cDayBg, cP1Bg, cP2Bg, crimsonMix, cobaltMix);
+    fogInstance.color.copy(bgColor);
+    blendThreeColors(hemiLight.color, cDayHemi, cP1Hemi, cP2Hemi, crimsonMix, cobaltMix);
+    blendThreeColors(rimLight.color, cDayRim, cP1Rim, cP2Rim, crimsonMix, cobaltMix);
+    blendThreeColors(cloudTopMat.color, cDayCloudTop, cP1CloudTop, cP2CloudTop, crimsonMix, cobaltMix);
+    blendThreeColors(
+      cloudShadeMat.color,
+      cDayCloudShade,
+      cP1CloudShade,
+      cP2CloudShade,
+      crimsonMix,
+      cobaltMix,
+    );
+    blendThreeColors(birdMat.color, cDayBird, cP1Bird, cP2Bird, crimsonMix, cobaltMix);
+
+    // Continuous seamless ambient cloud drift across the sky
+    for (const cl of driftingClouds) {
+      const shifted = ((cl.startX + elapsedSec * cl.speed + 46) % CLOUD_WRAP_SPAN + CLOUD_WRAP_SPAN) % CLOUD_WRAP_SPAN - 46;
+      cl.group.position.set(
+        shifted,
+        cl.baseY + Math.sin(elapsedSec * 0.35 + cl.phase) * 0.22,
+        cl.z,
+      );
+    }
+
+    // Gentle breeze flutter on banners
+    for (const b of animatedBanners) {
+      b.mesh.rotation.y = Math.sin(elapsedSec * 2.6 + b.phase) * 0.16;
+      b.mesh.rotation.x = Math.cos(elapsedSec * 1.9 + b.phase) * 0.08;
+    }
+
+    // Gentle arcane hover & rotation on obelisk crystals
+    for (const cr of animatedCrystals) {
+      cr.mesh.position.y = cr.baseY + Math.sin(elapsedSec * 2.1 + cr.phase) * 0.075;
+      cr.mesh.rotation.y = elapsedSec * 1.15 + cr.phase;
+    }
+
+    // Lively flocks of circling & gliding birds across the sky
+    for (const bird of birds) {
+      const a = elapsedSec * bird.speed + bird.phase;
+      const bx = bird.centerX + Math.cos(a) * bird.radiusX;
+      const bz = bird.centerZ + Math.sin(a) * bird.radiusZ;
+      const by = bird.baseY + Math.sin(elapsedSec * 1.35 + bird.phase) * 0.32;
+      bird.root.position.set(bx, by, bz);
+      // Orient bird along tangent of its elliptical flight path
+      const dx = -Math.sin(a) * bird.radiusX * bird.speed;
+      const dz = Math.cos(a) * bird.radiusZ * bird.speed;
+      bird.root.rotation.y = Math.atan2(dx, dz);
+      // Natural flap cycle with occasional short soaring glides
+      const glideMask = Math.sin(elapsedSec * 1.15 + bird.phase * 1.7) > -0.35 ? 1 : 0.18;
+      const flap = Math.sin(elapsedSec * bird.flapRate + bird.phase * 2.0) * 0.46 * glideMask;
+      bird.leftW.rotation.z = flap;
+      bird.rightW.rotation.z = -flap;
+    }
+  };
 
   return {
     group,
     envTexture,
     clouds,
+    update,
     dispose: () => {
       scene.remove(group);
       scene.environment = null;

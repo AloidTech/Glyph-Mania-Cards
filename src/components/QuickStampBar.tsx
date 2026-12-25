@@ -43,6 +43,12 @@ interface QuickStampBarProps {
   recommendedAction?: TutorialShowMeAction | null;
   /** Called right after any stamp/preview button is pressed. */
   onStampUsed?: () => void;
+  /** Optional integrated Play Card button right inside the Stamp Sigil section. */
+  onPlayCard?: () => void;
+  playDisabled?: boolean;
+  playReady?: boolean;
+  playLabel?: string;
+  isStationary?: boolean;
 }
 
 const ELEMENTS_LIST: ElementId[] = ['FIRE', 'WATER', 'EARTH', 'AIR'];
@@ -91,6 +97,11 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
   highlighted = false,
   recommendedAction = null,
   onStampUsed,
+  onPlayCard,
+  playDisabled = false,
+  playReady = false,
+  playLabel = 'Play Card',
+  isStationary = false,
 }) => {
   const isP1 = activePlayer === 0;
   const isPreviewMode = assistMode === 'preview';
@@ -475,6 +486,33 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
               </div>
             </div>
           </div>
+
+          {/* 4. Quick Play Card Button right inside the Stamp Sigil section */}
+          {onPlayCard && (
+            <div className="pt-1">
+              <button
+                type="button"
+                disabled={playDisabled}
+                onClick={onPlayCard}
+                className={`w-full flex items-center justify-center gap-2 border-[3px] px-3 py-3 font-px text-[9.5px] sm:text-[10.5px] tracking-wider uppercase transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  isStationary
+                    ? playReady
+                      ? 'border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] shadow-[3px_3px_0_#111]'
+                      : 'border-[#71717a] bg-[#f4f4f5] text-[#52525b]'
+                    : playReady
+                      ? isP1
+                        ? 'border-[#111] bg-[#d62828] hover:bg-[#b91c1c] text-white shadow-[3px_3px_0_#111]'
+                        : 'border-[#111] bg-[#1d4ed8] hover:bg-[#1e40af] text-white shadow-[3px_3px_0_#111]'
+                      : isP1
+                        ? 'border-[#991b1b] bg-[#fecaca] text-[#7f1d1d]'
+                        : 'border-[#1e3a8a] bg-[#bfdbfe] text-[#1e3a8a]'
+                }`}
+              >
+                <span>▶</span>
+                <span>{playLabel}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
