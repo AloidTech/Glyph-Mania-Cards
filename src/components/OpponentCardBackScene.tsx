@@ -11,7 +11,8 @@ import {
   SIGIL_COVER_IMAGES,
 } from '../engine/sigilRegistry';
 import type { Stroke } from '../engine/types';
-import { ElementPixelIcon, WizardSprite } from './PixelIcons';
+import { HealthBar } from './HealthBar';
+import { DurationPixelIcon, ElementPixelIcon, WizardSprite } from './PixelIcons';
 import { StabilityCrackOverlay } from './StabilityCrackOverlay';
 
 interface OpponentCardBackSceneProps {
@@ -117,7 +118,7 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
 
   return (
     <div className="w-full max-w-[540px] mx-auto flex flex-col items-center gap-3 px-2 py-1">
-      {/* Compact Match Status Strip (HP + Countdown) */}
+      {/* Compact Match Status Strip (Green Health Bars + Single-Row Grey/Deep-Red Timer) */}
       <div
         className={`w-full border-[3px] px-3 py-2 space-y-2 ${
           isCrimson
@@ -125,47 +126,63 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
             : 'border-[#1e3a8a] bg-[#eff6ff] pixel-shadow-blue-sm'
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <WizardSprite playerIndex={opponentSeat} className="w-6 h-8 shrink-0" />
-            <div className="min-w-0">
-              <div className={`font-px text-[9px] truncate ${accentText}`}>
-                {flipped
-                  ? `${opponentName.toUpperCase()} CAST!`
-                  : isCounterDraft
-                    ? `${opponentName.toUpperCase()} DRAFTING COUNTER…`
-                    : `${opponentName.toUpperCase()} DRAWING SPELL…`}
-              </div>
-              <div className="text-[16px] text-[#555] leading-none mt-0.5 tabular-nums">
-                {fighters[0].name}: {fighters[0].hp} HP · {fighters[1].name}: {fighters[1].hp} HP
-              </div>
+        <div className="flex items-center gap-2 min-w-0">
+          <WizardSprite playerIndex={opponentSeat} className="w-6 h-8 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className={`font-px text-[9px] truncate ${accentText}`}>
+              {flipped
+                ? `${opponentName.toUpperCase()} CAST!`
+                : isCounterDraft
+                  ? `${opponentName.toUpperCase()} DRAFTING COUNTER…`
+                  : `${opponentName.toUpperCase()} DRAWING SPELL…`}
+            </div>
+            <div className="mt-1.5 flex items-center gap-2">
+              <HealthBar
+                hp={fighters[0].hp}
+                maxHp={fighters[0].maxHp}
+                label="P1"
+                labelTone="p1"
+                size="sm"
+                showMax={false}
+                className="flex-1"
+              />
+              <HealthBar
+                hp={fighters[1].hp}
+                maxHp={fighters[1].maxHp}
+                label="P2"
+                labelTone="p2"
+                size="sm"
+                showMax={false}
+                className="flex-1"
+              />
             </div>
           </div>
-
-          {!flipped && (
-            <div
-              className={`font-px text-[12px] px-2.5 py-1 border-2 border-[#111] tabular-nums shrink-0 ${
-                timerPaused
-                  ? 'bg-[#dcfce7] text-[#15803d]'
-                  : secLeft <= 5
-                    ? 'bg-[#d62828] text-white'
-                    : 'bg-[#fafafa] text-[#111]'
-              }`}
-            >
-              {timerPaused ? `${secLeft}s · SYNC` : `${secLeft}s`}
-            </div>
-          )}
         </div>
 
-        {/* Live Cast Timer Bar */}
+        {/* Compact Single-Row Cast Timer (Grey -> Red when low, counter beside bar) */}
         {!flipped && (
-          <div className="w-full h-2.5 border-2 border-[#111] bg-[#e5e5e5] overflow-hidden">
-            <div
-              className={`h-full transition-[width] duration-150 ${
-                secLeft <= 5 ? 'bg-[#d62828]' : accentBg
+          <div className="flex items-center gap-2">
+            <DurationPixelIcon className="w-3.5 h-3.5 shrink-0" />
+            <div className="flex-1 h-3 border-2 border-[#27272a] bg-[#e4e4e7] overflow-hidden">
+              <div
+                className="h-full transition-[width,background-color] duration-150"
+                style={{
+                  width: `${pct}%`,
+                  backgroundColor: secLeft <= 6 && !timerPaused ? '#d62828' : '#71717a',
+                }}
+              />
+            </div>
+            <span
+              className={`font-px text-[10px] tabular-nums shrink-0 ${
+                timerPaused
+                  ? 'text-[#15803d]'
+                  : secLeft <= 6
+                    ? 'text-[#d62828]'
+                    : 'text-[#3f3f46]'
               }`}
-              style={{ width: `${pct}%` }}
-            />
+            >
+              {timerPaused ? `${secLeft}s` : `${secLeft}s`}
+            </span>
           </div>
         )}
       </div>
@@ -253,13 +270,11 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
             </div>
           </div>
 
-          {/* ── CARD FRONT (3D Flips Over on Cast — Shows Opponent's Exact Drawn Strokes!) ── */}
+          {/* ── CARD FRONT (3D Flips Over on Cast — Stationary stays pure white!) ── */}
           <div
             className={`card-flip-face card-flip-back absolute inset-0 w-full border-[4px] overflow-hidden ${
               isStationary
-                ? isCrimson
-                  ? 'border-[#7f1d1d] bg-[#fffafa] pixel-shadow-red'
-                  : 'border-[#1e3a8a] bg-[#f8fbff] pixel-shadow-blue'
+                ? 'border-[#111] bg-white pixel-shadow'
                 : isCrimson
                   ? 'border-[#111] bg-[#fee2e2] pixel-shadow-red'
                   : 'border-[#111] bg-[#dbeafe] pixel-shadow-blue'
@@ -273,9 +288,7 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
             <div
               className={`flex items-center justify-between gap-2 px-3 py-2.5 border-b-[3px] border-[#111] ${
                 isStationary
-                  ? isCrimson
-                    ? 'bg-[#2b0b0e] text-white'
-                    : 'bg-[#0f1c3d] text-white'
+                  ? 'bg-white text-[#111]'
                   : isCrimson
                     ? 'bg-[#d62828] text-white'
                     : 'bg-[#1d4ed8] text-white'

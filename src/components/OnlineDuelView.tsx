@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { LogOut, Wifi } from 'lucide-react';
+import { Wifi } from 'lucide-react';
 import { ARENA_LAUNCH_MS, ARENA_RESUME_MS } from '../engine/arenaRunway';
 import { retroAudio } from '../engine/audio';
 import type { GlyphRecognizer } from '../engine/glyphRecognizer';
@@ -32,6 +32,7 @@ import {
   type ArenaClashVisual,
   type ArenaDefenceState,
   type ArenaFighterState,
+  type DamageCounterState,
   type FloatingTextEvent,
 } from './ArenaScene';
 import { CardPlayScene } from './CardPlayScene';
@@ -41,10 +42,18 @@ import { DisconnectGraceOverlay } from './DisconnectGraceOverlay';
 import { ErrorToastPopup } from './ErrorToastPopup';
 import { ExpandableText } from './ExpandableText';
 import { FloatingDrawToolbar } from './FloatingDrawToolbar';
+import { HealthBar } from './HealthBar';
 import { MatchIntroOverlay } from './MatchIntroOverlay';
 import { OpponentCardBackScene } from './OpponentCardBackScene';
+import { PauseMenuModal } from './PauseMenuModal';
 import type { PhenoFlashData } from './PhenoFlashOverlay';
-import { ConcordanceBookIcon, ElementPixelIcon, FullscreenPixelIcon } from './PixelIcons';
+import {
+  ConcordanceBookIcon,
+  DurationPixelIcon,
+  ElementPixelIcon,
+  PausePixelIcon,
+} from './PixelIcons';
+import { QuickStampBar } from './QuickStampBar';
 import { type DrawTool, SpellCard } from './SpellCard';
 import {
   StabilityDeductionOverlay,
@@ -52,6 +61,7 @@ import {
   type StabilityDeductionOverlayData,
 } from './StabilityDeductionOverlay';
 import { StabilityPreviewPanel } from './StabilityPreviewPanel';
+import { type TurnCalloutData, TurnCalloutOverlay } from './TurnCalloutOverlay';
 
 interface OnlineDuelViewProps {
   snapshot: RoomSnapshot;
@@ -187,6 +197,23 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   const [drawTool, setDrawTool] = useState<DrawTool>('draw');
   const [showGuides, setShowGuides] = useState(true);
   const [toolbarMinimized, setToolbarMinimized] = useState(false);
+  const [ghostPreviews, setGhostPreviews] = useState<Partial<Record<SlotKey, string>>>({});
+  const handleToggleGhostPreview = useCallback((slots: SlotKey[], mlLabel: string) => {
+    setGhostPreviews((prev) => {
+      const allMatch = slots.every((s) => prev[s] === mlLabel);
+      const next = { ...prev };
+      if (allMatch) {
+        for (const s of slots) {
+          delete next[s];
+        }
+      } else {
+        for (const s of slots) {
+          next[s] = mlLabel;
+        }
+      }
+      return next;
+    });
+  }, []);
   const [movementMode, setMovementMode] = useState<MovementMode>('PROJECTILE');
   const [modeSwapSeq, setModeSwapSeq] = useState(0);
   const [reading, setReading] = useState<IngestedReading | null>(null);
@@ -203,6 +230,49 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   const [reactionSubmitting, setReactionSubmitting] = useState(false);
   const [proceedSubmitting, setProceedSubmitting] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  const [pauseOpen, setPauseOpen] = useState(false);
+  const [turnCallout, setTurnCallout] = useState<TurnCalloutData | null>(null);
+  const lastForfeitCalloutSeqRef = useRef<number>(0);
+
+  // Trigger Clash-style kinetic forfeit -> draw popup whenever an online turn is forfeited on timeout
+  useEffect(() => {
+    const rc = match.roundConcluded;
+    if (!rc || rc.summaryTitle !== 'ROUND FORFEITED') return;
+    if (lastForfeitCalloutSeqRef.current === rc.seq) return;
+    lastForfeitCalloutSeqRef.current = rc.seq;
+
+    const nextSeat: 0 | 1 = rc.nextPlayerSeat;
+    const forfeitedSeat: 0 | 1 = nextSeat === 0 ? 1 : 0;
+    retroAudio.playError();
+
+    setTurnCallout({
+      id: `online-forfeit-${rc.seq}`,
+      kicker: 'TIME EXPIRED',
+      headline: `P${forfeitedSeat + 1} TURN FORFEITED!`,
+      subLine: 'NO VALID GLYPH DRAWN',
+      accentColor: forfeitedSeat === 0 ? '#ef4444' : '#3b82f6',
+    });
+
+    const t1 = window.setTimeout(() => {
+      retroAudio.playToggle();
+      setTurnCallout({
+        id: `online-next-draw-${rc.seq}`,
+        kicker: 'NEXT TURN',
+        headline: `P${nextSeat + 1} DRAW!`,
+        subLine: rc.nextPlayerName.toUpperCase(),
+        accentColor: nextSeat === 0 ? '#ef4444' : '#3b82f6',
+      });
+    }, 1300);
+
+    const t2 = window.setTimeout(() => {
+      setTurnCallout(null);
+    }, 2380);
+
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [match.roundConcluded]);
 
   // Unified Card-Playing Scene (Morph -> Tabletop Slam -> Close-Up Preview / Shatter) -> Lockstep Arena Playback
   const [shatterSceneData, setShatterSceneData] = useState<PhenoFlashData | null>(null);
@@ -222,10 +292,69 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   const [actionVisual, setActionVisual] = useState<ArenaActionVisual | null>(null);
   const [clashVisual, setClashVisual] = useState<ArenaClashVisual | null>(null);
   const [floatingTexts, setFloatingTexts] = useState<FloatingTextEvent[]>([]);
+  const [damageCounters, setDamageCounters] = useState<
+    [DamageCounterState | null, DamageCounterState | null]
+  >([null, null]);
+  const damageCounterTimersRef = useRef<[number | null, number | null]>([null, null]);
+  const [arenaFocusPlayer, setArenaFocusPlayer] = useState<0 | 1 | null>(null);
   const [wizardReactions, setWizardReactions] = useState<[WizardReactionState, WizardReactionState]>([
     { kind: 'idle', intensity: 'normal', seq: 0 },
     { kind: 'idle', intensity: 'normal', seq: 0 },
   ]);
+  const liveMatchRef = useRef(match);
+  liveMatchRef.current = match;
+
+  const clearDamageCounters = useCallback(() => {
+    for (const idx of [0, 1] as const) {
+      if (damageCounterTimersRef.current[idx] !== null) {
+        window.clearTimeout(damageCounterTimersRef.current[idx]!);
+        damageCounterTimersRef.current[idx] = null;
+      }
+    }
+    setDamageCounters([null, null]);
+  }, []);
+
+  const addDamageCounter = useCallback(
+    (target: 0 | 1, amount: number, color: string, subLabel?: string) => {
+      if (amount <= 0) return;
+      if (damageCounterTimersRef.current[target] !== null) {
+        window.clearTimeout(damageCounterTimersRef.current[target]!);
+        damageCounterTimersRef.current[target] = null;
+      }
+      setDamageCounters((prev) => {
+        const next: [DamageCounterState | null, DamageCounterState | null] = [prev[0], prev[1]];
+        const cur = prev[target];
+        if (cur) {
+          next[target] = {
+            total: cur.total + amount,
+            hits: cur.hits + 1,
+            color,
+            subLabel: subLabel ?? cur.subLabel,
+            seq: cur.seq + 1,
+          };
+        } else {
+          next[target] = {
+            total: amount,
+            hits: 1,
+            color,
+            subLabel,
+            seq: 1,
+          };
+        }
+        return next;
+      });
+      damageCounterTimersRef.current[target] = window.setTimeout(() => {
+        damageCounterTimersRef.current[target] = null;
+        setDamageCounters((prev) => {
+          if (!prev[target]) return prev;
+          const next: [DamageCounterState | null, DamageCounterState | null] = [prev[0], prev[1]];
+          next[target] = null;
+          return next;
+        });
+      }, 3400);
+    },
+    [],
+  );
 
   const castEventsBySeqRef = useRef<Map<number, CastRevealEvent>>(new Map());
   const pendingShatterRevealRef = useRef<CastRevealEvent | null>(null);
@@ -255,7 +384,13 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     playbackTimersRef.current = [];
   }, []);
 
-  useEffect(() => clearPlaybackTimers, [clearPlaybackTimers]);
+  useEffect(
+    () => () => {
+      clearPlaybackTimers();
+      clearDamageCounters();
+    },
+    [clearPlaybackTimers, clearDamageCounters],
+  );
 
   // Unlock Play Card immediately if server rejects a cast (e.g. non-solid mismatch)
   useEffect(() => {
@@ -280,12 +415,14 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     lastTurnKeyRef.current = turnKey;
     if (match.phase === 'draw' || match.phase === 'counter-draw') {
       clearPlaybackTimers();
+      clearDamageCounters();
       pendingShatterRevealRef.current = null;
       setShatterSceneData(null);
       setCasterBreakEvent(null);
       setActiveFlipEvent(null);
       setArenaPlaybackActive(false);
       setArenaPerspectiveSeat(null);
+      setArenaFocusPlayer(null);
       setReactionControlsReady(false);
       setFrozenFighters(null);
       setActionVisual(null);
@@ -293,9 +430,14 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       setCastingPlayer(null);
       setHitPlayer(null);
       setTransientCaption(null);
+      setWizardReactions([
+        { kind: 'idle', intensity: 'normal', seq: Date.now() },
+        { kind: 'idle', intensity: 'normal', seq: Date.now() },
+      ]);
     }
     if (match.drawingSeat === mySeat && (match.phase === 'draw' || match.phase === 'counter-draw')) {
       dispatchHistory({ type: 'RESET' });
+      setGhostPreviews({});
       setReading(null);
       setMovementMode('PROJECTILE');
       setDrawTool('draw');
@@ -303,7 +445,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       setErrorToast(null);
       setCastSubmitting(false);
     }
-  }, [turnKey, match.drawingSeat, match.phase, mySeat, clearPlaybackTimers]);
+  }, [turnKey, match.drawingSeat, match.phase, mySeat, clearPlaybackTimers, clearDamageCounters]);
 
   // Local client-side recognition preview while drawing
   useEffect(() => {
@@ -373,6 +515,8 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   const runArenaSequenceForCast = useCallback(
     (ev: CastRevealEvent) => {
       clearPlaybackTimers();
+      clearDamageCounters();
+      setArenaFocusPlayer(null);
       setActiveFlipEvent(null);
       setReactionControlsReady(false);
       setArenaPlaybackActive(true);
@@ -380,6 +524,51 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       const schedule = (fn: () => void, ms: number) => {
         const id = window.setTimeout(fn, ms);
         playbackTimersRef.current.push(id);
+      };
+
+      const concludePlaybackWithFocus = (roundWinner: 0 | 1 | null) => {
+        const cur = liveMatchRef.current;
+        const p0Dead = cur.fighters[0].hp <= 0;
+        const p1Dead = cur.fighters[1].hp <= 0;
+        if (p0Dead || p1Dead) {
+          const loserIdx: 0 | 1 = p0Dead ? 0 : 1;
+          const winnerIdx: 0 | 1 = loserIdx === 0 ? 1 : 0;
+          setActionVisual(null);
+          setClashVisual(null);
+          setCastingPlayer(null);
+          setTransientCaption(null);
+          setFrozenFighters(null);
+          setHitPlayer(null);
+          setArenaFocusPlayer(loserIdx);
+          setWizardReactions((prev) => {
+            const next: [WizardReactionState, WizardReactionState] = [...prev];
+            next[loserIdx] = { kind: 'ko', intensity: 'boosted', seq: Date.now() };
+            return next;
+          });
+          retroAudio.playShatter();
+          setCameraShake({ id: Date.now(), intensity: 'heavy' });
+          schedule(() => {
+            setArenaFocusPlayer(winnerIdx);
+            setWizardReactions((prev) => {
+              const next: [WizardReactionState, WizardReactionState] = [...prev];
+              next[winnerIdx] = { kind: 'victory', intensity: 'boosted', seq: Date.now() };
+              return next;
+            });
+          }, 1150);
+          schedule(() => {
+            setArenaPlaybackActive(false);
+          }, 1900);
+          return;
+        }
+        setActionVisual(null);
+        setClashVisual(null);
+        setCastingPlayer(null);
+        setTransientCaption(null);
+        setFrozenFighters(null);
+        setArenaFocusPlayer(
+          roundWinner !== null ? roundWinner : (cur.roundConcluded?.nextPlayerSeat ?? null),
+        );
+        setArenaPlaybackActive(false);
       };
 
       const pushFloat = (
@@ -424,6 +613,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           setFlashArena(false);
           setHitPlayer(null);
           setWizardReactions((prev) => {
+            if (prev[targetIdx].kind === 'ko' || prev[targetIdx].kind === 'victory') return prev;
             const next: [WizardReactionState, WizardReactionState] = [...prev];
             next[targetIdx] = { kind: 'idle', intensity: 'normal', seq: Date.now() };
             return next;
@@ -456,18 +646,23 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               : `${ev.casterName}'s glyph fizzled!`,
           );
           if (ev.directDamageToSeat !== null && ev.directDamageAmount > 0) {
-            pushFloat(
+            addDamageCounter(
               ev.directDamageToSeat,
-              `-${ev.directDamageAmount}`,
+              ev.directDamageAmount,
               '#d62828',
-              ev.directStunSec > 0 ? `-${formatSecondsShort(ev.directStunSec)} STUN` : undefined,
+              ev.directStunSec > 0 ? `STUN -${formatSecondsShort(ev.directStunSec)}` : undefined,
             );
             triggerHitReaction(ev.directDamageToSeat, ev.directElement, false);
           }
           schedule(() => {
-            setTransientCaption(null);
-            setArenaPlaybackActive(false);
-          }, 2400);
+            const dmgWinner: 0 | 1 | null =
+              ev.directDamageToSeat !== null && ev.directDamageAmount > 0
+                ? ev.directDamageToSeat === 0
+                  ? 1
+                  : 0
+                : null;
+            concludePlaybackWithFocus(dmgWinner);
+          }, 2200);
         });
         return;
       }
@@ -475,7 +670,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       const c = ev.contender;
       const targetSeat: 0 | 1 = ev.casterSeat === 0 ? 1 : 0;
 
-      // ── Counter Clash Sequence (mirrors local mode's character-free Clash Cinema!) ──
+      // ── Counter Clash Sequence (mirrors local mode's Clash Cinema!) ──
       if (ev.clash && ev.incomingContender) {
         const clash = ev.clash;
         const incoming = ev.incomingContender;
@@ -497,6 +692,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               ? 1
               : 0
             : ev.casterSeat;
+        const winningContender =
+          clash.outcome === 'INCOMING_OVERPOWER' || clash.outcome === 'INCOMING_BREACH'
+            ? incoming
+            : c;
 
         startAfterPan(() => {
           setCastingPlayer(ev.casterSeat);
@@ -525,43 +724,65 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             setCameraShake({ id: Date.now(), intensity: 'heavy' });
           }, 2400);
           schedule(() => {
-            // Reveal struck wizard & drop HP bars right on post-clash impact!
+            // Reveal struck wizard & drop HP bars directly into custom 3D damage VFX (no double flight!)
             setClashVisual(null);
             setArenaPerspectiveSeat(postClashPerspective);
             setFrozenFighters(null);
             if (ev.directDamageToSeat !== null && ev.directDamageAmount > 0) {
               retroAudio.playImpact();
-              pushFloat(
+              const attackerSeat: 0 | 1 = ev.directDamageToSeat === 0 ? 1 : 0;
+              setActionVisual({
+                id: `clash-hit-${ev.seq}`,
+                caster: attackerSeat,
+                target: ev.directDamageToSeat,
+                element: winningContender.element,
+                mode: 'PROJECTILE',
+                stage1Form: winningContender.stage1Form,
+                stage2Form: winningContender.stage2Form,
+                phase: 'impact',
+                recoilOffset: 0,
+                surged: ev.directBoosted,
+              });
+              addDamageCounter(
                 ev.directDamageToSeat,
-                `-${ev.directDamageAmount}`,
-                ev.directBoosted ? '#ea580c' : '#d62828',
+                ev.directDamageAmount,
+                ELEMENT_VISUALS[winningContender.element].primaryColor,
                 ev.directBoosted
-                  ? 'POWER SURGE +35%'
+                  ? 'SURGE +35%'
                   : ev.directStunSec > 0
-                    ? `-${formatSecondsShort(ev.directStunSec)} STUN`
+                    ? `STUN -${formatSecondsShort(ev.directStunSec)}`
                     : undefined,
               );
+              if (ev.directBoosted) {
+                pushFloat(ev.directDamageToSeat, 'SURGE +35%!', '#d97706');
+              }
               triggerHitReaction(ev.directDamageToSeat, ev.directElement, ev.directBoosted);
             } else if (ev.backlashSeat !== null && ev.backlashAmount > 0) {
               retroAudio.playImpact();
               if (ev.backlashSeat === 'both') {
-                pushFloat(0, `-${ev.backlashAmount}`, '#d62828', 'WALL SHOCK');
-                pushFloat(1, `-${ev.backlashAmount}`, '#d62828', 'WALL SHOCK');
+                addDamageCounter(0, ev.backlashAmount, '#d62828', 'WALL SHOCK');
+                addDamageCounter(1, ev.backlashAmount, '#d62828', 'WALL SHOCK');
               } else {
-                pushFloat(ev.backlashSeat, `-${ev.backlashAmount}`, '#d62828', 'WALL SHOCK');
+                addDamageCounter(ev.backlashSeat, ev.backlashAmount, '#d62828', 'WALL SHOCK');
                 triggerHitReaction(ev.backlashSeat, c.element, false);
               }
             } else {
               setTransientCaption(clash.headline ?? 'CLASH RESOLVED');
             }
-          }, 3450);
+          }, 4150);
           schedule(() => {
-            setClashVisual(null);
-            setCastingPlayer(null);
-            setTransientCaption(null);
-            setFrozenFighters(null);
-            setArenaPlaybackActive(false);
-          }, 4750);
+            const roundWinner: 0 | 1 | null =
+              ev.directDamageToSeat !== null && ev.directDamageAmount > 0
+                ? ev.directDamageToSeat === 0
+                  ? 1
+                  : 0
+                : ev.backlashSeat !== null && ev.backlashSeat !== 'both' && ev.backlashAmount > 0
+                  ? ev.backlashSeat === 0
+                    ? 1
+                    : 0
+                  : null;
+            concludePlaybackWithFocus(roundWinner);
+          }, 5450);
         });
         return;
       }
@@ -632,21 +853,19 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         setCameraShake({ id: Date.now(), intensity: 'heavy' });
         if (ev.backlashSeat !== null && ev.backlashAmount > 0) {
           const target = ev.backlashSeat === 'both' ? ev.casterSeat : ev.backlashSeat;
-          pushFloat(target, `-${ev.backlashAmount} OVERLOAD!`, '#d62828');
+          addDamageCounter(target, ev.backlashAmount, '#d62828', 'OVERLOAD');
           triggerHitReaction(target, c.element, true);
         }
         setTransientCaption(
           `WALL OVERLOAD! All barriers shatter (-${ev.backlashAmount} HP${ev.directStunSec > 0 ? ` · -${formatSecondsShort(ev.directStunSec)} Stun` : ''})`,
         );
         schedule(() => {
-          setActionVisual(null);
-          setCastingPlayer(null);
-          setTransientCaption(null);
-          setArenaPlaybackActive(false);
-        }, 1900);
+          const opponentSeat: 0 | 1 = ev.casterSeat === 0 ? 1 : 0;
+          concludePlaybackWithFocus(opponentSeat);
+        }, 1850);
       });
     },
-    [clearPlaybackTimers],
+    [clearPlaybackTimers, clearDamageCounters, addDamageCounter],
   );
 
   // Only the CASTER can release the preview (strictly after server 6s lock expires) -> unleashes for BOTH players!
@@ -777,6 +996,8 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     if (!latestDirectHit || latestDirectHit.seq <= handledHitSeqRef.current) return;
     handledHitSeqRef.current = latestDirectHit.seq;
     clearPlaybackTimers();
+    clearDamageCounters();
+    setArenaFocusPlayer(null);
     pendingShatterRevealRef.current = null;
     setShatterSceneData(null);
     setCasterBreakEvent(null);
@@ -789,6 +1010,49 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     const schedule = (fn: () => void, ms: number) => {
       const id = window.setTimeout(fn, ms);
       playbackTimersRef.current.push(id);
+    };
+
+    const concludeDirectHitWithFocus = (roundWinner: 0 | 1 | null) => {
+      const cur = liveMatchRef.current;
+      const p0Dead = cur.fighters[0].hp <= 0;
+      const p1Dead = cur.fighters[1].hp <= 0;
+      if (p0Dead || p1Dead) {
+        const loserIdx: 0 | 1 = p0Dead ? 0 : 1;
+        const winnerIdx: 0 | 1 = loserIdx === 0 ? 1 : 0;
+        setActionVisual(null);
+        setClashVisual(null);
+        setTransientCaption(null);
+        setFrozenFighters(null);
+        setHitPlayer(null);
+        setArenaFocusPlayer(loserIdx);
+        setWizardReactions((prev) => {
+          const next: [WizardReactionState, WizardReactionState] = [...prev];
+          next[loserIdx] = { kind: 'ko', intensity: 'boosted', seq: Date.now() };
+          return next;
+        });
+        retroAudio.playShatter();
+        setCameraShake({ id: Date.now(), intensity: 'heavy' });
+        schedule(() => {
+          setArenaFocusPlayer(winnerIdx);
+          setWizardReactions((prev) => {
+            const next: [WizardReactionState, WizardReactionState] = [...prev];
+            next[winnerIdx] = { kind: 'victory', intensity: 'boosted', seq: Date.now() };
+            return next;
+          });
+        }, 1150);
+        schedule(() => {
+          setArenaPlaybackActive(false);
+        }, 1900);
+        return;
+      }
+      setActionVisual(null);
+      setClashVisual(null);
+      setTransientCaption(null);
+      setFrozenFighters(null);
+      setArenaFocusPlayer(
+        roundWinner !== null ? roundWinner : (cur.roundConcluded?.nextPlayerSeat ?? null),
+      );
+      setArenaPlaybackActive(false);
     };
 
     const pushHitFloat = (target: 0 | 1, label: string, color: string, ttlMs = 2400) => {
@@ -829,6 +1093,12 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         setFlashArena(false);
         setHitPlayer(null);
         setWizardReactions((prev) => {
+          if (
+            prev[ev.defenderSeat].kind === 'ko' ||
+            prev[ev.defenderSeat].kind === 'victory'
+          ) {
+            return prev;
+          }
           const next: [WizardReactionState, WizardReactionState] = [...prev];
           next[ev.defenderSeat] = { kind: 'idle', intensity: 'normal', seq: Date.now() };
           return next;
@@ -862,9 +1132,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       );
       setTransientCaption(`${ev.contender.spellName} erected!`);
       schedule(() => {
-        setActionVisual(null);
-        setTransientCaption(null);
-        setArenaPlaybackActive(false);
+        concludeDirectHitWithFocus(null);
       }, 1350);
       return;
     }
@@ -941,24 +1209,23 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               phase: 'impact',
               recoilOffset: 0,
             });
-            const label =
-              ev.stunSec > 0
-                ? `-${ev.damage} (-${formatSecondsShort(ev.stunSec)} STUN)`
-                : `-${ev.damage}`;
-            pushHitFloat(ev.defenderSeat, label, '#d62828', 2200);
+            addDamageCounter(
+              ev.defenderSeat,
+              ev.damage,
+              ELEMENT_VISUALS[ev.contender.element].primaryColor,
+              ev.stunSec > 0 ? `STUN -${formatSecondsShort(ev.stunSec)}` : 'BREACHED',
+            );
             triggerDefenderHitReaction(Date.now());
           } else {
             pushHitFloat(ev.defenderSeat, 'BLOCKED · SHATTERED', '#1e3a8a', 2200);
             setTransientCaption(clash.headline ?? 'GUARD NULLIFIED & SHATTERED!');
           }
-        }, 3450);
+        }, 4150);
         schedule(() => {
-          setActionVisual(null);
-          setClashVisual(null);
-          setTransientCaption(null);
-          setFrozenFighters(null);
-          setArenaPlaybackActive(false);
-        }, 4850);
+          concludeDirectHitWithFocus(
+            !ev.blockedByWall && ev.damage > 0 ? ev.attackerSeat : null,
+          );
+        }, 5550);
       }, startDelay);
       return;
     }
@@ -983,21 +1250,28 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         recoilOffset: 0,
       });
 
+      const elVis = ELEMENT_VISUALS[ev.contender.element];
+      const stage1Share = hasStage2 ? Math.max(1, Math.round(ev.damage * 0.6)) : ev.damage;
+      const stage2Share = hasStage2 ? Math.max(1, ev.damage - stage1Share) : 0;
+
       const impactAt = ARENA_RESUME_MS;
       schedule(() => {
         setActionVisual((prev) => (prev ? { ...prev, phase: 'impact' } : null));
         retroAudio.playImpact();
+        addDamageCounter(
+          ev.defenderSeat,
+          stage1Share,
+          elVis.primaryColor,
+          !hasStage2 && ev.stunSec > 0
+            ? `STUN -${formatSecondsShort(ev.stunSec)}`
+            : undefined,
+        );
         if (!hasStage2) {
           setFrozenFighters(null);
-          const label =
-            ev.stunSec > 0
-              ? `-${ev.damage} (-${formatSecondsShort(ev.stunSec)} STUN)`
-              : `-${ev.damage}`;
-          pushHitFloat(ev.defenderSeat, label, '#d62828', 1450);
           triggerDefenderHitReaction(Date.now());
           return;
         }
-        // When Stage 2 is present, show Stage 1 impact reaction first, then fly Stage 2 in before final HP drop!
+        // When Stage 2 is present, show Stage 1 damage + reaction first, then erupt Form 2 out of the floor!
         triggerDefenderHitReaction(Date.now());
       }, impactAt);
 
@@ -1005,32 +1279,30 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         schedule(() => {
           retroAudio.playConjure();
           setTransientCaption(
-            `Stage 2 · ${FORM_SPECS[ev.contender.stage2Form!].displayLabel}`,
+            `Floor Eruption · ${FORM_SPECS[ev.contender.stage2Form!].displayLabel}`,
           );
           setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2-approach' } : null));
-        }, impactAt + 520);
+        }, impactAt + 560);
         schedule(() => {
           retroAudio.playCast();
-        }, impactAt + 740);
+        }, impactAt + 840);
         schedule(() => {
           setFrozenFighters(null);
           retroAudio.playStage2();
           setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2' } : null));
-          const label =
-            ev.stunSec > 0
-              ? `-${ev.damage} (-${formatSecondsShort(ev.stunSec)} STUN)`
-              : `-${ev.damage}`;
-          pushHitFloat(ev.defenderSeat, label, '#d62828', 1500);
+          addDamageCounter(
+            ev.defenderSeat,
+            stage2Share,
+            elVis.secondaryColor,
+            ev.stunSec > 0 ? `STUN -${formatSecondsShort(ev.stunSec)}` : 'FLOOR BEAM',
+          );
           triggerDefenderHitReaction(Date.now());
-        }, impactAt + 1060);
+        }, impactAt + 1120);
       }
 
       schedule(() => {
-        setActionVisual(null);
-        setTransientCaption(null);
-        setFrozenFighters(null);
-        setArenaPlaybackActive(false);
-      }, hasStage2 ? impactAt + 2050 : impactAt + 1550);
+        concludeDirectHitWithFocus(ev.attackerSeat);
+      }, hasStage2 ? impactAt + 2150 : impactAt + 1550);
       return;
     }
 
@@ -1053,11 +1325,9 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     }
 
     schedule(() => {
-      setActionVisual(null);
-      setTransientCaption(null);
-      setArenaPlaybackActive(false);
+      concludeDirectHitWithFocus(null);
     }, 1850);
-  }, [latestDirectHit, clearPlaybackTimers]);
+  }, [latestDirectHit, clearPlaybackTimers, clearDamageCounters, addDamageCounter]);
 
   const handleSubmitCast = () => {
     if (!isMyDraw || castSubmitting) return;
@@ -1389,14 +1659,16 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     if (casterBreakEvent) return { label: 'CARD SHATTERED!', cls: 'bg-[#fee2e2] text-[#991b1b]' };
     if (effectiveFlipEvent) return { label: 'REVEALING CARD', cls: 'bg-[#fef3c7] text-[#92400e]' };
     if (isCardPlayHolding) {
-      return amIPreviewCaster
-        ? {
-            label: activePreview?.unlocked ? 'SWIPE TO UNLEASH' : 'PREVIEW LOCKED',
-            cls: activePreview?.unlocked
-              ? 'bg-[#dcfce7] text-[#15803d]'
-              : 'bg-[#fef3c7] text-[#92400e]',
-          }
-        : { label: 'STUDYING SPELL', cls: 'bg-[#e0e7ff] text-[#1e3a8a]' };
+      return {
+        label: activePreview?.unlocked
+          ? amIPreviewCaster
+            ? 'SWIPE CARD'
+            : 'OPP SWIPING'
+          : 'SPELL PREVIEW',
+        cls: activePreview?.unlocked
+          ? 'bg-[#dcfce7] text-[#15803d]'
+          : 'bg-[#fef3c7] text-[#92400e]',
+      };
     }
     if (isDeductionHolding) return { label: "TIME'S UP", cls: 'bg-[#fee2e2] text-[#991b1b]' };
     if (match.phase === 'victory') return { label: 'DUEL OVER', cls: 'bg-[#111] text-white' };
@@ -1489,17 +1761,16 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         onComplete={() => {}}
       />
 
-      {/* Dedicated Card-Playing Scene (Morph -> Tabletop Slam -> Zoom Preview / Shatter) */}
+      {/* Dedicated Card-Playing Scene (Morph -> Tabletop Slam -> Server Lock Countdown -> Caster Free Swipe / Shatter) */}
       <CardPlayScene
         data={activeCardPlayData}
-        maxDurationSec={0}
-        canDismiss={amIPreviewCaster && !shatterSceneData}
+        canDismiss={amIPreviewCaster}
         externalLockSecondsLeft={
-          activePreview ? Math.min(6, Math.ceil(activePreview.lockRemainingMs / 1000)) : 0
+          activePreview ? Math.min(4, Math.ceil(activePreview.lockRemainingMs / 1000)) : 0
         }
-        externalLockTotalSec={6}
-        deferHideUntilCleared
+        externalLockTotalSec={4}
         waitingForCasterName={activePreview?.casterName}
+        deferHideUntilCleared
         onDismiss={handleCasterDismissPreview}
         onShatterComplete={handleShatterSceneComplete}
       />
@@ -1541,6 +1812,23 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         onClaimForfeit={() => socket.send({ type: 'match:forfeit-claim' })}
       />
 
+      <PauseMenuModal
+        open={pauseOpen}
+        activePlayer={match.drawingSeat ?? match.activePlayer}
+        muted={muted}
+        isFullscreen={isFullscreen}
+        isOnline
+        onResume={() => {
+          retroAudio.playToggle();
+          setPauseOpen(false);
+        }}
+        onToggleMute={onToggleMute}
+        onToggleFullscreen={onToggleFullscreen}
+        onExit={requestLeave}
+      />
+
+      <TurnCalloutOverlay callout={turnCallout} />
+
       <ConfirmLeaveModal
         open={confirmLeaveOpen}
         title="FORFEIT ONLINE DUEL?"
@@ -1578,7 +1866,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
 
             {/* Online Match Header */}
             <header
-              className={`w-full border-b-[3px] px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 transition-opacity duration-150 ${
+              className={`w-full border-b-[3px] px-2.5 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-2 shrink-0 transition-opacity duration-150 ${
                 isCardPlayHolding ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
               }${
                 (match.drawingSeat ?? match.activePlayer) === 0
@@ -1587,18 +1875,6 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">
-                <button
-                  type="button"
-                  onClick={requestLeave}
-                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                    (match.drawingSeat ?? match.activePlayer) === 0
-                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#991b1b]'
-                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
-                  }`}
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Leave</span>
-                </button>
                 <span
                   className={`font-px text-[8px] px-1.5 py-1 border-2 border-[#111] text-white whitespace-nowrap shrink-0 ${
                     (match.drawingSeat ?? match.activePlayer) === 0
@@ -1614,49 +1890,60 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 >
                   {phaseBadge.label}
                 </span>
-                <span className="text-[17px] text-[#333] tabular-nums truncate">
-                  <strong className="text-[#d62828]">{match.fighters[0].name}</strong>{' '}
-                  {match.fighters[0].hp} HP ·{' '}
-                  <strong className="text-[#1d4ed8]">{match.fighters[1].name}</strong>{' '}
-                  {match.fighters[1].hp} HP
-                </span>
               </div>
 
+              {/* Green Health Bars for both players */}
+              <div className="hidden sm:flex items-center gap-2 flex-1 justify-center max-w-[400px]">
+                <HealthBar
+                  hp={match.fighters[0].hp}
+                  maxHp={match.fighters[0].maxHp}
+                  label="P1"
+                  labelTone="p1"
+                  size="sm"
+                  className={`flex-1 max-w-[180px] ${(match.drawingSeat ?? match.activePlayer) === 0 ? '' : 'opacity-80'}`}
+                />
+                <HealthBar
+                  hp={match.fighters[1].hp}
+                  maxHp={match.fighters[1].maxHp}
+                  label="P2"
+                  labelTone="p2"
+                  size="sm"
+                  className={`flex-1 max-w-[180px] ${(match.drawingSeat ?? match.activePlayer) === 1 ? '' : 'opacity-80'}`}
+                />
+              </div>
+
+              {/* Right Controls: Concordance right beside Pause */}
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={onOpenConcordance}
+                  aria-label="Open Sigil Concordance"
                   title="Sigil Concordance"
-                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                     (match.drawingSeat ?? match.activePlayer) === 0
                       ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
                       : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
                   }`}
                 >
-                  <ConcordanceBookIcon className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Book</span>
+                  <ConcordanceBookIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Concordance</span>
                 </button>
                 <button
                   type="button"
-                  onClick={onToggleMute}
-                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 cursor-pointer transition-colors ${
+                  onClick={() => {
+                    retroAudio.playToggle();
+                    setPauseOpen(true);
+                  }}
+                  aria-label="Open Pause Menu"
+                  title="Pause Menu (SFX, Fullscreen, Leave Match)"
+                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                     (match.drawingSeat ?? match.activePlayer) === 0
                       ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
                       : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
                   }`}
                 >
-                  {muted ? 'SFX Off' : 'SFX On'}
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleFullscreen}
-                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                    (match.drawingSeat ?? match.activePlayer) === 0
-                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
-                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
-                  }`}
-                >
-                  <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5" />
+                  <PausePixelIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Pause</span>
                 </button>
               </div>
             </header>
@@ -1731,71 +2018,79 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     </div>
                   )}
 
-                  {/* Authoritative Cast Timer */}
+                  {/* Mobile Green Health Bars */}
+                  <div className="w-full max-w-[316px] sm:max-w-[348px] flex sm:hidden items-center gap-2">
+                    <HealthBar
+                      hp={match.fighters[0].hp}
+                      maxHp={match.fighters[0].maxHp}
+                      label="P1"
+                      labelTone="p1"
+                      size="sm"
+                      showMax={false}
+                      className={`flex-1 ${mySeat === 0 ? '' : 'opacity-80'}`}
+                    />
+                    <HealthBar
+                      hp={match.fighters[1].hp}
+                      maxHp={match.fighters[1].maxHp}
+                      label="P2"
+                      labelTone="p2"
+                      size="sm"
+                      showMax={false}
+                      className={`flex-1 ${mySeat === 1 ? '' : 'opacity-80'}`}
+                    />
+                  </div>
+
+                  {/* Compact Single-Row Authoritative Cast Timer (Grey bar -> Red when low, counter beside bar) */}
                   <div
-                    className={`w-full max-w-[316px] sm:max-w-[348px] border-[3px] px-2.5 py-1.5 sm:px-3 sm:py-2 ${
-                      mySeat === 0
-                        ? 'border-[#b91c1c] bg-[#fff5f5] pixel-shadow-red-sm'
-                        : 'border-[#1d4ed8] bg-[#eff6ff] pixel-shadow-blue-sm'
+                    className={`w-full max-w-[316px] sm:max-w-[348px] border-[3px] px-2.5 py-1.5 ${
+                      secLeft <= 6 && !match.timerPaused
+                        ? 'border-[#d62828] bg-[#fff5f5] pixel-shadow-red-sm'
+                        : mySeat === 0
+                          ? 'border-[#b91c1c] bg-[#fff5f5] pixel-shadow-red-sm'
+                          : 'border-[#1d4ed8] bg-[#eff6ff] pixel-shadow-blue-sm'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`font-px text-[8.5px] whitespace-nowrap ${
-                            mySeat === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
-                          }`}
-                        >
-                          {isCounterDraft ? 'COUNTER TIMER' : 'YOUR TURN TO DRAW'}
-                        </span>
-                        {!isCounterDraft && match.lastStunAppliedSec > 0 && (
-                          <span className="font-px text-[7.5px] px-1.5 py-0.5 border border-[#d62828] bg-[#fef2f2] text-[#d62828] whitespace-nowrap">
-                            -{formatSecondsShort(match.lastStunAppliedSec)} STUN
-                          </span>
-                        )}
+                    <div className="flex items-center gap-2">
+                      <DurationPixelIcon className="w-3.5 h-3.5 shrink-0" />
+                      <div className="flex-1 h-3 border-2 border-[#27272a] bg-[#e4e4e7] overflow-hidden">
+                        <div
+                          className="h-full transition-[width,background-color] duration-100"
+                          style={{
+                            width: `${timerPct}%`,
+                            backgroundColor:
+                              secLeft <= 6 && !match.timerPaused ? '#d62828' : '#71717a',
+                          }}
+                        />
                       </div>
                       <span
-                        className={`font-px text-[12px] tabular-nums whitespace-nowrap shrink-0 ${
+                        className={`font-px text-[10px] sm:text-[10.5px] tabular-nums whitespace-nowrap shrink-0 ${
                           match.timerPaused
                             ? 'text-[#15803d]'
                             : secLeft <= 6
                               ? 'text-[#d62828]'
-                              : mySeat === 0
-                                ? 'text-[#7f1d1d]'
-                                : 'text-[#1e3a8a]'
+                              : 'text-[#3f3f46]'
                         }`}
                       >
-                        {match.timerPaused ? `${secLeft}s · READY` : `${secLeft}s`}
+                        {match.timerPaused ? `${secLeft}s` : `${secLeft}s`}
                       </span>
                     </div>
-                    <div
-                      className={`mt-1.5 h-2.5 w-full border-2 overflow-hidden ${
-                        mySeat === 0
-                          ? 'border-[#7f1d1d] bg-[#fee2e2]'
-                          : 'border-[#1e3a8a] bg-[#dbeafe]'
-                      }`}
-                    >
-                      <div
-                        className="h-full transition-[width] duration-100"
-                        style={{
-                          width: `${timerPct}%`,
-                          backgroundColor:
-                            secLeft <= 6 ? '#d62828' : mySeat === 0 ? '#d62828' : '#1d4ed8',
-                        }}
-                      />
-                    </div>
+                    {!isCounterDraft && match.lastStunAppliedSec > 0 && (
+                      <div className="mt-1 font-px text-[7.5px] text-[#d62828]">
+                        -{formatSecondsShort(match.lastStunAppliedSec)} STUN APPLIED
+                      </div>
+                    )}
                     {castSubmitting && (
                       <div
-                        className={`mt-1.5 font-px text-[8px] ${
+                        className={`mt-1 font-px text-[7.5px] ${
                           mySeat === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
                         }`}
                       >
-                        VERIFYING GLYPH &amp; ROLLING STABILITY ON SERVER…
+                        VERIFYING GLYPH &amp; ROLLING STABILITY…
                       </div>
                     )}
                   </div>
 
-                  {/* Spell Card with Compact Single-Row Overlaid Toolbar inside Drawing Pad */}
+                  {/* Spell Card with Integrated Bottom Play Button & Swipe-to-Shuffle */}
                   <SpellCard
                     activePlayer={mySeat}
                     strokes={casterBreakEvent ? casterBreakEvent.strokes : strokes}
@@ -1807,6 +2102,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     drawTool={drawTool}
                     showGuides={showGuides}
                     highlightedSlots={highlightedSlots}
+                    ghostPreviews={
+                      (snapshot.settings.stampMode ?? 'stamp') === 'preview'
+                        ? ghostPreviews
+                        : undefined
+                    }
                     disabled={!isMyDraw || castSubmitting || Boolean(casterBreakEvent)}
                     shaking={false}
                     slamming={false}
@@ -1816,6 +2116,18 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     onToggleMode={handleToggleMode}
                     onPadInteract={() => setActiveIssueId(null)}
                     canvasRef={padCanvasRef}
+                    onPlayCard={handleSubmitCast}
+                    playDisabled={!isMyDraw || castSubmitting}
+                    playReady={glyph.solid}
+                    playLabel={
+                      castSubmitting
+                        ? 'VERIFYING & CASTING…'
+                        : glyph.solid
+                          ? isCounterDraft
+                            ? `Unleash Counter (${glyph.stability.totalPercent}%)`
+                            : `Play Card (${glyph.stability.totalPercent}%)`
+                          : 'Fix Blocking Issues to Play'
+                    }
                     toolbarOverlay={
                       <FloatingDrawToolbar
                         activePlayer={mySeat}
@@ -1832,42 +2144,21 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                         }}
                         onUndo={() => dispatchHistory({ type: 'UNDO' })}
                         onRedo={() => dispatchHistory({ type: 'REDO' })}
-                        onToggleErase={() => {
-                          retroAudio.playToggle();
-                          setDrawTool((t) => (t === 'erase' ? 'draw' : 'erase'));
+                        onSelectTool={(nextTool) => {
+                          if (drawTool !== nextTool) {
+                            retroAudio.playToggle();
+                            setDrawTool(nextTool);
+                          }
                         }}
                         onClear={() => {
                           dispatchHistory({ type: 'COMMIT', next: [] });
+                          setGhostPreviews({});
                           setActiveIssueId(null);
                         }}
                         onToggleGuides={() => setShowGuides((v) => !v)}
                       />
                     }
                   />
-
-                  {/* Play Card CTA */}
-                  <button
-                    type="button"
-                    disabled={!isMyDraw || castSubmitting}
-                    onClick={handleSubmitCast}
-                    className={`pixel-btn w-full max-w-[316px] sm:max-w-[348px] min-h-[46px] sm:min-h-[50px] text-[10px] sm:text-[10.5px] px-4 cursor-pointer disabled:opacity-50 ${
-                      glyph.solid
-                        ? mySeat === 0
-                          ? 'bg-[#d62828] hover:bg-[#b91c1c] text-white border-[#7f1d1d] pixel-shadow-red-sm'
-                          : 'bg-[#1d4ed8] hover:bg-[#1e40af] text-white border-[#1e3a8a] pixel-shadow-blue-sm'
-                        : mySeat === 0
-                          ? 'bg-[#fee2e2] text-[#7f1d1d] border-[#991b1b]'
-                          : 'bg-[#dbeafe] text-[#1e3a8a] border-[#1e40af]'
-                    }`}
-                  >
-                    {castSubmitting
-                      ? 'VERIFYING & CASTING…'
-                      : glyph.solid
-                        ? isCounterDraft
-                          ? `Unleash Counter (${glyph.stability.totalPercent}% Stable)`
-                          : `Play Card (${glyph.stability.totalPercent}% Stable)`
-                        : 'Fix Blocking Issues to Play'}
-                  </button>
                 </div>
 
                 <div className="lg:col-span-6 flex flex-col gap-4 pb-6">
@@ -1876,6 +2167,27 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     glyph={glyph}
                     castTimeSec={snapshot.settings.castTimeSec}
                   />
+                  {(snapshot.settings.stampMode ?? 'stamp') !== 'none' && (
+                    <QuickStampBar
+                      activePlayer={mySeat}
+                      assistMode={
+                        (snapshot.settings.stampMode ?? 'stamp') === 'preview'
+                          ? 'preview'
+                          : 'stamp'
+                      }
+                      strokes={strokes}
+                      glyph={glyph}
+                      reading={reading}
+                      previewSlots={ghostPreviews}
+                      disabled={!isMyDraw || castSubmitting || Boolean(casterBreakEvent)}
+                      onReplaceStrokes={(next) => {
+                        setActiveIssueId(null);
+                        setDrawTool('draw');
+                        dispatchHistory({ type: 'COMMIT', next });
+                      }}
+                      onTogglePreviewSlots={handleToggleGhostPreview}
+                    />
+                  )}
                   <DiagnosticsTabs
                     activePlayer={mySeat}
                     glyph={glyph}
@@ -1906,6 +2218,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               active={showArenaScene}
               fighters={displayedFighters}
               activePlayer={effectiveArenaActivePlayer}
+              focusPlayer={
+                arenaFocusPlayer ??
+                (isRoundConcluded ? (match.roundConcluded?.nextPlayerSeat ?? null) : null)
+              }
               castingPlayer={castingPlayer}
               hitPlayer={hitPlayer}
               hitSeq={hitSeq}
@@ -1918,6 +2234,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               clashVisual={clashVisual}
               hideCharacters={false}
               floatingTexts={floatingTexts}
+              damageCounters={damageCounters}
               defenceState={defenceState}
               reactionSlowMo={onlineReactionSlowMo}
               nextTurnPrompt={{
@@ -1951,13 +2268,18 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               onProceedNextTurn={handleProceedNextTurn}
               onRestart={() => socket.send({ type: 'match:rematch' })}
               onGoHome={requestLeave}
+              onOpenPause={() => {
+                retroAudio.playToggle();
+                setPauseOpen(true);
+              }}
             />
 
-            {/* Arena Round Summary Banner during Post-Round Pause (never overlaps Clash or Preview) */}
+            {/* Arena Round Summary Banner during Post-Round Pause (never overlaps Clash, Callout, or Preview) */}
             {showArenaScene &&
               isRoundConcluded &&
               match.roundConcluded &&
               !clashVisual &&
+              !turnCallout &&
               !winnerFighter && (
                 <div className="pointer-events-none absolute inset-x-3 top-14 sm:top-16 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,520px)]">
                   <div

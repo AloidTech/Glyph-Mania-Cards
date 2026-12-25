@@ -28,6 +28,7 @@ import type {
   WizardReactionState,
 } from '../engine/types';
 import { ExpandableText } from './ExpandableText';
+import { HealthBar } from './HealthBar';
 import { PixiArenaFx } from './PixiArenaFx';
 import {
   SpellStudioArenaLayer,
@@ -38,6 +39,7 @@ import {
   ElementPixelIcon,
   FullscreenPixelIcon,
   HomePixelIcon,
+  PausePixelIcon,
   WizardSprite,
 } from './PixelIcons';
 
@@ -118,6 +120,14 @@ export interface FloatingTextEvent {
   durationMs?: number;
 }
 
+export interface DamageCounterState {
+  total: number;
+  hits: number;
+  color: string;
+  subLabel?: string;
+  seq: number;
+}
+
 export interface ArenaDefenceState {
   open: boolean;
   defenderId?: 0 | 1;
@@ -140,6 +150,8 @@ interface ArenaSceneProps {
   active: boolean;
   fighters: [ArenaFighterState, ArenaFighterState];
   activePlayer: 0 | 1;
+  /** Optional explicit wizard to frame after a round/match (winner, or next-turn player on draw/block). */
+  focusPlayer?: 0 | 1 | null;
   castingPlayer: 0 | 1 | null;
   hitPlayer: 0 | 1 | null;
   hitSeq: number;
@@ -152,6 +164,8 @@ interface ArenaSceneProps {
   clashVisual: ArenaClashVisual | null;
   hideCharacters: boolean;
   floatingTexts: FloatingTextEvent[];
+  /** Optional single bold cumulative damage counters per target wizard that add up live across hits. */
+  damageCounters?: [DamageCounterState | null, DamageCounterState | null];
   defenceState: ArenaDefenceState;
   /** Optional explicit slow-motion timing (e.g., for Online Duel spectators/attackers). */
   reactionSlowMo?: ReactionSlowMoState;
@@ -168,6 +182,9 @@ interface ArenaSceneProps {
   onProceedNextTurn: () => void;
   onRestart: () => void;
   onGoHome?: () => void;
+  onOpenPause?: () => void;
+  /** Reserves top-right slot for the fixed Exit Tutorial button so HUD buttons never overlap it. */
+  reserveTopRightSlot?: boolean;
 }
 
 function getWizardMotionClasses(
@@ -179,6 +196,20 @@ function getWizardMotionClasses(
 ): { poseClass: string; tintClass: string; animKey: string } {
   const dir = idx === 0 ? 'left' : 'right';
 
+  if (reaction.kind === 'ko') {
+    return {
+      poseClass: `animate-mage-ko-${dir}`,
+      tintClass: 'animate-mage-red-tint',
+      animKey: `p${idx}-ko-${reaction.seq}`,
+    };
+  }
+  if (reaction.kind === 'victory') {
+    return {
+      poseClass: 'animate-mage-hop',
+      tintClass: '',
+      animKey: `p${idx}-win-${reaction.seq}`,
+    };
+  }
   if (reaction.kind === 'stun-knockdown') {
     return {
       poseClass: `animate-mage-knockdown-${dir}`,
@@ -257,6 +288,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   active,
   fighters,
   activePlayer,
+  focusPlayer = null,
   castingPlayer,
   hitPlayer,
   hitSeq,
@@ -269,6 +301,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   clashVisual,
   hideCharacters,
   floatingTexts,
+  damageCounters,
   defenceState,
   reactionSlowMo,
   nextTurnPrompt,
@@ -280,6 +313,8 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   onProceedNextTurn,
   onRestart,
   onGoHome,
+  onOpenPause,
+  reserveTopRightSlot = false,
 }) => {
   const viewportRef = useRef<HTMLElement | null>(null);
   const cameraLayerRef = useRef<HTMLDivElement | null>(null);
@@ -307,6 +342,8 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   activeRef.current = active;
   const activePlayerRef = useRef(activePlayer);
   activePlayerRef.current = activePlayer;
+  const focusPlayerRef = useRef<0 | 1 | null>(focusPlayer);
+  focusPlayerRef.current = focusPlayer;
   const castingPlayerRef = useRef(castingPlayer);
   castingPlayerRef.current = castingPlayer;
   const hitPlayerRef = useRef(hitPlayer);
@@ -539,11 +576,14 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             dampLambda = 12.0;
           }
         } else {
-          // Idle / reaction / between turns
+          // Idle / reaction / between turns — focus on round/match winner (or next-turn player on draw)
           if (hitPlayerRef.current !== null) {
             targetScroll = hitPlayerRef.current === 0 ? 0 : maxScroll;
           } else if (castingPlayerRef.current !== null) {
             targetScroll = castingPlayerRef.current === 0 ? 0 : maxScroll;
+          } else if (focusPlayerRef.current !== null) {
+            targetScroll = focusPlayerRef.current === 0 ? 0 : maxScroll;
+            lastFocusedSideRef.current = focusPlayerRef.current;
           } else if (floatingTextsRef.current.length > 0) {
             const latestTarget =
               floatingTextsRef.current[floatingTextsRef.current.length - 1].target;
@@ -601,7 +641,6 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   const selfFighter = fighters[activePlayer];
   const oppIndex: 0 | 1 = activePlayer === 0 ? 1 : 0;
   const pips = Array.from({ length: defenceState.totalSeconds }, (_, idx) => idx);
-  const selfHpPct = Math.max(0, Math.round((selfFighter.hp / selfFighter.maxHp) * 100));
 
   const p0Motion = getWizardMotionClasses(
     0,
@@ -619,17 +658,15 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   );
 
   const renderOverheadOpponentBar = (fighter: ArenaFighterState) => {
-    const pct = Math.max(0, Math.round((fighter.hp / fighter.maxHp) * 100));
-    const fill = fighter.id === 0 ? 'bg-[#d62828]' : 'bg-[#1d4ed8]';
     const guardPower = fighter.activeWall?.contender?.baseClashPower ?? fighter.wardShield;
     return (
       <div className="flex flex-col items-center gap-0.5 mb-0.5">
-        <div className="flex items-center gap-1.5">
-          <div className="w-[58px] h-[8px] border-2 border-[#111] bg-white">
-            <div className={`h-full transition-all duration-200 ${fill}`} style={{ width: `${pct}%` }} />
-          </div>
-          <span className="font-px text-[7px] tabular-nums text-[#111]">{fighter.hp}</span>
-        </div>
+        <HealthBar
+          hp={fighter.hp}
+          maxHp={fighter.maxHp}
+          size="overhead"
+          showMax={false}
+        />
         {(fighter.activeWall || fighter.pendingStunSec > 0 || fighter.statuses.length > 0) && (
           <div className="flex flex-col items-center gap-0.5 text-[12px] leading-none max-w-[96px] text-center">
             {fighter.activeWall && (
@@ -673,6 +710,66 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   const selfGuardPower =
     selfFighter.activeWall?.contender?.baseClashPower ?? selfFighter.wardShield;
 
+  const dmgNumOutline =
+    '-3px -3px 0 #111, 3px -3px 0 #111, -3px 3px 0 #111, 3px 3px 0 #111, 0 -3px 0 #111, 0 3px 0 #111, -3px 0 0 #111, 3px 0 0 #111, 0 6px 0 #111';
+
+  const renderTargetDamageStack = (targetIdx: 0 | 1, align: 'center' | 'left' | 'right') => {
+    const counter = damageCounters?.[targetIdx] ?? null;
+    const statusTexts = floatingTexts.filter((ft) => ft.target === targetIdx);
+    const posCls =
+      align === 'center'
+        ? 'left-1/2 -translate-x-1/2 items-center'
+        : align === 'left'
+          ? 'left-0 items-start'
+          : 'right-0 items-end';
+
+    return (
+      <div className={`pointer-events-none absolute bottom-full mb-2 sm:mb-3 z-30 flex flex-col gap-1 ${posCls}`}>
+        {statusTexts.map((ft) => (
+          <div
+            key={ft.id}
+            className="animate-dmg-float-pop-edge whitespace-nowrap font-px text-[10px] sm:text-[12px] leading-none bg-[#111]/92 border-2 border-white/85 px-2 py-1 text-white max-w-[calc(100vw-24px)] truncate"
+            style={{
+              borderColor: ft.color,
+              boxShadow: '2px 2px 0 #111',
+              animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
+            }}
+          >
+            <span style={{ color: ft.color }}>{ft.text}</span>
+          </div>
+        ))}
+        {counter && (
+          <div
+            key={`dmg-ctr-${targetIdx}-${counter.seq}`}
+            className={`animate-dmg-counter-kick flex flex-col ${
+              align === 'center' ? 'items-center' : align === 'left' ? 'items-start' : 'items-end'
+            } select-none`}
+          >
+            <div
+              className="font-px text-[26px] sm:text-[36px] md:text-[44px] leading-none tracking-tight whitespace-nowrap tabular-nums"
+              style={{
+                color: counter.color,
+                textShadow: `${dmgNumOutline}, 0 0 14px ${counter.color}`,
+              }}
+            >
+              -{counter.total}
+            </div>
+            {(counter.hits > 1 || counter.subLabel) && (
+              <div
+                className="mt-1 px-1.5 py-0.5 bg-[#111] border-2 font-px text-[7.5px] sm:text-[8.5px] uppercase tracking-wider text-white whitespace-nowrap"
+                style={{ borderColor: counter.color, boxShadow: '2px 2px 0 #111' }}
+              >
+                {counter.hits > 1 ? `${counter.hits} HITS` : ''}
+                {counter.hits > 1 && counter.subLabel ? ' · ' : ''}
+                {counter.subLabel ?? ''}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <section ref={viewportRef} className="relative w-full h-full overflow-clip bg-white select-none">
       {/* Camera Shake Layer: wraps parallax sky, long scrolling runway, wizards, PixiJS FX, 3D Spell Studio VFX & impact flash */}
@@ -689,6 +786,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           active={active}
           fighters={fighters}
           activePlayer={activePlayer}
+          focusPlayer={focusPlayer}
           castingPlayer={castingPlayer}
           hitPlayer={hitPlayer}
           wizardReactions={wizardReactions}
@@ -702,7 +800,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           onReadyChange={setThreeVfxReady}
         />
 
-        {/* Projected 3D Wizard Nameplates, Overhead Opponent Bars & Floating Damage Numbers */}
+        {/* Projected 3D Wizard Nameplates, Overhead Opponent Bars & Cumulative Damage Counters */}
         {threeVfxReady && !hideCharacters && (
           <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
             <div
@@ -710,21 +808,8 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
               className="absolute top-0 left-0 flex flex-col items-center gap-0.5 will-change-transform"
               style={{ opacity: 0 }}
             >
-              <div className="pointer-events-none relative mb-1">
-                {floatingTexts
-                  .filter((ft) => ft.target === 0)
-                  .map((ft) => (
-                    <div
-                      key={ft.id}
-                      className="animate-dmg-float-pop-edge absolute left-1/2 -translate-x-1/2 bottom-0 origin-bottom whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[28px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
-                      style={{
-                        color: ft.color,
-                        animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
-                      }}
-                    >
-                      {ft.text}
-                    </div>
-                  ))}
+              <div className="pointer-events-none relative w-full h-0">
+                {renderTargetDamageStack(0, 'center')}
               </div>
               {oppIndex === 0 && renderOverheadOpponentBar(fighters[0])}
               <span className="font-px text-[8.5px] whitespace-nowrap px-1.5 py-0.5 bg-[#fef2f2] text-[#b91c1c] border border-[#d62828]">
@@ -737,21 +822,8 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
               className="absolute top-0 left-0 flex flex-col items-center gap-0.5 will-change-transform"
               style={{ opacity: 0 }}
             >
-              <div className="pointer-events-none relative mb-1">
-                {floatingTexts
-                  .filter((ft) => ft.target === 1)
-                  .map((ft) => (
-                    <div
-                      key={ft.id}
-                      className="animate-dmg-float-pop-edge absolute left-1/2 -translate-x-1/2 bottom-0 origin-bottom whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[28px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
-                      style={{
-                        color: ft.color,
-                        animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
-                      }}
-                    >
-                      {ft.text}
-                    </div>
-                  ))}
+              <div className="pointer-events-none relative w-full h-0">
+                {renderTargetDamageStack(1, 'center')}
               </div>
               {oppIndex === 1 && renderOverheadOpponentBar(fighters[1])}
               <span className="font-px text-[8.5px] whitespace-nowrap px-1.5 py-0.5 bg-[#eff6ff] text-[#1d4ed8] border border-[#1d4ed8]">
@@ -828,33 +900,21 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 borderTopColor: activePlayer === 0 ? '#d62828' : '#1d4ed8',
               }}
             >
-              <div className="flex items-start justify-between gap-1.5">
-                <div className="min-w-0 flex-1">
-                  <ExpandableText
-                    text={`P${activePlayer + 1} · ${selfFighter.name}`}
-                    className={`font-px text-[7px] sm:text-[8px] leading-snug ${
-                      activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
-                    }`}
-                  />
-                </div>
-                <span className="font-px text-[7px] sm:text-[8px] tabular-nums text-[#111] shrink-0">
-                  {selfFighter.hp}/{selfFighter.maxHp}
-                </span>
-              </div>
-              <div
-                className={`mt-1 h-2 sm:h-2.5 border-2 ${
-                  activePlayer === 0
-                    ? 'border-[#7f1d1d] bg-[#fee2e2]'
-                    : 'border-[#1e3a8a] bg-[#dbeafe]'
-                }`}
-              >
-                <div
-                  className={`h-full transition-all duration-200 ${
-                    activePlayer === 0 ? 'bg-[#d62828]' : 'bg-[#1d4ed8]'
+              <div className="min-w-0">
+                <ExpandableText
+                  text={`P${activePlayer + 1} · ${selfFighter.name}`}
+                  className={`font-px text-[7px] sm:text-[8px] leading-snug ${
+                    activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
                   }`}
-                  style={{ width: `${selfHpPct}%` }}
                 />
               </div>
+              <HealthBar
+                hp={selfFighter.hp}
+                maxHp={selfFighter.maxHp}
+                size="sm"
+                showMax
+                className="mt-1 w-full"
+              />
               {(selfFighter.activeWall ||
                 selfFighter.pendingStunSec > 0 ||
                 selfFighter.statuses.length > 0) && (
@@ -884,7 +944,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             <div />
           )}
 
-          {/* Arena Corner Controls: Camera Mode + Home + Enter / Exit Fullscreen */}
+          {/* Arena Corner Controls: Camera Mode + Pause Menu (Fullscreen & Exit live inside Pause) */}
           <div className="pointer-events-auto shrink-0 flex items-center gap-1.5 sm:gap-2">
             {threeVfxReady && (
               <button
@@ -903,42 +963,63 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 </span>
               </button>
             )}
-            {onGoHome && (
+            {reserveTopRightSlot ? (
+              <div aria-hidden="true" className="w-[116px] sm:w-[132px] shrink-0" />
+            ) : onOpenPause ? (
               <button
                 type="button"
-                onClick={onGoHome}
-                aria-label="Return to Home Screen"
-                title="Return to Home Screen"
+                onClick={onOpenPause}
+                aria-label="Open Pause Menu"
+                title="Pause Menu (SFX, Fullscreen, Exit)"
                 className={`border-[3px] p-1.5 sm:p-2 flex items-center gap-1.5 cursor-pointer transition-colors ${
                   activePlayer === 0
                     ? 'border-[#991b1b] bg-[#fff5f5]/95 hover:bg-[#fee2e2] text-[#7f1d1d] pixel-shadow-red-sm'
                     : 'border-[#1e3a8a] bg-[#eff6ff]/95 hover:bg-[#dbeafe] text-[#1e3a8a] pixel-shadow-blue-sm'
                 }`}
               >
-                <HomePixelIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">Home</span>
+                <PausePixelIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">Pause</span>
               </button>
+            ) : (
+              <>
+                {onGoHome && (
+                  <button
+                    type="button"
+                    onClick={onGoHome}
+                    aria-label="Return to Home Screen"
+                    title="Return to Home Screen"
+                    className={`border-[3px] p-1.5 sm:p-2 flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      activePlayer === 0
+                        ? 'border-[#991b1b] bg-[#fff5f5]/95 hover:bg-[#fee2e2] text-[#7f1d1d] pixel-shadow-red-sm'
+                        : 'border-[#1e3a8a] bg-[#eff6ff]/95 hover:bg-[#dbeafe] text-[#1e3a8a] pixel-shadow-blue-sm'
+                    }`}
+                  >
+                    <HomePixelIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">Home</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onToggleFullscreen}
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                  title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                  className={`border-[3px] p-1.5 sm:p-2 flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    activePlayer === 0
+                      ? 'border-[#991b1b] bg-[#fff5f5]/95 hover:bg-[#fee2e2] text-[#7f1d1d] pixel-shadow-red-sm'
+                      : 'border-[#1e3a8a] bg-[#eff6ff]/95 hover:bg-[#dbeafe] text-[#1e3a8a] pixel-shadow-blue-sm'
+                  }`}
+                >
+                  <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">
+                    {isFullscreen ? 'Exit Full' : 'Fullscreen'}
+                  </span>
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              onClick={onToggleFullscreen}
-              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-              title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-              className={`border-[3px] p-1.5 sm:p-2 flex items-center gap-1.5 cursor-pointer transition-colors ${
-                activePlayer === 0
-                  ? 'border-[#991b1b] bg-[#fff5f5]/95 hover:bg-[#fee2e2] text-[#7f1d1d] pixel-shadow-red-sm'
-                  : 'border-[#1e3a8a] bg-[#eff6ff]/95 hover:bg-[#dbeafe] text-[#1e3a8a] pixel-shadow-blue-sm'
-              }`}
-            >
-              <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">
-                {isFullscreen ? 'Exit Full' : 'Fullscreen'}
-              </span>
-            </button>
           </div>
         </div>
 
-        {/* Kinetic Unboxed Clash Typography ("CLASH!" -> "CLASH" / "WON!") */}
+        {/* Kinetic Unboxed Clash Typography ("CLASH!" -> "P1 WON!" / "P2 WON!" / "DRAW!") */}
         {clashVisual &&
           (clashVisual.phase === 'clash-lock' ||
             clashVisual.phase === 'resolve-nullify' ||
@@ -958,33 +1039,30 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 ? clashVisual.incoming
                 : clashVisual.counter;
             const winnerSeat = winnerContender.casterId;
+            const winnerTag = winnerSeat === 0 ? 'P1' : 'P2';
             const winnerName = fighters[winnerSeat].name;
 
-            const secondWord = isWin
-              ? 'WON!'
-              : clashVisual.phase === 'resolve-standoff'
-                ? 'EVEN!'
-                : isWallBlock
-                  ? 'BLOCKED!'
-                  : 'DRAW!';
+            const verdictHeadline = isWin
+              ? `${winnerTag} WON!`
+              : 'DRAW!';
 
             const accentColor = isLock
               ? clashVisual.resolution.elementInteraction.tintColor
-              : isSurge
-                ? '#facc15'
-                : isWin
-                  ? winnerSeat === 0
-                    ? '#ef4444'
-                    : '#3b82f6'
-                  : clashVisual.phase === 'resolve-standoff'
-                    ? '#fde047'
-                    : '#38bdf8';
+              : isWin
+                ? winnerSeat === 0
+                  ? '#ef4444'
+                  : '#3b82f6'
+                : clashVisual.phase === 'resolve-standoff'
+                  ? '#fde047'
+                  : '#38bdf8';
 
             const subLine = isLock
               ? `${ELEMENT_VISUALS[clashVisual.incoming.element].name} VS ${ELEMENT_VISUALS[clashVisual.counter.element].name}`
               : isWin
-                ? `${winnerName}${isSurge ? ' · SURGE +35%' : ''}`
-                : clashVisual.resolution.headline;
+                ? `${winnerName}${isSurge ? ' · POWER SURGE +35%' : ' · WALL BREACHED!'}`
+                : isWallBlock
+                  ? `BLOCKED · ${clashVisual.resolution.headline}`
+                  : clashVisual.resolution.headline || 'MUTUAL NULLIFY';
 
             const heavyOutline =
               '-3px -3px 0 #111, 3px -3px 0 #111, -3px 3px 0 #111, 3px 3px 0 #111, 0 -3px 0 #111, 0 3px 0 #111, -3px 0 0 #111, 3px 0 0 #111, 0 6px 0 #111';
@@ -994,7 +1072,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             return (
               <div
                 key={`${clashVisual.id}-${clashVisual.phase}`}
-                className="pointer-events-none absolute inset-x-3 top-[13%] sm:top-[11%] z-30 flex flex-col items-center text-center select-none"
+                className="pointer-events-none absolute inset-x-3 top-[12%] sm:top-[10%] z-30 flex flex-col items-center text-center select-none"
               >
                 {isLock ? (
                   <>
@@ -1016,7 +1094,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 ) : (
                   <>
                     <div
-                      className="animate-clash-word-1 font-px uppercase tracking-widest leading-none text-[22px] sm:text-[32px] md:text-[40px] text-white"
+                      className="animate-clash-word-1 font-px uppercase tracking-widest leading-none text-[20px] sm:text-[28px] md:text-[36px] text-white"
                       style={{ textShadow: heavyOutline }}
                     >
                       CLASH
@@ -1025,14 +1103,17 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                       className="animate-clash-word-2 mt-1.5 sm:mt-2 font-px uppercase tracking-wider leading-none text-[34px] sm:text-[54px] md:text-[68px]"
                       style={{
                         color: accentColor,
-                        textShadow: `${heavyOutline}, 0 9px 0 #111`,
+                        textShadow: `${heavyOutline}, 0 9px 0 #111${isSurge ? ', 0 0 22px #facc15' : ''}`,
                       }}
                     >
-                      {secondWord}
+                      {verdictHeadline}
                     </div>
                     <div
-                      className="animate-clash-sub-in mt-2.5 font-px uppercase tracking-wider text-[9px] sm:text-[11px] text-white"
-                      style={{ textShadow: subOutline }}
+                      className="animate-clash-sub-in mt-2.5 px-3 py-1 bg-[#111]/85 border-2 font-px uppercase tracking-wider text-[9px] sm:text-[11px] text-white"
+                      style={{
+                        borderColor: isSurge ? '#facc15' : accentColor,
+                        boxShadow: '3px 3px 0 #111',
+                      }}
                     >
                       {subLine}
                     </div>
@@ -1122,24 +1203,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                       : undefined,
                 }}
               >
-                {!hideCharacters && (
-                  <div className="pointer-events-none absolute bottom-full left-0 z-30 mb-3 sm:mb-4">
-                    {floatingTexts
-                      .filter((ft) => ft.target === 0)
-                      .map((ft) => (
-                        <div
-                          key={ft.id}
-                          className="animate-dmg-float-pop-edge absolute left-0 bottom-0 origin-bottom-left whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[30px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
-                          style={{
-                            color: ft.color,
-                            animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
-                          }}
-                        >
-                          {ft.text}
-                        </div>
-                      ))}
-                  </div>
-                )}
+                {!hideCharacters && renderTargetDamageStack(0, 'left')}
 
                 {oppIndex === 0 && renderOverheadOpponentBar(fighters[0])}
 
@@ -1181,24 +1245,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                       : undefined,
                 }}
               >
-                {!hideCharacters && (
-                  <div className="pointer-events-none absolute bottom-full right-0 z-30 mb-3 sm:mb-4">
-                    {floatingTexts
-                      .filter((ft) => ft.target === 1)
-                      .map((ft) => (
-                        <div
-                          key={ft.id}
-                          className="animate-dmg-float-pop-edge absolute right-0 bottom-0 origin-bottom-right whitespace-nowrap font-px text-[16px] sm:text-[22px] md:text-[30px] leading-none bg-white border-[3px] sm:border-[4px] border-[#111] px-2.5 sm:px-3.5 py-1.5 sm:py-2 pixel-shadow max-w-[calc(100vw-24px)] truncate"
-                          style={{
-                            color: ft.color,
-                            animationDuration: ft.durationMs ? `${ft.durationMs}ms` : undefined,
-                          }}
-                        >
-                          {ft.text}
-                        </div>
-                      ))}
-                  </div>
-                )}
+                {!hideCharacters && renderTargetDamageStack(1, 'right')}
 
                 {oppIndex === 1 && renderOverheadOpponentBar(fighters[1])}
 

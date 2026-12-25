@@ -5,6 +5,7 @@ import type {
   ElementId,
   FormKey,
   MovementMode,
+  StampAssistMode,
   Stroke,
 } from './types';
 
@@ -33,6 +34,7 @@ export interface LobbySettings {
   castTimeSec: 15 | 20 | 30 | 45 | 60;
   counterTimeSec: 10 | 15 | 20 | 30;
   reactionWindowSec: 10 | 15 | 20;
+  stampMode: StampAssistMode;
 }
 
 export const DEFAULT_LOBBY_SETTINGS: LobbySettings = {
@@ -41,6 +43,7 @@ export const DEFAULT_LOBBY_SETTINGS: LobbySettings = {
   castTimeSec: 30,
   counterTimeSec: 15,
   reactionWindowSec: 10,
+  stampMode: 'stamp',
 };
 
 export interface SeatSummary {

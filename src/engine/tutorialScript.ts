@@ -12,7 +12,8 @@ export type TutorialTargetId =
   | 'card-and-stability'
   | 'play-card-btn'
   | 'arena-counter-btn'
-  | 'quick-stamp-bar';
+  | 'quick-stamp-bar'
+  | 'cast-timer';
 
 export type TutorialShowMeAction =
   | 'fire-core'
@@ -26,6 +27,7 @@ export type TutorialBeatId =
   | 'welcome'
   | 'draw-fire'
   | 'open-concordance'
+  | 'quick-stamps'
   | 'shuffle-mode'
   | 'stability-explain'
   | 'draw-anchors'
@@ -73,11 +75,17 @@ export const TUTORIAL_BEATS: TutorialBeatSpec[] = [
     introSlides: [
       {
         mood: 'happy',
-        text: 'Hey there, apprentice! Today you will be learning the basics of card crafting.',
+        text: 'Hey there, apprentice! Today you will learn the basics of spell card crafting and dueling.',
       },
       {
         mood: 'pointing',
-        text: 'You can imbue a card with a spell by drawing different symbols on it in a particular arrangement.',
+        text: 'Above your card is the compact Cast Timer bar (set to FREE during training), and right above the white drawing pad sits your toolbar for Undo, Redo, Draw, Eraser, Clear, and Slot Guides.',
+        highlightTarget: 'cast-timer',
+      },
+      {
+        mood: 'pointing',
+        text: 'You imbue a card with a spell by drawing symbols in specific slots on the pad. You can skip any section anytime with Skip Section!',
+        highlightTarget: 'spell-card',
       },
     ],
   },
@@ -87,18 +95,18 @@ export const TUTORIAL_BEATS: TutorialBeatSpec[] = [
     introSlides: [
       {
         mood: 'pointing',
-        text: 'Try it for yourself — draw the Fire Effector sigil in the center of the card. The center slot holds an Effector sigil, which determines the effects of the phenomenon you create.',
+        text: 'Try it yourself — draw the Fire Effector sigil in the center of the card. The center slot holds your Effector, which decides your spell’s element, damage, and status effect.',
         highlightTarget: 'spell-card',
       },
       {
         mood: 'neutral',
-        text: 'Each Effector carries its own properties — such as its element, damage, and status effect. Draw Fire in the center, then play your card to see it cast!',
+        text: 'Once drawn, tap the Play Card bar at the bottom of your card. When the preview card finishes its short lock countdown, swipe it in ANY direction to unleash it!',
         highlightTarget: 'spell-card',
       },
     ],
     task: {
       label: 'Draw the Fire Effector in Center (C)',
-      hint: 'Trace the faded Fire guide inside the center square, then play your card!',
+      hint: 'Trace the faded Fire guide inside the center square, then tap Play Card at the bottom of the card!',
       targetId: 'spell-card',
       barPosition: 'top',
       requirePlayCard: true,
@@ -110,11 +118,11 @@ export const TUTORIAL_BEATS: TutorialBeatSpec[] = [
     completeSlides: [
       {
         mood: 'happy',
-        text: "With that, you've created and cast the most basic form of a spell card! I've kept your drawing on the card so we can build on it.",
+        text: "With that, you've crafted, swiped, and cast your first spell card! I've kept your Fire sigil on the card so we can build on it.",
       },
       {
         mood: 'pointing',
-        text: 'In the Concordance, you can inspect all the other Effector sigils, forms, and their properties.',
+        text: 'Up at the top right (right beside the Pause menu in real duels) is the Sigil Concordance — open it to browse all Effector & Form sigils.',
         highlightTarget: 'concordance-btn',
       },
     ],
@@ -125,28 +133,44 @@ export const TUTORIAL_BEATS: TutorialBeatSpec[] = [
     introSlides: [],
     task: {
       label: 'Open the Sigil Concordance',
-      hint: 'Tap the highlighted book icon to browse all Effector & Form sigils, then close it when ready.',
+      hint: 'Tap the highlighted Concordance button at the top right to browse all Effector & Form sigils, then close it when ready.',
       targetId: 'concordance-btn',
       barPosition: 'bottom',
     },
   },
   {
+    id: 'quick-stamps',
+    chapterLabel: '3 · Quick Stamps',
+    introSlides: [
+      {
+        mood: 'pointing',
+        text: 'Meet the Quick Stamps panel, open right above the Diagnostics log! Tap any Center Effector, Cardinal Anchor (N, E, S, W), or Upper/Lower Corner form to place it — darkened tiles stay lit to show everything currently active on your card.',
+        highlightTarget: 'quick-stamp-bar',
+      },
+      {
+        mood: 'happy',
+        text: 'Before any local or online duel, you can toggle Quick Stamps between Stamp Ink, box-free Draw Guide trace previews, or Off for pure freehand matches!',
+        highlightTarget: 'quick-stamp-bar',
+      },
+    ],
+  },
+  {
     id: 'shuffle-mode',
-    chapterLabel: '3 · Spell Modes',
+    chapterLabel: '4 · Spell Modes',
     introSlides: [
       {
         mood: 'neutral',
-        text: 'Now, there are two types of spells: Projectile spells and Stationary spells.',
+        text: 'Every spell card has two modes: Projectile and Stationary. Projectile spells take your player color (Red for P1, Blue for P2), while Stationary cards stay crisp white.',
       },
       {
         mood: 'pointing',
-        text: 'Projectile spells launch across the arena to strike your opponent. Try clicking Shuffle at the bottom of your card to switch between modes.',
+        text: 'Swipe left or right across the PROJECTILE ◄ SWIPE ► plate (or the card frame) to shuffle your card into Stationary mode!',
         highlightTarget: 'card-shuffle',
       },
     ],
     task: {
-      label: 'Hit the Shuffle button on your card',
-      hint: 'Tap the bottom strip on your card to switch from Projectile to Stationary mode.',
+      label: 'Swipe left or right on your card',
+      hint: 'Swipe left or right across the PROJECTILE ◄ SWIPE ► banner plate to switch to Stationary mode.',
       targetId: 'card-shuffle',
       barPosition: 'top',
       showMeAction: 'shuffle-mode',
@@ -155,17 +179,17 @@ export const TUTORIAL_BEATS: TutorialBeatSpec[] = [
     completeSlides: [
       {
         mood: 'happy',
-        text: 'Stationary spells act as defensive walls to block or counter incoming spells — and gain a ×1.35 clash bonus before shattering after one block.',
+        text: 'Stationary spells act as defensive barriers to block or counter incoming spells — gaining a ×1.35 clash bonus before shattering after one block.',
       },
       {
         mood: 'neutral',
-        text: 'Nice work! You can shuffle between Projectile and Stationary anytime while crafting.',
+        text: 'Nice work! You can swipe left or right anytime while drafting to toggle Projectile and Stationary.',
       },
     ],
   },
   {
     id: 'stability-explain',
-    chapterLabel: '4 · Stability',
+    chapterLabel: '5 · Stability',
     introSlides: [
       {
         mood: 'neutral',
@@ -174,34 +198,34 @@ export const TUTORIAL_BEATS: TutorialBeatSpec[] = [
       },
       {
         mood: 'pointing',
-        text: 'Look closely — now you can see the cracks on the card and the Stability meter. The more stable your card is, the lower the chance it will break when played!',
+        text: 'Look closely — now you can see the cracks on the card and the Stability panel. The higher your Stability, the lower the chance your card shatters when played!',
         highlightTarget: 'stability-panel',
       },
       {
         mood: 'neutral',
-        text: 'A low-level spell with only an Effector sigil can easily shatter mid-cast in a real duel. Each layer of completion strengthens your card — +30% for the center Effector, +30% across the four edge anchors, and up to +40% for form augmentors — and at 100%, your card is guaranteed never to break!',
+        text: 'A lone Effector only starts at 30% Stability and can easily shatter mid-cast. Adding the 4 Cardinal Anchors grants +30%, and matching Upper & Lower Corner form pairs add up to +40% — reaching 100% makes your card unbreakable!',
         highlightTarget: 'stability-panel',
       },
     ],
   },
   {
     id: 'draw-anchors',
-    chapterLabel: '5 · Anchors',
+    chapterLabel: '6 · Anchors',
     introSlides: [
       {
         mood: 'pointing',
-        text: 'The first level of completion is having a valid Effector sigil at the center. The next level is adding all four Cardinal Anchors around the edges — each one adds +7.5% Stability (+30% total).',
+        text: 'After the Center Effector (+30%), the next layer is adding all four Cardinal Anchors around the edges (N, E, S, W) — each anchor adds +7.5% Stability (+30% total).',
         highlightTarget: 'spell-card',
       },
       {
         mood: 'happy',
-        text: 'Add all four Cardinal Anchors around your Fire Effector, watch the cracks heal, and play your card to test it!',
+        text: 'Draw all four Cardinal Anchors around your Fire Effector (or tap N, E, S, W in Quick Stamps), watch the cracks heal, and play your card!',
         highlightTarget: 'spell-card',
       },
     ],
     task: {
       label: 'Draw all 4 Cardinal Anchors (N, E, S, W)',
-      hint: 'Trace the outward-pointing arrows along all four edges, then play your card!',
+      hint: 'Trace the outward-pointing arrows along all four edges, then tap Play Card!',
       targetId: 'spell-card',
       barPosition: 'top',
       requirePlayCard: true,
@@ -218,28 +242,28 @@ export const TUTORIAL_BEATS: TutorialBeatSpec[] = [
     completeSlides: [
       {
         mood: 'happy',
-        text: "Look at that Stability climb to 60%! Your card is already holding together much better — and I've kept your drawing ready for the final layer.",
+        text: "Look at that Stability climb to 60%! Your card is holding together much better — and I've kept your drawing ready for the corner forms.",
       },
     ],
   },
   {
     id: 'draw-compress',
-    chapterLabel: '6A · Top Forms',
+    chapterLabel: '7A · Upper Corners',
     introSlides: [
       {
         mood: 'pointing',
-        text: 'Next, you can add Form Augmentors in matching corner pairs to reshape your phenomenon from the default Dash shape. Each form changes the damage, behavior, and clash power of your spell.',
+        text: 'Next, add Form Augmentors in matching corner pairs to reshape your spell from the default Dash shape. Each form transforms the animation, damage, and clash power of your spell.',
         highlightTarget: 'spell-card',
       },
       {
         mood: 'happy',
-        text: 'The top corners (NW + NE) set your 1st Stage Form. Try drawing a matching pair of Compress sigils in NW and NE, then play your card to see your pressurized sphere!',
+        text: 'The Upper Corners (NW + NE) set your 1st Stage Form. Draw a matching pair of Compress sigils in NW and NE, then play your card to launch a pressurized sphere!',
         highlightTarget: 'spell-card',
       },
     ],
     task: {
-      label: 'Add a Compress pair in Top Corners (NW + NE)',
-      hint: 'Draw the Compress sigil in both top corners facing inward, then play your card!',
+      label: 'Add a Compress pair in Upper Corners (NW + NE)',
+      hint: 'Draw the Compress sigil in both Upper Corners facing inward, then tap Play Card!',
       targetId: 'spell-card',
       barPosition: 'top',
       requirePlayCard: true,
@@ -254,33 +278,33 @@ export const TUTORIAL_BEATS: TutorialBeatSpec[] = [
     completeSlides: [
       {
         mood: 'happy',
-        text: 'Awesome! With a matched top form pair, your Stability hits 80% and your spell reshapes into a heavy Compress sphere.',
+        text: 'Awesome! With a matched Upper Corners pair, your Stability hits 80% and your spell reshapes into a heavy Compress sphere.',
       },
     ],
   },
   {
     id: 'draw-bottom-forms',
-    chapterLabel: '6B · Bottom Forms',
+    chapterLabel: '7B · Lower Corners',
     introSlides: [
       {
         mood: 'pointing',
-        text: 'Now look at the two bottom corners (SW + SE). That pair controls your spell’s 2nd Stage Form — a follow-up stage that triggers right after your 1st Stage!',
+        text: 'Now look at the two Lower Corners (SW + SE). That pair sets your spell’s 2nd Stage Form — a follow-up stage that fires right after your 1st Stage!',
         highlightTarget: 'spell-card',
       },
       {
         mood: 'neutral',
-        text: 'The bottom pair must match each other (SW and SE), and it can either be the SAME form as the top pair for Twin-Stage Resonance, OR a DIFFERENT form to chain two distinct behaviors together!',
+        text: 'The Lower Corners must match each other (SW and SE). Match the Upper Corners for Twin-Stage Resonance, or pick a different form to chain two distinct effects together!',
         highlightTarget: 'spell-card',
       },
       {
         mood: 'happy',
-        text: 'Filling both bottom corners also brings your Stability all the way to 100% — zero chance of breaking! Draw any matching form pair in SW + SE (same as top or different), then play your complete spell!',
+        text: 'Filling the Lower Corners brings your Stability all the way to 100% — zero chance of breaking! Draw any matching form pair in SW + SE, then play your complete spell!',
         highlightTarget: 'spell-card',
       },
     ],
     task: {
-      label: 'Add any matching Form pair in Bottom Corners (SW + SE)',
-      hint: 'Draw matching Dash, Whirl, Condense, or Compress sigils in SW & SE (same or different from top), then play!',
+      label: 'Add any matching Form pair in Lower Corners (SW + SE)',
+      hint: 'Draw matching Dash, Whirl, Condense, or Compress sigils in SW & SE (same or different from upper), then tap Play Card!',
       targetId: 'spell-card',
       barPosition: 'top',
       requirePlayCard: true,
@@ -301,21 +325,21 @@ export const TUTORIAL_BEATS: TutorialBeatSpec[] = [
   },
   {
     id: 'open-clash-matrix',
-    chapterLabel: '7 · Clashes',
+    chapterLabel: '8 · Clashes',
     introSlides: [
       {
         mood: 'neutral',
-        text: 'Still, there are a couple of important things to note. Every time you play a card in a real duel, your opponent gets a chance to counter-play you — and who wins the clash is determined by the Clash Power of both spells.',
+        text: 'In a real duel, keep an eye on both green Health Bars and the Cast Timer — running out of time without a valid glyph forfeits your turn! You can also open the top-right Pause menu anytime for SFX, Fullscreen, Reset, or Exit.',
       },
       {
         mood: 'pointing',
-        text: 'Clash Power is determined by total damage and power, form compatibility, and — very importantly — elemental compatibility from each Effector. Check out what works against what in the Clash Matrix tab of the Concordance.',
+        text: 'Every time you cast, your opponent can counter-play you — and Clash Power decides the winner using damage, form matchups, and elemental compatibility. Open the Clash Matrix tab inside the Concordance to study every matchup!',
         highlightTarget: 'concordance-btn',
       },
     ],
     task: {
       label: 'Go to the Clash Matrix in the Concordance',
-      hint: 'Open the Concordance, switch to the Clash Matrix tab, then close it when ready.',
+      hint: 'Open the Concordance at the top right, switch to the Clash Matrix tab, then close it when ready.',
       targetId: 'concordance-btn',
       barPosition: 'bottom',
     },
@@ -328,20 +352,20 @@ export const TUTORIAL_BEATS: TutorialBeatSpec[] = [
   },
   {
     id: 'guided-clash',
-    chapterLabel: '8 · Live Clash',
+    chapterLabel: '9 · Live Clash',
     introSlides: [
       {
         mood: 'pointing',
-        text: 'Now try winning this clash! Your sparring rival is launching a Fire phenomenon straight at you.',
+        text: 'Now try winning a live clash! Your sparring rival is launching a Fire phenomenon straight at you.',
       },
       {
         mood: 'neutral',
-        text: "Study your opponent's Preview Card to see what counter you need — then craft a spell to meet it! There's no timer here, so take your time.",
+        text: "Study your rival's Preview Card during its lock countdown, swipe it in any direction to enter the Arena, then hit Counter Cast! There's no timer here, so take your time.",
       },
     ],
     task: {
       label: 'Counter the incoming Fire projectile spell',
-      hint: 'Craft a counter spell (Tip: Water Effector beats Fire!) and press Unleash Counter, or tap Show Me.',
+      hint: 'Craft a counter spell (Tip: Water Effector beats Fire!) and tap Unleash Counter at the bottom of your card, or tap Show Me.',
       targetId: 'spell-card',
       barPosition: 'top',
       showMeAction: 'water-counter',
@@ -374,7 +398,7 @@ export function getGraduationSlides(outcome: GuidedClashOutcome | null): Tutoria
       : outcome === 'nullify'
         ? {
             mood: 'happy',
-            text: 'A clean standoff! You stopped their attack cold — understanding Clash Power and guards will win you countless duels.',
+            text: 'A clean standoff! You stopped their attack cold — understanding Clash Power and barriers will win you countless duels.',
           }
         : outcome === 'loss'
           ? {

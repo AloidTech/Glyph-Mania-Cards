@@ -1105,10 +1105,10 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
         const ctrPal = ELEMENT_PALETTES[ctrEl];
         const cel = stepClock(now, 16);
 
-        // 2-frame hit-stop white impact star on first 75ms of clash lock!
-        if (elapsed < 75) {
-          drawPixelStar(frontCrispG, sx, sy, 48, INK, WHITE, WHITE);
-          pxCoreGlow(sx, sy, 46, WHITE, 0.35);
+        // 2-frame hit-stop white impact star on first 55ms of clash lock
+        if (elapsed < 55) {
+          drawPixelStar(frontCrispG, sx, sy, 34, INK, WHITE, WHITE);
+          pxCoreGlow(sx, sy, 30, WHITE, 0.26);
           return;
         }
 
@@ -1132,23 +1132,23 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
         drawOctRing(rOuter, tint, 4, midCrispG);
         drawOctRing(rInner, WHITE, 4, frontCrispG);
 
-        // 8 radiating pixel speed-lines alternating incoming & counter element highlights
-        for (let i = 0; i < 8; i++) {
-          const a = (i * Math.PI) / 4 + (cel % 2 === 0 ? 0 : 0.18);
-          const len = i % 2 === 0 ? 18 : 12;
+        // 5 slimmer radiating pixel speed-lines alternating incoming & counter element highlights
+        for (let i = 0; i < 5; i++) {
+          const a = (i * Math.PI * 2) / 5 + (cel % 2 === 0 ? 0.12 : 0.34);
+          const len = i % 2 === 0 ? 15 : 10;
           const dist = 16 + ((cel * 5 + i * 7) % 24);
           const pal = i % 2 === 0 ? incPal : ctrPal;
           for (let s = 0; s < 3; s++) {
             const lx = sx + Math.cos(a) * (dist + s * (len / 3));
             const ly = sy + Math.sin(a) * (dist + s * (len / 3));
-            pxFine(frontCrispG, lx - 2, ly - 2, 6, 6, pal.ink);
-            pxFine(frontCrispG, lx, ly, 4, 4, s === 0 ? WHITE : pal.bright);
+            pxFine(frontCrispG, lx - 1, ly - 1, 4, 4, pal.ink);
+            pxFine(frontCrispG, lx, ly, 2, 2, s === 0 ? WHITE : pal.bright);
           }
         }
 
         // Flickering 4-point star clash core
-        const coreArm = cel % 2 === 0 ? 18 : 14;
-        pxCoreGlow(sx, sy, 22, tint, 0.24);
+        const coreArm = cel % 2 === 0 ? 15 : 11;
+        pxCoreGlow(sx, sy, 18, tint, 0.2);
         drawPixelStar(frontCrispG, sx, sy, coreArm, INK, tint, WHITE);
       };
 

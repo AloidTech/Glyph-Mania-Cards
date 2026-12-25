@@ -10,10 +10,10 @@ export const ARENA_LAUNCH_MS = 620;
 export const ARENA_RESUME_MS = 420;
 
 /** Normalized flight fraction [0..1] where cinematic time-slow kicks in (clearly before midpoint 0.50). */
-export const ARENA_SLOWMO_START_U = 0.36;
+export const ARENA_SLOWMO_START_U = 0.40;
 
 /** Normalized flight fraction [0..1] reached as the reaction window expires (just past midpoint 0.50). */
-export const ARENA_SLOWMO_END_U = 0.62;
+export const ARENA_SLOWMO_END_U = 0.66;
 
 /** Shared mutable camera state synchronized across DOM, PixiJS, and Three.js layers. */
 export interface ArenaCameraState {
@@ -106,18 +106,19 @@ export function getSpellRunwayPoints(
   const fromX = hideCharacters
     ? fallbackFromX
     : Math.max(48, Math.min(runwayW - 48, casterX + dir * clearance));
+  const impactOffset = hideCharacters ? 0 : Math.round(clearance * 0.55);
+  const toX = Math.max(48, Math.min(runwayW - 48, targetX - dir * impactOffset));
 
-  const hoverX = fromX + (targetX - fromX) * ARENA_SLOWMO_START_U;
+  const hoverX = fromX + (toX - fromX) * ARENA_SLOWMO_START_U;
 
-  // Stage 2 materializes clearly ahead of the target and rockets in across the final stretch
-  const stage2Offset = Math.max(130, Math.min(290, viewW * 0.42));
-  const stage2StartX = Math.max(56, Math.min(runwayW - 56, targetX - dir * stage2Offset));
+  // Stage 2 erupts vertically right at the target's feet
+  const stage2StartX = targetX;
 
   return {
     dir,
     fromX,
     hoverX,
-    toX: targetX,
+    toX,
     stage2StartX,
   };
 }

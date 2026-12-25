@@ -6,12 +6,14 @@ import {
   type ArenaClashVisual,
   type ArenaDefenceState,
   type ArenaFighterState,
+  type DamageCounterState,
   type FloatingTextEvent,
 } from './components/ArenaScene';
 import { ConfirmLeaveModal } from './components/ConfirmLeaveModal';
 import { DiagnosticsTabs } from './components/DiagnosticsTabs';
 import { ErrorToastPopup } from './components/ErrorToastPopup';
 import { FloatingDrawToolbar } from './components/FloatingDrawToolbar';
+import { HealthBar } from './components/HealthBar';
 import { HomeScreen } from './components/HomeScreen';
 import { CardPlayScene } from './components/CardPlayScene';
 import { MatchIntroOverlay } from './components/MatchIntroOverlay';
@@ -22,13 +24,13 @@ import {
 } from './components/MatchSetupModal';
 import { OnlineDuelView } from './components/OnlineDuelView';
 import { OnlineHubScreen } from './components/OnlineHubScreen';
+import { PauseMenuModal } from './components/PauseMenuModal';
 import type { PhenoFlashData } from './components/PhenoFlashOverlay';
 import {
   ConcordanceBookIcon,
   DurationPixelIcon,
   ElementPixelIcon,
-  FullscreenPixelIcon,
-  HomePixelIcon,
+  PausePixelIcon,
 } from './components/PixelIcons';
 import { ExpandableText } from './components/ExpandableText';
 import { QuickStampBar } from './components/QuickStampBar';
@@ -43,6 +45,10 @@ import {
   type StabilityDeductionOverlayData,
 } from './components/StabilityDeductionOverlay';
 import { StabilityPreviewPanel } from './components/StabilityPreviewPanel';
+import {
+  type TurnCalloutData,
+  TurnCalloutOverlay,
+} from './components/TurnCalloutOverlay';
 import {
   type GuidedClashStage,
   TutorialOverlay,
@@ -395,6 +401,8 @@ export default function App() {
     'home' | 'match' | 'online-hub' | 'online-lobby' | 'online-match'
   >('home');
   const [localConfirmAction, setLocalConfirmAction] = useState<'home' | 'reset' | null>(null);
+  const [pauseOpen, setPauseOpen] = useState(false);
+  const [turnCallout, setTurnCallout] = useState<TurnCalloutData | null>(null);
 
   // Player identity (Guest Nickname + optional Google Sign-In & Firestore stats)
   const [nickname, setNickname] = useState<string>(() => loadLocalNickname());
@@ -456,6 +464,23 @@ export default function App() {
   const [concordanceInitialTab, setConcordanceInitialTab] = useState<ConcordanceTab>('all');
   const [concordanceActiveTab, setConcordanceActiveTab] = useState<ConcordanceTab>('all');
   const [toolbarMinimized, setToolbarMinimized] = useState(false);
+  const [ghostPreviews, setGhostPreviews] = useState<Partial<Record<SlotKey, string>>>({});
+  const handleToggleGhostPreview = useCallback((slots: SlotKey[], mlLabel: string) => {
+    setGhostPreviews((prev) => {
+      const allMatch = slots.every((s) => prev[s] === mlLabel);
+      const next = { ...prev };
+      if (allMatch) {
+        for (const s of slots) {
+          delete next[s];
+        }
+      } else {
+        for (const s of slots) {
+          next[s] = mlLabel;
+        }
+      }
+      return next;
+    });
+  }, []);
   const [turnMaxTimeSec, setTurnMaxTimeSec] = useState(DEFAULT_MATCH_SETTINGS.castTimeSec);
   const [turnTimeLeftSec, setTurnTimeLeftSec] = useState(DEFAULT_MATCH_SETTINGS.castTimeSec);
   const turnTimeLeftSecRef = useRef(turnTimeLeftSec);
@@ -473,6 +498,11 @@ export default function App() {
   const movementModeRef = useRef<MovementMode>(movementMode);
   movementModeRef.current = movementMode;
   const handlePlayCardRef = useRef<(forcedGlyph?: ResolvedGlyph) => Promise<void>>(async () => {});
+
+  // Clear box-free ghost draw previews on turn/screen transitions
+  useEffect(() => {
+    setGhostPreviews({});
+  }, [activePlayer, screen, matchStarted, counterContext]);
 
   // Arena combat state
   const [fighters, setFighters] = useState<[ArenaFighterState, ArenaFighterState]>(() =>
@@ -1079,6 +1109,64 @@ export default function App() {
     [pumpFloatingQueue],
   );
 
+  const [damageCounters, setDamageCounters] = useState<
+    [DamageCounterState | null, DamageCounterState | null]
+  >([null, null]);
+  const damageCounterTimersRef = useRef<[number | null, number | null]>([null, null]);
+  const [arenaFocusPlayer, setArenaFocusPlayer] = useState<0 | 1 | null>(null);
+
+  const clearDamageCounters = useCallback(() => {
+    for (const idx of [0, 1] as const) {
+      if (damageCounterTimersRef.current[idx] !== null) {
+        window.clearTimeout(damageCounterTimersRef.current[idx]!);
+        damageCounterTimersRef.current[idx] = null;
+      }
+    }
+    setDamageCounters([null, null]);
+  }, []);
+
+  const addDamageCounter = useCallback(
+    (target: 0 | 1, amount: number, color: string, subLabel?: string) => {
+      if (amount <= 0) return;
+      if (damageCounterTimersRef.current[target] !== null) {
+        window.clearTimeout(damageCounterTimersRef.current[target]!);
+        damageCounterTimersRef.current[target] = null;
+      }
+      setDamageCounters((prev) => {
+        const next: [DamageCounterState | null, DamageCounterState | null] = [prev[0], prev[1]];
+        const cur = prev[target];
+        if (cur) {
+          next[target] = {
+            total: cur.total + amount,
+            hits: cur.hits + 1,
+            color,
+            subLabel: subLabel ?? cur.subLabel,
+            seq: cur.seq + 1,
+          };
+        } else {
+          next[target] = {
+            total: amount,
+            hits: 1,
+            color,
+            subLabel,
+            seq: 1,
+          };
+        }
+        return next;
+      });
+      damageCounterTimersRef.current[target] = window.setTimeout(() => {
+        damageCounterTimersRef.current[target] = null;
+        setDamageCounters((prev) => {
+          if (!prev[target]) return prev;
+          const next: [DamageCounterState | null, DamageCounterState | null] = [prev[0], prev[1]];
+          next[target] = null;
+          return next;
+        });
+      }, 3400);
+    },
+    [],
+  );
+
   const setWizardReaction = useCallback(
     (
       target: 0 | 1,
@@ -1095,10 +1183,11 @@ export default function App() {
         next[target] = { kind, intensity, seq: prev[target].seq + 1 };
         return next;
       });
-      if (clearAfterMs !== undefined) {
+      if (clearAfterMs !== undefined && kind !== 'ko' && kind !== 'victory') {
         reactionTimersRef.current[target] = window.setTimeout(() => {
           reactionTimersRef.current[target] = null;
           setWizardReactions((prev) => {
+            if (prev[target].kind === 'ko' || prev[target].kind === 'victory') return prev;
             const next: [WizardReactionState, WizardReactionState] = [prev[0], prev[1]];
             next[target] = { kind: 'idle', intensity: 'normal', seq: prev[target].seq + 1 };
             return next;
@@ -1333,11 +1422,11 @@ export default function App() {
       if (totalDotDamage > 0) {
         retroAudio.playImpact();
         triggerHit(fighterIdx, 840);
-        pushFloatingText(fighterIdx, `-${totalDotDamage} DOT`, '#b45309');
+        addDamageCounter(fighterIdx, totalDotDamage, '#f59e0b', 'DOT');
       }
       return totalDotDamage;
     },
-    [pushFloatingText, triggerHit],
+    [addDamageCounter, triggerHit],
   );
 
   const handleToggleMode = useCallback(() => {
@@ -1390,6 +1479,7 @@ export default function App() {
     return () => {
       clearTurnTimers();
       clearFloatingQueues();
+      clearDamageCounters();
       phenoFlashResolveRef.current = null;
       deductionResolveRef.current = null;
       if (hitTimeoutRef.current !== null) {
@@ -1448,6 +1538,8 @@ export default function App() {
       setBreakReason(null);
       setCounterContext(null);
       setClashVisual(null);
+      setArenaFocusPlayer(null);
+      clearDamageCounters();
       setHideCharacters(false);
       dispatchStrokeHistory({ type: 'RESET' });
       setMovementMode('PROJECTILE');
@@ -1506,6 +1598,7 @@ export default function App() {
       }
       clearTurnTimers();
       clearFloatingQueues();
+      clearDamageCounters();
       timeoutGuardRef.current = false;
 
       // Auto-enter fullscreen on match start (user gesture)
@@ -1517,6 +1610,7 @@ export default function App() {
       consecutiveWallCastsRef.current = 0;
       setWinner(null);
       setActivePlayer(0);
+      setArenaFocusPlayer(null);
       setAtArena(false);
       setCounterContext(null);
       setClashVisual(null);
@@ -1587,6 +1681,7 @@ export default function App() {
     }
     clearTurnTimers();
     clearFloatingQueues();
+    clearDamageCounters();
     timeoutGuardRef.current = false;
 
     const tutSettings: MatchSettings = {
@@ -1598,6 +1693,7 @@ export default function App() {
     consecutiveWallCastsRef.current = 0;
     setWinner(null);
     setActivePlayer(0);
+    setArenaFocusPlayer(null);
     setAtArena(false);
     setCounterContext(null);
     setClashVisual(null);
@@ -1939,6 +2035,79 @@ export default function App() {
     setTutorialSlideIndex((s) => Math.max(0, s - 1));
   }, []);
 
+  const handleTutorialSkipSection = useCallback(() => {
+    const beat = TUTORIAL_BEATS[tutorialBeatIndex];
+    if (!beat || beat.id === 'graduation') return;
+
+    // Clean up any active modal, preview, or clash prompt safely without resuming aborted async animations
+    if (phenoFlashResolveRef.current) {
+      phenoFlashResolveRef.current = null;
+    }
+    if (defenceResolveRef.current) {
+      defenceResolveRef.current = null;
+    }
+    setConcordanceOpen(false);
+    setPhenoFlash(null);
+    setDefenceState((prev) => ({ ...prev, open: false }));
+    setCounterContext(null);
+    setActionVisual(null);
+    setClashVisual(null);
+    setSceneCut(null);
+    setTransientCaption(null);
+    setTutorialStampsFocus(false);
+    setTutorialReadyToPlay(false);
+    setTutorialPracticeCasting(false);
+    tutorialPracticeCastingRef.current = false;
+    setTutorialClashStage('idle');
+    setAtArena(false);
+    setPhase('drawing');
+    setActiveIssueId(null);
+
+    // Preserve progressive spell card continuity when skipping a crafting section
+    if (beat.id === 'draw-fire') {
+      const next = [...removeStrokesInSlot(strokesRef.current, 'C'), ...buildStampStrokes('C', 'eff-fire')];
+      dispatchStrokeHistory({ type: 'COMMIT', next });
+      setDrawTool('draw');
+    } else if (beat.id === 'shuffle-mode') {
+      if (movementModeRef.current === 'STATIONARY') {
+        setMovementMode('PROJECTILE');
+        setModeSwapSeq((n) => n + 1);
+      }
+    } else if (beat.id === 'draw-anchors') {
+      let next = [...removeStrokesInSlot(strokesRef.current, 'C'), ...buildStampStrokes('C', 'eff-fire')];
+      for (const slot of CARDINAL_SLOTS) {
+        next = [...removeStrokesInSlot(next, slot), ...buildStampStrokes(slot, 'aug-position')];
+      }
+      dispatchStrokeHistory({ type: 'COMMIT', next });
+      setDrawTool('draw');
+    } else if (beat.id === 'draw-compress') {
+      let next = [...removeStrokesInSlot(strokesRef.current, 'C'), ...buildStampStrokes('C', 'eff-fire')];
+      for (const slot of CARDINAL_SLOTS) {
+        next = [...removeStrokesInSlot(next, slot), ...buildStampStrokes(slot, 'aug-position')];
+      }
+      for (const slot of ['NW', 'NE'] as const) {
+        next = [...removeStrokesInSlot(next, slot), ...buildStampStrokes(slot, 'aug-form-compress')];
+      }
+      dispatchStrokeHistory({ type: 'COMMIT', next });
+      setDrawTool('draw');
+    } else if (beat.id === 'draw-bottom-forms') {
+      let next = [...removeStrokesInSlot(strokesRef.current, 'C'), ...buildStampStrokes('C', 'eff-fire')];
+      for (const slot of CARDINAL_SLOTS) {
+        next = [...removeStrokesInSlot(next, slot), ...buildStampStrokes(slot, 'aug-position')];
+      }
+      for (const slot of ['NW', 'NE'] as const) {
+        next = [...removeStrokesInSlot(next, slot), ...buildStampStrokes(slot, 'aug-form-compress')];
+      }
+      for (const slot of ['SW', 'SE'] as const) {
+        next = [...removeStrokesInSlot(next, slot), ...buildStampStrokes(slot, 'aug-form-dash')];
+      }
+      dispatchStrokeHistory({ type: 'COMMIT', next });
+      setDrawTool('draw');
+    }
+
+    enterTutorialBeat(tutorialBeatIndex + 1);
+  }, [tutorialBeatIndex, enterTutorialBeat]);
+
   const handleTutorialShowMe = useCallback(
     (action: TutorialShowMeAction) => {
       if (phase !== 'drawing') return;
@@ -2122,13 +2291,15 @@ export default function App() {
     if (phase !== 'awaiting-next' || pendingNextPlayer === null) return;
     const nextIdx = pendingNextPlayer;
     setPendingNextPlayer(null);
+    setArenaFocusPlayer(null);
+    clearDamageCounters();
     setPhase('resolving');
     setAtArena(false);
     await sleep(820);
     beginTurnForPlayer(nextIdx);
   };
 
-  // Per-turn cast timer countdown (pauses while on home screen, tutorial, setup modal, match intro, concordance, deduction popup, preview banner, or stun strike intro is open)
+  // Per-turn cast timer countdown (pauses while on home screen, tutorial, setup modal, match intro, pause menu, concordance, deduction popup, preview banner, callout, or stun strike intro is open)
   useEffect(() => {
     if (
       screen !== 'match' ||
@@ -2136,10 +2307,12 @@ export default function App() {
       !matchStarted ||
       setupOpen ||
       introOpen ||
+      pauseOpen ||
       concordanceOpen ||
       stunStrikePending ||
       Boolean(deductionOverlay) ||
       Boolean(phenoFlash) ||
+      Boolean(turnCallout) ||
       phase !== 'drawing' ||
       winner
     ) {
@@ -2159,10 +2332,12 @@ export default function App() {
     matchStarted,
     setupOpen,
     introOpen,
+    pauseOpen,
     concordanceOpen,
     stunStrikePending,
     deductionOverlay,
     phenoFlash,
+    turnCallout,
     phase,
     winner,
   ]);
@@ -2171,7 +2346,7 @@ export default function App() {
     (ctx: CounterContext, options?: { resumeFromHover?: boolean }) => Promise<void>
   >(async () => {});
 
-  // Handle turn / counter timer expiry: auto-prune offending/unpaired sigils until solid and pause on the interactive stability deduction popup until resolved
+  // Handle turn / counter timer expiry: auto-prune offending/unpaired sigils if salvageable, or trigger Clash-style forfeit -> draw callout if no valid glyph
   useEffect(() => {
     if (
       screen !== 'match' ||
@@ -2179,6 +2354,7 @@ export default function App() {
       !matchStarted ||
       setupOpen ||
       introOpen ||
+      pauseOpen ||
       stunStrikePending ||
       phase !== 'drawing' ||
       winner ||
@@ -2207,6 +2383,7 @@ export default function App() {
       const salvage = salvageGlyphOnTimeout(latestReading, movementModeRef.current);
       const activeCounter = counterContextRef.current;
       const foe: 0 | 1 = activePlayer === 0 ? 1 : 0;
+      const salvagedSolid = Boolean(salvage.salvagedGlyph.solid && salvage.salvagedGlyph.element);
 
       if (salvage.deductedSlots.length > 0) {
         let prunedStrokes = strokesRef.current;
@@ -2220,30 +2397,29 @@ export default function App() {
 
       retroAudio.playError();
       setPhase('resolving');
-      setPhaseLine(
-        salvage.deductedSlots.length > 0
-          ? "Time's up! Review pruned sigils & choose"
-          : "Time's up! No valid Effector sigil",
-      );
 
-      // Pause everything and keep the invalid-glyph popup open until the player clicks a choice
-      const choice = await waitForDeductionChoice({
-        id: `deduct-${Date.now()}`,
-        playerName: fightersRef.current[activePlayer].name,
-        opponentName: fightersRef.current[foe].name,
-        isCounterMode: Boolean(activeCounter),
-        incomingSpellName: activeCounter?.incomingContender.spellName,
-        deductedSlots: salvage.deductedSlots,
-        lostStabilityPercent: salvage.lostStabilityPercent,
-        originalPotentialPercent: salvage.originalPotentialPercent,
-        finalStabilityPercent: salvage.salvagedGlyph.stability.totalPercent,
-        salvagedSolid: Boolean(salvage.salvagedGlyph.solid && salvage.salvagedGlyph.element),
-      });
-      if (seqId !== timeoutSeqIdRef.current) return;
+      if (salvagedSolid) {
+        setPhaseLine("Time's up! Review pruned sigils & choose");
 
-      if (choice === 'cast' && salvage.salvagedGlyph.solid && salvage.salvagedGlyph.element) {
-        await handlePlayCardRef.current(salvage.salvagedGlyph);
-        return;
+        // Pause everything and keep the salvage deduction popup open until the player chooses
+        const choice = await waitForDeductionChoice({
+          id: `deduct-${Date.now()}`,
+          playerName: fightersRef.current[activePlayer].name,
+          opponentName: fightersRef.current[foe].name,
+          isCounterMode: Boolean(activeCounter),
+          incomingSpellName: activeCounter?.incomingContender.spellName,
+          deductedSlots: salvage.deductedSlots,
+          lostStabilityPercent: salvage.lostStabilityPercent,
+          originalPotentialPercent: salvage.originalPotentialPercent,
+          finalStabilityPercent: salvage.salvagedGlyph.stability.totalPercent,
+          salvagedSolid: true,
+        });
+        if (seqId !== timeoutSeqIdRef.current) return;
+
+        if (choice === 'cast') {
+          await handlePlayCardRef.current(salvage.salvagedGlyph);
+          return;
+        }
       }
 
       dispatchStrokeHistory({ type: 'RESET' });
@@ -2251,14 +2427,47 @@ export default function App() {
       setReading(null);
       setActiveIssueId(null);
 
-      // If Counter Draw Time expired or defender yielded -> original spell resolves unopposed!
+      // If Counter Draw Time expired or defender yielded -> Clash-style counter forfeit callout, then original spell resolves unopposed
       if (activeCounter) {
         setPhaseLine('Counter forfeited! Returning to arena…');
+        setTurnCallout({
+          id: `forfeit-counter-${Date.now()}`,
+          kicker: 'TIME EXPIRED',
+          headline: `P${activePlayer + 1} COUNTER FORFEITED!`,
+          subLine: 'INCOMING SPELL UNOPPOSED',
+          accentColor: activePlayer === 0 ? '#ef4444' : '#3b82f6',
+        });
+        await sleep(1150);
+        if (seqId !== timeoutSeqIdRef.current) return;
+        setTurnCallout(null);
         await resolveUnopposedIncomingRef.current(activeCounter, { resumeFromHover: false });
         return;
       }
 
-      setPhaseLine("Time's up! Turn passed");
+      // Normal turn expired without valid glyph (or player forfeited) -> Clash-style kinetic popup: "P1 TURN FORFEITED!" then "P2 DRAW!"
+      setPhaseLine(`P${activePlayer + 1} turn forfeited!`);
+      setTurnCallout({
+        id: `forfeit-turn-${Date.now()}`,
+        kicker: 'TIME EXPIRED',
+        headline: `P${activePlayer + 1} TURN FORFEITED!`,
+        subLine: salvagedSolid ? 'TURN PASSED' : 'NO VALID GLYPH DRAWN',
+        accentColor: activePlayer === 0 ? '#ef4444' : '#3b82f6',
+      });
+      await sleep(1300);
+      if (seqId !== timeoutSeqIdRef.current) return;
+
+      retroAudio.playToggle();
+      setTurnCallout({
+        id: `next-draw-${Date.now()}`,
+        kicker: 'NEXT TURN',
+        headline: `P${foe + 1} DRAW!`,
+        subLine: fightersRef.current[foe].name.toUpperCase(),
+        accentColor: foe === 0 ? '#ef4444' : '#3b82f6',
+      });
+      await sleep(1050);
+      if (seqId !== timeoutSeqIdRef.current) return;
+
+      setTurnCallout(null);
       beginTurnForPlayer(foe);
     };
 
@@ -2268,6 +2477,7 @@ export default function App() {
     beginTurnForPlayer,
     introOpen,
     matchStarted,
+    pauseOpen,
     phase,
     runReadNow,
     screen,
@@ -2316,81 +2526,110 @@ export default function App() {
     [pushFloatingText],
   );
 
-  const finishTurnOrGameOver = useCallback((nextPlayerIdx: 0 | 1) => {
-    setActionVisual(null);
-    setClashVisual(null);
-    setHideCharacters(false);
-    setCounterContext(null);
-    counterContextRef.current = null;
-    setCardSlamming(false);
+  const playLethalFinish = useCallback(
+    async (loserIdx: 0 | 1, winnerIdx: 0 | 1) => {
+      setActionVisual(null);
+      setClashVisual(null);
+      setHitPlayer(null);
+      // Frame the knocked-out wizard briefly while they collapse onto the arena floor
+      setArenaFocusPlayer(loserIdx);
+      setWizardReaction(loserIdx, 'ko', 'boosted');
+      retroAudio.playShatter();
+      triggerCameraShake('heavy');
+      await sleep(1180);
+      // Pan camera to the victor in their triumphant pose before revealing the Victory Modal
+      setArenaFocusPlayer(winnerIdx);
+      setWizardReaction(winnerIdx, 'victory', 'boosted');
+      await sleep(740);
+    },
+    [setWizardReaction, triggerCameraShake],
+  );
 
-    if (tutorialActiveRef.current) {
-      if (tutorialPracticeCastingRef.current) {
-        tutorialPracticeCastingRef.current = false;
-        setTutorialPracticeCasting(false);
-        setTutorialReadyToPlay(false);
-        consecutiveWallCastsRef.current = 0;
-        setFighters((prev) => [
-          {
-            ...prev[0],
-            hp: prev[0].maxHp,
-            statuses: [],
-            pendingStunSec: 0,
-            activeWall: null,
-            wardShield: 0,
-            wallStreak: 0,
-          },
-          {
-            ...prev[1],
-            hp: prev[1].maxHp,
-            statuses: [],
-            pendingStunSec: 0,
-            activeWall: null,
-            wardShield: 0,
-            wallStreak: 0,
-          },
-        ]);
-        const preservedStrokes = [...tutorialPreservedStrokesRef.current];
-        const preservedMode = tutorialPreservedModeRef.current;
-        dispatchStrokeHistory({ type: 'REPLACE_NO_HISTORY', next: preservedStrokes });
-        setMovementMode(preservedMode);
-        setDrawTool('draw');
-        setActiveIssueId(null);
-        setActivePlayer(0);
-        setAtArena(false);
-        setPhase('drawing');
-        setPhaseLine('Spell tested! Your drawn card was preserved for the next lesson.');
-        void runReadNow(preservedStrokes);
-        retroAudio.playWard();
-        setTutorialSubStage('complete');
+  const finishTurnOrGameOver = useCallback(
+    (nextPlayerIdx: 0 | 1, roundWinner: 0 | 1 | null = null) => {
+      setActionVisual(null);
+      setClashVisual(null);
+      setHideCharacters(false);
+      setCounterContext(null);
+      counterContextRef.current = null;
+      setCardSlamming(false);
+
+      if (tutorialActiveRef.current) {
+        if (tutorialPracticeCastingRef.current) {
+          tutorialPracticeCastingRef.current = false;
+          setTutorialPracticeCasting(false);
+          setTutorialReadyToPlay(false);
+          consecutiveWallCastsRef.current = 0;
+          setFighters((prev) => [
+            {
+              ...prev[0],
+              hp: prev[0].maxHp,
+              statuses: [],
+              pendingStunSec: 0,
+              activeWall: null,
+              wardShield: 0,
+              wallStreak: 0,
+            },
+            {
+              ...prev[1],
+              hp: prev[1].maxHp,
+              statuses: [],
+              pendingStunSec: 0,
+              activeWall: null,
+              wardShield: 0,
+              wallStreak: 0,
+            },
+          ]);
+          const preservedStrokes = [...tutorialPreservedStrokesRef.current];
+          const preservedMode = tutorialPreservedModeRef.current;
+          dispatchStrokeHistory({ type: 'REPLACE_NO_HISTORY', next: preservedStrokes });
+          setMovementMode(preservedMode);
+          setDrawTool('draw');
+          setActiveIssueId(null);
+          setActivePlayer(0);
+          setArenaFocusPlayer(null);
+          clearDamageCounters();
+          setAtArena(false);
+          setPhase('drawing');
+          setPhaseLine('Spell tested! Your drawn card was preserved for the next lesson.');
+          void runReadNow(preservedStrokes);
+          retroAudio.playWard();
+          setTutorialSubStage('complete');
+          setTutorialSlideIndex(0);
+          return;
+        }
+
+        retroAudio.playVictory();
+        setTutorialClashStage('done');
+        setTutorialClashOutcome(tutorialClashOutcomeRef.current ?? 'win');
+        setTutorialBeatIndex(TUTORIAL_BEATS.length - 1);
+        setTutorialSubStage('intro');
         setTutorialSlideIndex(0);
+        setPhase('awaiting-next');
+        setPhaseLine('Apprenticeship Complete!');
         return;
       }
 
-      retroAudio.playVictory();
-      setTutorialClashStage('done');
-      setTutorialClashOutcome(tutorialClashOutcomeRef.current ?? 'win');
-      setTutorialBeatIndex(TUTORIAL_BEATS.length - 1);
-      setTutorialSubStage('intro');
-      setTutorialSlideIndex(0);
+      const updated = fightersRef.current;
+      if (updated[0].hp <= 0 || updated[1].hp <= 0) {
+        const champIdx: 0 | 1 = updated[0].hp > 0 ? 0 : 1;
+        const champ = updated[champIdx];
+        setArenaFocusPlayer(champIdx);
+        setWizardReaction(champIdx, 'victory', 'boosted');
+        retroAudio.playVictory();
+        setWinner(champ);
+        setPhase('gameover');
+        return;
+      }
+
+      // Focus arena camera on the round winner; on draws/blocks/misfires, focus on the player whose turn is next
+      setArenaFocusPlayer(roundWinner !== null ? roundWinner : nextPlayerIdx);
+      setPendingNextPlayer(nextPlayerIdx);
       setPhase('awaiting-next');
-      setPhaseLine('Apprenticeship Complete!');
-      return;
-    }
-
-    const updated = fightersRef.current;
-    if (updated[0].hp <= 0 || updated[1].hp <= 0) {
-      const champ = updated[0].hp > 0 ? updated[0] : updated[1];
-      retroAudio.playVictory();
-      setWinner(champ);
-      setPhase('gameover');
-      return;
-    }
-
-    setPendingNextPlayer(nextPlayerIdx);
-    setPhase('awaiting-next');
-    setPhaseLine(`Ready for ${fightersRef.current[nextPlayerIdx].name}'s turn`);
-  }, [runReadNow]);
+      setPhaseLine(`Ready for ${fightersRef.current[nextPlayerIdx].name}'s turn`);
+    },
+    [clearDamageCounters, runReadNow, setWizardReaction],
+  );
 
   const deliverProjectileImpact = useCallback(
     async (
@@ -2404,8 +2643,9 @@ export default function App() {
         surged: boolean;
         breachedWall: boolean;
         resumeFromHover?: boolean;
+        skipApproach?: boolean;
       },
-    ) => {
+    ): Promise<{ dealtDamage: boolean; lethal: boolean }> => {
       const el = contender.element;
       const elVis = ELEMENT_VISUALS[el];
       const stage1Form = contender.stage1Form;
@@ -2417,6 +2657,8 @@ export default function App() {
       let effectiveEffectMult = options.effectMult;
       let effectiveSurged = options.surged;
       let effectiveBreached = options.breachedWall;
+      let skipApproach = Boolean(options.skipApproach);
+      let liveTargetHp = fightersRef.current[targetIdx].hp;
 
       // Unified Standing Stationary Phenomenon Clash:
       // Any Stationary phenomenon already guarding targetIdx clashes through the exact same
@@ -2503,15 +2745,13 @@ export default function App() {
           setWizardReaction(targetIdx, 'idle');
           retroAudio.playClashNullify();
           retroAudio.playShatter();
-          await sleep(1050);
-          await playSceneCut('BLOCKED!', '#1e3a8a', () => {
-            setClashVisual(null);
-            setActivePlayer(casterIdx);
-            setHideCharacters(false);
-          });
+          await sleep(1850);
+          setClashVisual(null);
+          setActivePlayer(casterIdx);
+          setHideCharacters(false);
           pushFloatingText(targetIdx, 'BLOCKED · SHATTERED', '#1e3a8a');
           await sleep(650);
-          return;
+          return { dealtDamage: false, lethal: false };
         }
 
         // Projectile breached the Standing Stationary phenomenon -> NO Power Surge boost (1.0x base)
@@ -2524,18 +2764,17 @@ export default function App() {
         });
         retroAudio.playShatter();
         triggerCameraShake('heavy');
-        await sleep(920);
-
-        await playSceneCut('WALL BREACHED!', elVis.primaryColor, () => {
-          setClashVisual(null);
-          setActivePlayer(casterIdx);
-          setHideCharacters(false);
-        });
+        await sleep(1750);
+        // Transition directly from clash breakthrough arrival into the dedicated 3D damage model (no duplicate flight!)
+        setClashVisual(null);
+        setActivePlayer(casterIdx);
+        setHideCharacters(false);
 
         effectiveDamageMult = 1.0;
         effectiveEffectMult = 1.0;
         effectiveSurged = false;
         effectiveBreached = true;
+        skipApproach = true;
       }
 
       // Ironclad wall break guarantee: a breached wall can NEVER stay standing in the Getting Hit Scene
@@ -2548,13 +2787,28 @@ export default function App() {
         });
       }
 
-      // Frame the struck wizard at the edge while the winning projectile strikes from center-screen
+      // Frame the struck wizard while the winning spell executes its impact
       setActivePlayer(casterIdx);
       setHideCharacters(false);
       setPhase('resolving');
 
       const impactActionId = `impact-${Date.now()}`;
-      if (options.resumeFromHover && !standingWall) {
+      if (skipApproach) {
+        // Coming straight out of a Clash breakthrough: spawn directly into dedicated custom 3D damage model!
+        setActionVisual({
+          id: impactActionId,
+          caster: casterIdx,
+          target: targetIdx,
+          element: el,
+          mode: 'PROJECTILE',
+          stage1Form,
+          stage2Form,
+          phase: 'impact',
+          recoilOffset: 0,
+          surged: effectiveSurged,
+          strokes: contender.strokes,
+        });
+      } else if (options.resumeFromHover && !standingWall) {
         // Smoothly unpause the projectile from its exact mid-screen hover position straight into the defender
         setActionVisual((prev) =>
           prev
@@ -2575,7 +2829,7 @@ export default function App() {
         );
         await sleep(ARENA_RESUME_MS);
       } else {
-        // Coming straight out of a Clash Cutscene: streak from mid-runway into the losing wizard
+        // Unopposed direct streak into the target wizard
         setActionVisual({
           id: impactActionId,
           caster: casterIdx,
@@ -2630,16 +2884,18 @@ export default function App() {
         castTimeSec: matchSettingsRef.current.castTimeSec,
       });
 
+      const finalStage1Dmg = Math.max(0, overlapRes.hitDamage);
+      stage1Dealt = finalStage1Dmg;
+      liveTargetHp = Math.max(0, liveTargetHp - finalStage1Dmg);
+
       setFighters((prev) => {
         const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
         const def = { ...next[targetIdx], statuses: [...next[targetIdx].statuses] };
-        const finalDmg = Math.max(0, overlapRes.hitDamage);
-        stage1Dealt = finalDmg;
-        def.hp = Math.max(0, def.hp - finalDmg);
-        if (stage1StunSec > 0 && finalDmg > 0) {
+        def.hp = Math.max(0, def.hp - finalStage1Dmg);
+        if (stage1StunSec > 0 && finalStage1Dmg > 0) {
           def.pendingStunSec += stage1StunSec;
         }
-        if (finalDmg > 0) {
+        if (finalStage1Dmg > 0) {
           // A wall that failed to stop the phenomenon must never remain standing
           def.activeWall = null;
           def.wardShield = 0;
@@ -2672,7 +2928,12 @@ export default function App() {
       }
       if (stage1Dealt > 0) {
         triggerHit(targetIdx, 760);
-        pushFloatingText(targetIdx, `-${stage1Dealt}`, elVis.primaryColor);
+        addDamageCounter(
+          targetIdx,
+          stage1Dealt,
+          elVis.primaryColor,
+          effectiveSurged ? 'SURGE +35%' : effectiveBreached ? 'BREACHED' : undefined,
+        );
         queueEffectTexts(targetIdx, scaledStatuses, stage1StunSec, effectiveSurged);
         await playElementalReaction(targetIdx, el, stage1StunSec, effectiveSurged);
       } else {
@@ -2680,9 +2941,15 @@ export default function App() {
         pushFloatingText(targetIdx, 'BLOCKED', '#1e3a8a');
         await sleep(760);
         setHitPlayer(null);
-        return;
+        return { dealtDamage: false, lethal: false };
       }
       setHitPlayer(null);
+
+      // If Stage 1 finished the defender's HP, let the lethal hit complete and play the full KO finish!
+      if (!tutorialActiveRef.current && liveTargetHp <= 0) {
+        await playLethalFinish(targetIdx, casterIdx);
+        return { dealtDamage: true, lethal: true };
+      }
 
       // Whirl sustains a longer wave surge with continuous wave damage pulses
       if (stage1Form === 'whirl') {
@@ -2693,6 +2960,7 @@ export default function App() {
         );
         for (let w = 0; w < 2; w++) {
           await sleep(820);
+          liveTargetHp = Math.max(0, liveTargetHp - waveTickDmg);
           setFighters((prev) => {
             const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
             const def = { ...next[targetIdx] };
@@ -2715,15 +2983,20 @@ export default function App() {
             effectiveSurged ? 'boosted' : 'normal',
             740,
           );
-          pushFloatingText(targetIdx, `-${waveTickDmg} WAVE`, elVis.secondaryColor);
+          addDamageCounter(targetIdx, waveTickDmg, elVis.secondaryColor, 'WAVE');
+          if (!tutorialActiveRef.current && liveTargetHp <= 0) {
+            await sleep(780);
+            await playLethalFinish(targetIdx, casterIdx);
+            return { dealtDamage: true, lethal: true };
+          }
         }
         await sleep(700);
       }
 
       if (spawnedStage2 && stage2Form) {
-        // 1. Materialize Stage 2 slightly in front of target & fly forward BEFORE dealing damage!
+        // 1. Charge floor rune directly beneath the target, then erupt Form 2 straight UP out of the arena floor!
         retroAudio.playConjure();
-        showTransientCaption(`Stage 2 · ${spawnedStage2.blueprint.name}`, 1200);
+        showTransientCaption(`Floor Eruption · ${spawnedStage2.blueprint.name}`, 1250);
         setActionVisual((prev) =>
           prev
             ? { ...prev, phase: 'stage2-approach', surged: effectiveSurged }
@@ -2740,11 +3013,11 @@ export default function App() {
                 surged: effectiveSurged,
               },
         );
-        await sleep(220);
+        await sleep(340);
         retroAudio.playCast();
-        await sleep(320);
+        await sleep(240);
 
-        // 2. Impact! Deal Stage 2 damage & trigger hit reactions right as the flying shape connects
+        // 2. Floor Beam Impact! Deal Stage 2 damage & add live to the cumulative damage counter
         retroAudio.playStage2();
         setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2' } : null));
 
@@ -2768,6 +3041,7 @@ export default function App() {
           castTimeSec: matchSettingsRef.current.castTimeSec,
         });
 
+        liveTargetHp = Math.max(0, liveTargetHp - s2Raw);
         setFighters((prev) => {
           const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
           const def = { ...next[targetIdx], statuses: [...next[targetIdx].statuses] };
@@ -2788,20 +3062,31 @@ export default function App() {
         window.setTimeout(() => setFlashArena(false), 260);
         triggerCameraShake('heavy');
         triggerHit(targetIdx, 760);
-        pushFloatingText(targetIdx, `-${s2Raw} STAGE 2`, elVis.secondaryColor);
+        addDamageCounter(targetIdx, s2Raw, elVis.secondaryColor, 'FLOOR BEAM');
         queueEffectTexts(targetIdx, s2Statuses, s2StunSec, effectiveSurged);
         await playElementalReaction(targetIdx, el, s2StunSec, effectiveSurged);
         setHitPlayer(null);
+
+        if (!tutorialActiveRef.current && liveTargetHp <= 0) {
+          await playLethalFinish(targetIdx, casterIdx);
+          return { dealtDamage: true, lethal: true };
+        }
       }
 
-      // Clear the spell phenomenon sprite now that direct, Whirl, and Stage 2 hits have landed
+      // Clear the spell phenomenon rig now that direct, Whirl, and Stage 2 hits have landed
       setActionVisual(null);
 
-      tickStatusesForFighter(
+      const dotDealt = tickStatusesForFighter(
         targetIdx,
         stage1Form === 'whirl' ? GAME_TICK_CONFIG.TICK_HZ * 2 : GAME_TICK_CONFIG.TICK_HZ,
       );
+      liveTargetHp = Math.max(0, liveTargetHp - dotDealt);
       await sleep(850);
+
+      if (!tutorialActiveRef.current && liveTargetHp <= 0) {
+        await playLethalFinish(targetIdx, casterIdx);
+        return { dealtDamage: true, lethal: true };
+      }
 
       // All direct, wave, Stage 2, and DOT damage is now dealt — end active status effects & animations cleanly
       setFighters((prev) => {
@@ -2811,9 +3096,12 @@ export default function App() {
       });
       setWizardReaction(targetIdx, 'idle');
       setHitPlayer(null);
+      return { dealtDamage: true, lethal: false };
     },
     [
+      addDamageCounter,
       playElementalReaction,
+      playLethalFinish,
       playSceneCut,
       pushFloatingText,
       queueEffectTexts,
@@ -2830,6 +3118,7 @@ export default function App() {
       const resumeFromHover = Boolean(options?.resumeFromHover);
       setCounterContext(null);
       setClashVisual(null);
+      setArenaFocusPlayer(null);
       setActivePlayer(ctx.attackerIdx);
       setHideCharacters(false);
       setAtArena(true);
@@ -2838,6 +3127,7 @@ export default function App() {
         await sleep(450);
       }
 
+      let roundWinner: 0 | 1 | null = null;
       if (ctx.incomingContender.mode === 'STATIONARY') {
         retroAudio.playWard();
         erectStationaryWall(ctx.attackerIdx, ctx.incomingContender);
@@ -2855,8 +3145,10 @@ export default function App() {
           strokes: ctx.incomingContender.strokes,
         });
         await sleep(1250);
+        // Wall erected with no clash damage -> focus on the player whose turn is next
+        roundWinner = null;
       } else {
-        await deliverProjectileImpact(
+        const res = await deliverProjectileImpact(
           ctx.attackerIdx,
           ctx.defenderIdx,
           ctx.incomingContender,
@@ -2869,9 +3161,10 @@ export default function App() {
             resumeFromHover,
           },
         );
+        roundWinner = res.dealtDamage ? ctx.attackerIdx : null;
       }
 
-      finishTurnOrGameOver(ctx.defenderIdx);
+      finishTurnOrGameOver(ctx.defenderIdx, roundWinner);
     },
     [deliverProjectileImpact, erectStationaryWall, finishTurnOrGameOver, showTransientCaption],
   );
@@ -3066,6 +3359,8 @@ export default function App() {
     if (wallPolicy.wallOverloadTriggered && !activeCounter && !isTutorialPractice) {
       const overloadDmg = wallPolicy.overloadDamage;
       const overloadStun = wallPolicy.overloadStunSec;
+      const liveHpAfterOverload = Math.max(0, fightersRef.current[me].hp - overloadDmg);
+      setArenaFocusPlayer(null);
       setHideCharacters(false);
       setPhase('resolving');
       setAtArena(true);
@@ -3087,9 +3382,15 @@ export default function App() {
         `WALL OVERLOAD! All barriers shatter (-${overloadDmg} HP · -${formatSecondsShort(overloadStun)} Stun)`,
         1800,
       );
-      pushFloatingText(me, `-${overloadDmg} OVERLOAD!`, '#d62828');
-      await sleep(1650);
-      finishTurnOrGameOver(foe);
+      triggerHit(me, 780);
+      addDamageCounter(me, overloadDmg, '#d62828', 'OVERLOAD');
+      await sleep(1200);
+      if (liveHpAfterOverload <= 0) {
+        await playLethalFinish(me, foe);
+      } else {
+        await sleep(450);
+      }
+      finishTurnOrGameOver(foe, foe);
       return;
     }
 
@@ -3199,6 +3500,14 @@ export default function App() {
 
         const recoilDmg = resolution.wallRecoilDamage ?? 0;
         const recoilTarget = resolution.wallRecoilTarget ?? 'none';
+        const attackerHpAfter =
+          recoilDmg > 0 && (recoilTarget === 'incoming' || recoilTarget === 'both')
+            ? Math.max(0, fightersRef.current[activeCounter.attackerIdx].hp - recoilDmg)
+            : fightersRef.current[activeCounter.attackerIdx].hp;
+        const defenderHpAfter =
+          recoilDmg > 0 && (recoilTarget === 'counter' || recoilTarget === 'both')
+            ? Math.max(0, fightersRef.current[activeCounter.defenderIdx].hp - recoilDmg)
+            : fightersRef.current[activeCounter.defenderIdx].hp;
 
         setFighters((prev) => {
           const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
@@ -3229,27 +3538,34 @@ export default function App() {
           return next;
         });
 
-        await sleep(1250);
-        await playSceneCut(
-          resolution.outcome === 'DUAL_WALL_OVERLOAD' ? 'WALL OVERLOAD!' : 'STANDOFF!',
-          '#1e3a8a',
-          () => {
-            setClashVisual(null);
-            setActivePlayer(activeCounter.attackerIdx);
-            setHideCharacters(false);
-          },
-        );
+        await sleep(1850);
+        setClashVisual(null);
+        setActivePlayer(activeCounter.attackerIdx);
+        setHideCharacters(false);
         if (recoilDmg > 0) {
           if (recoilTarget === 'incoming' || recoilTarget === 'both') {
-            pushFloatingText(activeCounter.attackerIdx, `-${recoilDmg} WALL SHOCK`, '#d62828');
+            triggerHit(activeCounter.attackerIdx, 700);
+            addDamageCounter(activeCounter.attackerIdx, recoilDmg, '#d62828', 'WALL SHOCK');
           }
           if (recoilTarget === 'counter' || recoilTarget === 'both') {
             triggerHit(activeCounter.defenderIdx, 700);
-            pushFloatingText(activeCounter.defenderIdx, `-${recoilDmg} WALL SHOCK`, '#d62828');
+            addDamageCounter(activeCounter.defenderIdx, recoilDmg, '#d62828', 'WALL SHOCK');
           }
         }
-        await sleep(700);
-        finishTurnOrGameOver(activeCounter.defenderIdx);
+        await sleep(750);
+        if (attackerHpAfter <= 0 || defenderHpAfter <= 0) {
+          const loserIdx: 0 | 1 =
+            attackerHpAfter <= 0 ? activeCounter.attackerIdx : activeCounter.defenderIdx;
+          const winnerIdx: 0 | 1 = loserIdx === 0 ? 1 : 0;
+          await playLethalFinish(loserIdx, winnerIdx);
+        }
+        const overloadWinner: 0 | 1 | null =
+          recoilDmg > 0 && recoilTarget === 'incoming'
+            ? activeCounter.defenderIdx
+            : recoilDmg > 0 && recoilTarget === 'counter'
+              ? activeCounter.attackerIdx
+              : null;
+        finishTurnOrGameOver(activeCounter.defenderIdx, overloadWinner);
         return;
       }
 
@@ -3281,22 +3597,18 @@ export default function App() {
           });
         }
 
-        await sleep(1250);
-        // Cut cleanly back to the player who cast the counter
-        await playSceneCut(
-          resolution.outcome === 'MUTUAL_NULLIFY' ? 'NULLIFIED!' : 'BLOCKED · SHATTERED!',
-          '#1e3a8a',
-          () => {
-            setClashVisual(null);
-            setActivePlayer(activeCounter.attackerIdx);
-            setHideCharacters(false);
-          },
-        );
+        await sleep(1900);
+        setClashVisual(null);
+        setActivePlayer(activeCounter.attackerIdx);
+        setHideCharacters(false);
         if (resolution.outcome === 'MUTUAL_NULLIFY') {
-          pushFloatingText(activeCounter.defenderIdx, 'NULLIFIED!', '#1e3a8a');
+          pushFloatingText(activeCounter.defenderIdx, 'DRAW · NULLIFIED', '#1e3a8a');
+        } else {
+          pushFloatingText(activeCounter.defenderIdx, 'BLOCKED · SHATTERED', '#1e3a8a');
         }
         await sleep(650);
-        finishTurnOrGameOver(activeCounter.defenderIdx);
+        // Draw / Blocked round -> focus on the player whose turn is next
+        finishTurnOrGameOver(activeCounter.defenderIdx, null);
         return;
       }
 
@@ -3305,13 +3617,11 @@ export default function App() {
         retroAudio.playPowerSurge();
         triggerCameraShake('heavy');
         setClashVisual((prev) => (prev ? { ...prev, phase: 'resolve-surge' } : null));
-        await sleep(1050);
-        await playSceneCut('POWER SURGE!', '#f59e0b', () => {
-          setClashVisual(null);
-          setActivePlayer(activeCounter.attackerIdx);
-          setHideCharacters(false);
-        });
-        await deliverProjectileImpact(
+        await sleep(1800);
+        setClashVisual(null);
+        setActivePlayer(activeCounter.attackerIdx);
+        setHideCharacters(false);
+        const res = await deliverProjectileImpact(
           activeCounter.attackerIdx,
           activeCounter.defenderIdx,
           activeCounter.incomingContender,
@@ -3321,9 +3631,13 @@ export default function App() {
             effectMult: resolution.effectMultiplier,
             surged: true,
             breachedWall: false,
+            skipApproach: true,
           },
         );
-        finishTurnOrGameOver(activeCounter.defenderIdx);
+        finishTurnOrGameOver(
+          activeCounter.defenderIdx,
+          res.dealtDamage ? activeCounter.attackerIdx : null,
+        );
         return;
       }
 
@@ -3341,17 +3655,11 @@ export default function App() {
         retroAudio.playShatter();
         triggerCameraShake('heavy');
         setClashVisual((prev) => (prev ? { ...prev, phase: 'resolve-breach' } : null));
-        await sleep(950);
-        await playSceneCut(
-          'WALL BREACHED!',
-          ELEMENT_VISUALS[activeCounter.incomingContender.element].primaryColor,
-          () => {
-            setClashVisual(null);
-            setActivePlayer(activeCounter.attackerIdx);
-            setHideCharacters(false);
-          },
-        );
-        await deliverProjectileImpact(
+        await sleep(1750);
+        setClashVisual(null);
+        setActivePlayer(activeCounter.attackerIdx);
+        setHideCharacters(false);
+        const res = await deliverProjectileImpact(
           activeCounter.attackerIdx,
           activeCounter.defenderIdx,
           activeCounter.incomingContender,
@@ -3361,9 +3669,13 @@ export default function App() {
             effectMult: 1.0,
             surged: false,
             breachedWall: true,
+            skipApproach: true,
           },
         );
-        finishTurnOrGameOver(activeCounter.defenderIdx);
+        finishTurnOrGameOver(
+          activeCounter.defenderIdx,
+          res.dealtDamage ? activeCounter.attackerIdx : null,
+        );
         return;
       }
 
@@ -3372,13 +3684,11 @@ export default function App() {
         retroAudio.playPowerSurge();
         triggerCameraShake('heavy');
         setClashVisual((prev) => (prev ? { ...prev, phase: 'resolve-surge' } : null));
-        await sleep(1050);
-        await playSceneCut('COUNTER SURGE!', '#f59e0b', () => {
-          setClashVisual(null);
-          setActivePlayer(activeCounter.defenderIdx);
-          setHideCharacters(false);
-        });
-        await deliverProjectileImpact(
+        await sleep(1800);
+        setClashVisual(null);
+        setActivePlayer(activeCounter.defenderIdx);
+        setHideCharacters(false);
+        const res = await deliverProjectileImpact(
           activeCounter.defenderIdx,
           activeCounter.attackerIdx,
           contender,
@@ -3388,9 +3698,13 @@ export default function App() {
             effectMult: resolution.effectMultiplier,
             surged: true,
             breachedWall: false,
+            skipApproach: true,
           },
         );
-        finishTurnOrGameOver(activeCounter.defenderIdx);
+        finishTurnOrGameOver(
+          activeCounter.defenderIdx,
+          res.dealtDamage ? activeCounter.defenderIdx : null,
+        );
         return;
       }
 
@@ -3407,13 +3721,11 @@ export default function App() {
       retroAudio.playShatter();
       triggerCameraShake('heavy');
       setClashVisual((prev) => (prev ? { ...prev, phase: 'resolve-breach' } : null));
-      await sleep(950);
-      await playSceneCut('WALL SHATTERED!', elVis.primaryColor, () => {
-        setClashVisual(null);
-        setActivePlayer(activeCounter.defenderIdx);
-        setHideCharacters(false);
-      });
-      await deliverProjectileImpact(
+      await sleep(1750);
+      setClashVisual(null);
+      setActivePlayer(activeCounter.defenderIdx);
+      setHideCharacters(false);
+      const res = await deliverProjectileImpact(
         activeCounter.defenderIdx,
         activeCounter.attackerIdx,
         contender,
@@ -3423,9 +3735,13 @@ export default function App() {
           effectMult: 1.0,
           surged: false,
           breachedWall: true,
+          skipApproach: true,
         },
       );
-      finishTurnOrGameOver(activeCounter.defenderIdx);
+      finishTurnOrGameOver(
+        activeCounter.defenderIdx,
+        res.dealtDamage ? activeCounter.defenderIdx : null,
+      );
       return;
     }
 
@@ -3459,6 +3775,8 @@ export default function App() {
       strokes: [...strokesRef.current],
     });
 
+    setArenaFocusPlayer(null);
+    clearDamageCounters();
     setAtArena(true);
     await sleep(420);
 
@@ -3699,10 +4017,11 @@ export default function App() {
         onComplete={() => setIntroOpen(false)}
       />
 
-      {/* Dedicated Card-Playing Scene (Morph -> Tabletop Slam -> Zoom Close-Up Preview / Shatter) */}
+      {/* Dedicated Card-Playing Scene (Morph -> Tabletop Slam -> Lock Countdown -> Free Any-Direction Swipe / Shatter) */}
       <CardPlayScene
         data={screen === 'match' ? phenoFlash : null}
-        maxDurationSec={tutorialActive ? 0 : 6}
+        canDismiss
+        unlockDelaySec={tutorialActive ? 2 : 4}
         onDismiss={handleDismissPhenoFlash}
         onShatterComplete={handleDismissPhenoFlash}
       />
@@ -3732,7 +4051,11 @@ export default function App() {
               ? roomSnapshot.mySeat
               : null
         }
-        canStampToCard={screen === 'match' && !dockLocked}
+        canStampToCard={
+          screen === 'match' &&
+          !dockLocked &&
+          (tutorialActive || (matchSettings.stampMode ?? 'stamp') === 'stamp')
+        }
         castTimeSec={matchSettings.castTimeSec}
         initialTab={concordanceInitialTab}
         onTabChange={(tab) => {
@@ -3791,6 +4114,7 @@ export default function App() {
         guidedClashOutcome={tutorialClashOutcome}
         onPrevSlide={handleTutorialPrevSlide}
         onNextSlide={handleTutorialNextSlide}
+        onSkipSection={handleTutorialSkipSection}
         onReopenTip={() => {
           setTutorialStampsFocus(false);
           setTutorialSubStage('intro');
@@ -3818,6 +4142,25 @@ export default function App() {
         }}
         onExitHome={handleGoHome}
       />
+
+      {/* Local Match Pause Menu Popup (SFX, Fullscreen, Reset, Exit) */}
+      <PauseMenuModal
+        open={screen === 'match' && pauseOpen}
+        activePlayer={activePlayer}
+        muted={muted}
+        isFullscreen={isFullscreen}
+        onResume={() => {
+          retroAudio.playToggle();
+          setPauseOpen(false);
+        }}
+        onToggleMute={handleToggleMute}
+        onToggleFullscreen={handleToggleFullscreen}
+        onReset={requestLocalRestart}
+        onExit={requestLocalGoHome}
+      />
+
+      {/* Clash-style Kinetic Callout Popup for Timeout Forfeits & Turn Transitions */}
+      <TurnCalloutOverlay callout={screen === 'match' ? turnCallout : null} />
 
       {/* Confirm Leave / Reset Modal for Active Local Matches */}
       <ConfirmLeaveModal
@@ -3971,104 +4314,96 @@ export default function App() {
                 : 'border-[#1d4ed8] bg-[#dbeafe]'
             }`}
           >
-            <div className="w-full max-w-6xl mx-auto px-2.5 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-4">
-              <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
-                <button
-                  type="button"
-                  onClick={requestLocalGoHome}
-                  aria-label="Return to Home Screen"
-                  title="Return to Home Screen"
-                  className={`font-px text-[7px] sm:text-[8px] px-1.5 sm:px-2 py-1.5 sm:py-2 border-2 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    activePlayer === 0
-                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
-                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
-                  }`}
-                >
-                  <HomePixelIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Home</span>
-                </button>
+            <div className="w-full max-w-6xl mx-auto px-2.5 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-2 sm:gap-3">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                 <span
-                  className={`font-px text-[9.5px] sm:text-[13px] whitespace-nowrap shrink-0 ${
+                  className={`font-px text-[9.5px] sm:text-[12px] whitespace-nowrap shrink-0 ${
                     activePlayer === 0 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
                   }`}
                 >
                   Glyph Mania
                 </span>
                 <span
-                  className={`hidden sm:inline-flex font-px text-[8px] px-2 py-1 text-white border-2 border-[#111] whitespace-nowrap shrink-0 ${
+                  className={`inline-flex font-px text-[7.5px] sm:text-[8px] px-1.5 sm:px-2 py-1 text-white border-2 border-[#111] whitespace-nowrap shrink-0 ${
                     activePlayer === 0 ? 'bg-[#d62828]' : 'bg-[#1d4ed8]'
                   }`}
                 >
                   {tutorialActive ? 'TUTORIAL' : `P${activePlayer + 1} TURN`}
                 </span>
-                <span
-                  className={`hidden xl:inline text-[17px] font-bold truncate ${
-                    activePlayer === 0 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
-                  }`}
-                >
-                  {fighters[activePlayer].name} · {phaseLine}
-                </span>
               </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2.5 text-[16px] tabular-nums shrink-0">
-                <div className="hidden md:flex items-center gap-2.5 mr-1 text-[#444]">
-                  <span
-                    className={
-                      activePlayer === 0
-                        ? 'font-bold text-[#d62828] underline decoration-2 underline-offset-4'
-                        : 'opacity-70'
-                    }
-                  >
-                    P1 {fighters[0].name} {fighters[0].hp} HP
-                  </span>
-                  <span aria-hidden="true">/</span>
-                  <span
-                    className={
-                      activePlayer === 1
-                        ? 'font-bold text-[#1d4ed8] underline decoration-2 underline-offset-4'
-                        : 'opacity-70'
-                    }
-                  >
-                    P2 {fighters[1].name} {fighters[1].hp} HP
-                  </span>
-                </div>
+              {/* Green Health Bars for both players (desktop) */}
+              <div className="hidden md:flex items-center gap-2.5 flex-1 justify-center max-w-[420px]">
+                <HealthBar
+                  hp={fighters[0].hp}
+                  maxHp={fighters[0].maxHp}
+                  label="P1"
+                  labelTone="p1"
+                  size="sm"
+                  className={`flex-1 max-w-[185px] ${activePlayer === 0 ? '' : 'opacity-80'}`}
+                />
+                <HealthBar
+                  hp={fighters[1].hp}
+                  maxHp={fighters[1].maxHp}
+                  label="P2"
+                  labelTone="p2"
+                  size="sm"
+                  className={`flex-1 max-w-[185px] ${activePlayer === 1 ? '' : 'opacity-80'}`}
+                />
+              </div>
 
+              {/* Right Controls: Concordance right beside Pause Menu */}
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={handleToggleFullscreen}
-                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                  title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                  className={`font-px text-[7px] sm:text-[8px] px-1.5 sm:px-2 py-1.5 sm:py-2 border-2 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  data-tutorial-target="concordance-btn"
+                  onClick={() => {
+                    retroAudio.playToggle();
+                    if (tutorialActive && currentTutorialBeat.id === 'open-concordance') {
+                      tutorialVisitedConcordanceRef.current = true;
+                      setConcordanceInitialTab('effector');
+                      setConcordanceActiveTab('effector');
+                    } else if (
+                      tutorialActive &&
+                      currentTutorialBeat.id === 'open-clash-matrix'
+                    ) {
+                      setConcordanceInitialTab('all');
+                      setConcordanceActiveTab('all');
+                    }
+                    setConcordanceOpen(true);
+                  }}
+                  aria-label="Open Sigil Concordance"
+                  title="Sigil Concordance"
+                  className={`font-px text-[7.5px] sm:text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-2 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     activePlayer === 0
                       ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
                       : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
                   }`}
                 >
-                  <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">{isFullscreen ? 'Exit Full' : 'Full'}</span>
+                  <ConcordanceBookIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Concordance</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleToggleMute}
-                  className={`font-px text-[7px] sm:text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    activePlayer === 0
-                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
-                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
-                  }`}
-                >
-                  {muted ? 'SFX Off' : 'SFX On'}
-                </button>
-                <button
-                  type="button"
-                  onClick={requestLocalRestart}
-                  className={`font-px text-[7px] sm:text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    activePlayer === 0
-                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
-                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
-                  }`}
-                >
-                  Reset
-                </button>
+                {tutorialActive ? (
+                  <div aria-hidden="true" className="w-[116px] sm:w-[132px] shrink-0" />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retroAudio.playToggle();
+                      setPauseOpen(true);
+                    }}
+                    aria-label="Open Pause Menu"
+                    title="Pause Menu (SFX, Fullscreen, Reset, Exit)"
+                    className={`font-px text-[7.5px] sm:text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-2 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      activePlayer === 0
+                        ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
+                        : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
+                    }`}
+                  >
+                    <PausePixelIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Pause</span>
+                  </button>
+                )}
               </div>
             </div>
           </header>
@@ -4078,30 +4413,27 @@ export default function App() {
               phenoFlash ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
             }${tutorialActive ? 'pb-60 sm:pb-52' : ''}`}
           >
-            <div className="lg:col-span-6 flex flex-col items-center gap-2 sm:gap-3">
-              <div className="w-full max-w-[316px] sm:max-w-[348px] flex sm:hidden items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={`font-px text-[8px] px-1.5 py-0.5 text-white border-2 border-[#111] shrink-0 ${
-                      activePlayer === 0 ? 'bg-[#d62828]' : 'bg-[#1d4ed8]'
-                    }`}
-                  >
-                    P{activePlayer + 1}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <ExpandableText
-                      text={fighters[activePlayer].name}
-                      className={`font-px text-[10px] leading-snug ${
-                        activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
-                      }`}
-                    />
-                  </div>
-                </div>
-                <span className="text-[17px] text-[#555] tabular-nums shrink-0 whitespace-nowrap">
-                  <strong className="text-[#d62828]">{fighters[0].hp}</strong>
-                  {' · '}
-                  <strong className="text-[#1d4ed8]">{fighters[1].hp}</strong> HP
-                </span>
+            <div className="lg:col-span-6 flex flex-col items-center gap-2 sm:gap-2.5">
+              {/* Mobile / Compact Green Health Bars for both players */}
+              <div className="w-full max-w-[316px] sm:max-w-[348px] flex md:hidden items-center gap-2">
+                <HealthBar
+                  hp={fighters[0].hp}
+                  maxHp={fighters[0].maxHp}
+                  label="P1"
+                  labelTone="p1"
+                  size="sm"
+                  showMax={false}
+                  className={`flex-1 ${activePlayer === 0 ? '' : 'opacity-80'}`}
+                />
+                <HealthBar
+                  hp={fighters[1].hp}
+                  maxHp={fighters[1].maxHp}
+                  label="P2"
+                  labelTone="p2"
+                  size="sm"
+                  showMax={false}
+                  className={`flex-1 ${activePlayer === 1 ? '' : 'opacity-80'}`}
+                />
               </div>
 
               {/* Counter Mode Intel Banner: shows incoming phenomenon stats while Defender drafts counter */}
@@ -4148,16 +4480,16 @@ export default function App() {
                 </div>
               )}
 
-              {/* Per-Turn / Counter Cast Timer & Stun Deduction Banner */}
-              <div className="w-full max-w-[316px] sm:max-w-[348px]">
+              {/* Compact Single-Row Per-Turn / Counter Cast Timer (Grey bar -> Red when low, counter beside bar) */}
+              <div data-tutorial-target="cast-timer" className="w-full max-w-[316px] sm:max-w-[348px]">
                 <div
-                  className={`relative w-full border-[3px] px-2.5 py-1.5 sm:px-3 sm:py-2 transition-colors ${
+                  className={`relative w-full border-[3px] px-2.5 py-1.5 transition-colors ${
                     stunNotice
                       ? 'border-[#d62828] bg-[#fef2f2] animate-stun-timer-hit pixel-shadow-red-sm'
-                      : activePlayer === 0
-                        ? 'border-[#b91c1c] bg-[#fff5f5] pixel-shadow-red-sm'
-                        : timerUrgent
-                          ? 'border-[#d62828] bg-[#eff6ff] pixel-shadow-blue-sm'
+                      : timerUrgent
+                        ? 'border-[#d62828] bg-[#fff5f5] pixel-shadow-red-sm'
+                        : activePlayer === 0
+                          ? 'border-[#b91c1c] bg-[#fff5f5] pixel-shadow-red-sm'
                           : 'border-[#1d4ed8] bg-[#eff6ff] pixel-shadow-blue-sm'
                   }`}
                 >
@@ -4171,99 +4503,36 @@ export default function App() {
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <DurationPixelIcon className="w-4 h-4 shrink-0" />
-                      <span
-                        className={`font-px text-[8px] sm:text-[8.5px] whitespace-nowrap ${
-                          activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
-                        }`}
-                      >
-                        {counterContext ? 'COUNTER' : 'CAST TIME'}
-                      </span>
-                      <button
-                        type="button"
-                        data-tutorial-target="concordance-btn"
-                        onClick={() => {
-                          retroAudio.playToggle();
-                          if (tutorialActive && currentTutorialBeat.id === 'open-concordance') {
-                            tutorialVisitedConcordanceRef.current = true;
-                            setConcordanceInitialTab('effector');
-                            setConcordanceActiveTab('effector');
-                          } else if (
-                            tutorialActive &&
-                            currentTutorialBeat.id === 'open-clash-matrix'
-                          ) {
-                            setConcordanceInitialTab('all');
-                            setConcordanceActiveTab('all');
-                          }
-                          setConcordanceOpen(true);
+                  <div className="flex items-center gap-2">
+                    <DurationPixelIcon className="w-3.5 h-3.5 shrink-0" />
+                    <div className="flex-1 h-3 border-2 border-[#27272a] bg-[#e4e4e7] overflow-hidden">
+                      <div
+                        className="h-full transition-[width,background-color] duration-100"
+                        style={{
+                          width: `${timerPct}%`,
+                          backgroundColor: timerUrgent ? '#d62828' : '#71717a',
                         }}
-                        aria-label="Open Sigil Concordance"
-                        title="Sigil Concordance"
-                        className={`shrink-0 w-7 h-7 border-2 bg-white active:translate-y-[1px] flex items-center justify-center transition-colors cursor-pointer ${
-                          activePlayer === 0
-                            ? 'border-[#7f1d1d] hover:bg-[#fee2e2] text-[#7f1d1d]'
-                            : 'border-[#1e3a8a] hover:bg-[#dbeafe] text-[#1e3a8a]'
-                        }`}
-                      >
-                        <ConcordanceBookIcon className="w-4 h-4" />
-                      </button>
-                      {stunNotice && (
-                        <span className="font-px text-[7.5px] text-[#d62828] whitespace-nowrap">
-                          -{formatSecondsShort(stunNotice.amountSec)}
-                        </span>
-                      )}
+                      />
                     </div>
-
-                    <div className="flex items-baseline gap-1 shrink-0 whitespace-nowrap">
+                    <div className="shrink-0 whitespace-nowrap tabular-nums">
                       {tutorialActive ? (
-                        <span className="font-px text-[9.5px] sm:text-[10px] text-[#15803d]">
-                          NO TIMER
-                        </span>
+                        <span className="font-px text-[8.5px] text-[#15803d]">FREE</span>
                       ) : (
-                        <>
-                          <span
-                            className={`font-px text-[11px] sm:text-[12px] ${
-                              timerUrgent
-                                ? 'text-[#d62828]'
-                                : activePlayer === 0
-                                  ? 'text-[#7f1d1d]'
-                                  : 'text-[#1e3a8a]'
-                            }`}
-                          >
-                            {turnTimeLeftSec.toFixed(1)}s
-                          </span>
-                          <span className="text-[15px] text-[#666]">/ {turnMaxTimeSec}s</span>
-                        </>
+                        <span
+                          className={`font-px text-[10px] sm:text-[10.5px] ${
+                            timerUrgent ? 'text-[#d62828]' : 'text-[#3f3f46]'
+                          }`}
+                        >
+                          {turnTimeLeftSec.toFixed(1)}s
+                        </span>
                       )}
                     </div>
-                  </div>
-
-                  <div
-                    className={`mt-1.5 h-2.5 w-full border-2 overflow-hidden ${
-                      activePlayer === 0
-                        ? 'border-[#7f1d1d] bg-[#fee2e2]'
-                        : 'border-[#1e3a8a] bg-[#dbeafe]'
-                    }`}
-                  >
-                    <div
-                      className="h-full transition-[width] duration-100"
-                      style={{
-                        width: `${timerPct}%`,
-                        backgroundColor: timerUrgent
-                          ? '#d62828'
-                          : activePlayer === 0
-                            ? '#d62828'
-                            : '#1d4ed8',
-                      }}
-                    />
                   </div>
 
                   {timeUpNotice && (
                     <div
                       role="status"
-                      className="mt-1.5 font-px text-[8.5px] text-[#d62828] leading-snug"
+                      className="mt-1 font-px text-[8px] text-[#d62828] leading-snug"
                     >
                       {timeUpNotice}
                     </div>
@@ -4312,6 +4581,11 @@ export default function App() {
                     showGuides={showGuides}
                     highlightedSlots={highlightedSlots}
                     slotPreviews={tutorialSlotPreviews}
+                    ghostPreviews={
+                      !tutorialActive && (matchSettings.stampMode ?? 'stamp') === 'preview'
+                        ? ghostPreviews
+                        : undefined
+                    }
                     disabled={dockLocked}
                     shaking={cardShaking}
                     slamming={cardSlamming}
@@ -4322,6 +4596,17 @@ export default function App() {
                     onToggleMode={handleToggleMode}
                     onPadInteract={() => setActiveIssueId(null)}
                     canvasRef={padCanvasRef}
+                    onPlayCard={() => void handlePlayCard()}
+                    playBtnRef={playCardBtnRef}
+                    playDisabled={dockLocked}
+                    playReady={glyph.solid}
+                    playLabel={
+                      glyph.solid
+                        ? counterContext
+                          ? `Unleash Counter (${glyph.stability.totalPercent}%)`
+                          : `Play Card · P${activePlayer + 1} (${glyph.stability.totalPercent}%)`
+                        : 'Fix Blocking Issues to Play'
+                    }
                     toolbarOverlay={
                       <FloatingDrawToolbar
                         activePlayer={activePlayer}
@@ -4338,12 +4623,15 @@ export default function App() {
                         }}
                         onUndo={handleUndo}
                         onRedo={handleRedo}
-                        onToggleErase={() => {
-                          retroAudio.playToggle();
-                          setDrawTool((t) => (t === 'erase' ? 'draw' : 'erase'));
+                        onSelectTool={(nextTool) => {
+                          if (drawTool !== nextTool) {
+                            retroAudio.playToggle();
+                            setDrawTool(nextTool);
+                          }
                         }}
                         onClear={() => {
                           commitStrokes([]);
+                          setGhostPreviews({});
                           setActiveIssueId(null);
                         }}
                         onToggleGuides={() => setShowGuides((v) => !v)}
@@ -4351,35 +4639,6 @@ export default function App() {
                     }
                   />
                 </div>
-              </div>
-
-              <div
-                className={`w-full max-w-[316px] sm:max-w-[348px] flex flex-col gap-2 transition-opacity ${
-                  dockLocked ? 'opacity-40 pointer-events-none' : ''
-                }`}
-              >
-                <button
-                  ref={playCardBtnRef}
-                  type="button"
-                  data-tutorial-target="play-card-btn"
-                  onClick={() => void handlePlayCard()}
-                  disabled={dockLocked}
-                  className={`pixel-btn w-full min-h-[46px] sm:min-h-[50px] text-[10px] sm:text-[11px] px-4 whitespace-nowrap ${
-                    glyph.solid
-                      ? activePlayer === 0
-                        ? 'bg-[#d62828] text-white hover:bg-[#b91c1c] border-[#7f1d1d] pixel-shadow-red-sm'
-                        : 'bg-[#1d4ed8] text-white hover:bg-[#1e40af] border-[#1e3a8a] pixel-shadow-blue-sm'
-                      : activePlayer === 0
-                        ? 'bg-[#fee2e2] text-[#7f1d1d] border-[#991b1b]'
-                        : 'bg-[#dbeafe] text-[#1e3a8a] border-[#1e40af]'
-                  }`}
-                >
-                  {glyph.solid
-                    ? counterContext
-                      ? `Unleash Counter (${glyph.stability.totalPercent}% Stable)`
-                      : `Play Card · P${activePlayer + 1} (${glyph.stability.totalPercent}% Stable)`
-                    : 'Fix Blocking Issues to Play'}
-                </button>
               </div>
             </div>
 
@@ -4391,6 +4650,48 @@ export default function App() {
                   castTimeSec={matchSettings.castTimeSec}
                 />
               </div>
+
+              {(tutorialActive || (matchSettings.stampMode ?? 'stamp') !== 'none') && (
+                <QuickStampBar
+                  activePlayer={activePlayer}
+                  assistMode={
+                    tutorialActive
+                      ? 'stamp'
+                      : (matchSettings.stampMode ?? 'stamp') === 'preview'
+                        ? 'preview'
+                        : 'stamp'
+                  }
+                  strokes={strokes}
+                  glyph={glyph}
+                  reading={reading}
+                  previewSlots={ghostPreviews}
+                  disabled={dockLocked}
+                  forceOpen={
+                    tutorialActive &&
+                    (tutorialStampsFocus || currentTutorialBeat.id === 'quick-stamps')
+                  }
+                  highlighted={
+                    tutorialActive &&
+                    (tutorialStampsFocus || currentTutorialBeat.id === 'quick-stamps')
+                  }
+                  recommendedAction={
+                    tutorialActive && tutorialSubStage === 'task'
+                      ? currentTutorialBeat.task?.showMeAction ?? null
+                      : null
+                  }
+                  onStampUsed={() => {
+                    if (tutorialStampsFocus) {
+                      setTutorialStampsFocus(false);
+                    }
+                  }}
+                  onReplaceStrokes={(next) => {
+                    setActiveIssueId(null);
+                    setDrawTool('draw');
+                    commitStrokes(next);
+                  }}
+                  onTogglePreviewSlots={handleToggleGhostPreview}
+                />
+              )}
 
               <div ref={diagnosticsRef}>
                 <DiagnosticsTabs
@@ -4405,29 +4706,6 @@ export default function App() {
                   onLoadModelWeights={handleLoadModelWeights}
                 />
               </div>
-
-              <QuickStampBar
-                activePlayer={activePlayer}
-                strokes={strokes}
-                disabled={dockLocked}
-                forceOpen={tutorialActive && tutorialStampsFocus}
-                highlighted={tutorialActive && tutorialStampsFocus}
-                recommendedAction={
-                  tutorialActive && tutorialSubStage === 'task'
-                    ? currentTutorialBeat.task?.showMeAction ?? null
-                    : null
-                }
-                onStampUsed={() => {
-                  if (tutorialStampsFocus) {
-                    setTutorialStampsFocus(false);
-                  }
-                }}
-                onReplaceStrokes={(next) => {
-                  setActiveIssueId(null);
-                  setDrawTool('draw');
-                  commitStrokes(next);
-                }}
-              />
             </div>
           </main>
         </section>
@@ -4443,6 +4721,7 @@ export default function App() {
             active={screen === 'match' && atArena}
             fighters={fighters}
             activePlayer={activePlayer}
+            focusPlayer={arenaFocusPlayer}
             castingPlayer={castingPlayer}
             hitPlayer={hitPlayer}
             hitSeq={hitSeq}
@@ -4455,6 +4734,7 @@ export default function App() {
             clashVisual={clashVisual}
             hideCharacters={hideCharacters}
             floatingTexts={floatingTexts}
+            damageCounters={damageCounters}
             defenceState={defenceState}
             nextTurnPrompt={{
               open: phase === 'awaiting-next' && pendingNextPlayer !== null,
@@ -4470,6 +4750,11 @@ export default function App() {
             onProceedNextTurn={handleProceedNextTurn}
             onRestart={requestLocalRestart}
             onGoHome={requestLocalGoHome}
+            onOpenPause={() => {
+              retroAudio.playToggle();
+              setPauseOpen(true);
+            }}
+            reserveTopRightSlot={tutorialActive}
           />
         </div>
       </div>

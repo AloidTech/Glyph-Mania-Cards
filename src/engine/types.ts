@@ -5,6 +5,7 @@ export type SigilRole = 'effector' | 'position' | 'form';
 export type ElementId = 'FIRE' | 'WATER' | 'EARTH' | 'AIR';
 export type FormKey = 'dash' | 'whirl' | 'condense' | 'compress';
 export type MovementMode = 'PROJECTILE' | 'STATIONARY';
+export type StampAssistMode = 'stamp' | 'preview' | 'none';
 export type DamageCategory = 'THERMAL' | 'SPIRITUAL' | 'KINETIC';
 export type ShapeType = 'SPHERE' | 'RING_VORTEX' | 'LANCE_RAY';
 
@@ -324,7 +325,9 @@ export type WizardReactionKind =
   | 'soaked-shiver'
   | 'stun-knockdown'
   | 'stun-getup'
-  | 'wind-pushback';
+  | 'wind-pushback'
+  | 'ko'
+  | 'victory';
 
 export interface WizardReactionState {
   kind: WizardReactionKind;

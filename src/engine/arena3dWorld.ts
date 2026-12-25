@@ -472,6 +472,8 @@ export function createWizard3DModel(playerIndex: 0 | 1): Wizard3DRig {
 }
 
 /** Animates a 3D Wizard Rig every frame from combat reaction, cast state, statuses, and recoil. */
+const koStartByRig = new WeakMap<Wizard3DRig, { seq: number; startSec: number }>();
+
 export function updateWizard3DAnimation(
   rig: Wizard3DRig,
   elapsedSec: number,
@@ -513,7 +515,35 @@ export function updateWizard3DAnimation(
   rig.bodyGroup.position.x = 0;
   rig.capeMesh.rotation.x = 0.24 + Math.sin(elapsedSec * 2.8) * 0.07;
 
-  if (reaction.kind === 'stun-knockdown') {
+  if (reaction.kind === 'ko') {
+    // Full dramatic knockout collapse: knocked back, toppled flat onto the arena stone, staff crystal dimmed
+    let koTrack = koStartByRig.get(rig);
+    if (!koTrack || koTrack.seq !== reaction.seq) {
+      koTrack = { seq: reaction.seq, startSec: elapsedSec };
+      koStartByRig.set(rig, koTrack);
+    }
+    const koElapsed = Math.max(0, elapsedSec - koTrack.startSec);
+    const fallT = Math.min(1, koElapsed / 0.52);
+    const fallEase = 1 - Math.pow(1 - fallT, 3);
+    const bounce = fallT > 0.78 ? Math.sin((fallT - 0.78) * Math.PI * 4.5) * 0.06 * (1 - fallT) : 0;
+    posX -= rig.facingDir * (0.28 + fallEase * 0.58);
+    tiltBackX = -1.52 * fallEase;
+    swayZ = (rig.facingDir * 0.24) * fallEase;
+    rig.bodyGroup.position.y = Math.max(0.14, 0.26 - fallEase * 0.1 + bounce);
+    rig.capeMesh.rotation.x = 0.12 + fallEase * 0.45;
+    leftArmX = -0.35 - fallEase * 1.45;
+    rightArmX = -0.5 - fallEase * 1.15;
+    crystalPulse = Math.max(0.08, 1.4 * (1 - fallEase));
+  } else if (reaction.kind === 'victory') {
+    koStartByRig.delete(rig);
+    // Triumphant round/match winner stance: heroic lift + blazing raised staff crystal
+    rig.bodyGroup.position.y = 0.1 + Math.abs(Math.sin(elapsedSec * 4.8)) * 0.14;
+    tiltBackX = 0.08;
+    rig.capeMesh.rotation.x = 0.36 + Math.sin(elapsedSec * 6.5) * 0.12;
+    leftArmX = -2.25 + Math.sin(elapsedSec * 5.2) * 0.14;
+    rightArmX = -2.45 + Math.cos(elapsedSec * 4.6) * 0.1;
+    crystalPulse = 2.9 + Math.sin(elapsedSec * 10.0) * 0.6;
+  } else if (reaction.kind === 'stun-knockdown') {
     tiltBackX = -1.28;
     rig.bodyGroup.position.y = 0.22;
     leftArmX = -1.6;
@@ -566,8 +596,14 @@ export function updateWizard3DAnimation(
   rig.staffCrystal.rotation.x = elapsedSec * 1.1;
   rig.crystalMat.emissiveIntensity = crystalPulse;
 
-  // Hit / status emissive feedback tint on robe
-  if (isHit || reaction.kind === 'hit-stagger' || reaction.kind === 'stun-knockdown') {
+  // Hit / KO / status emissive feedback tint on robe
+  if (reaction.kind === 'ko') {
+    rig.robeMat.emissive.set('#450a0a');
+    rig.robeMat.emissiveIntensity = 0.35;
+  } else if (reaction.kind === 'victory') {
+    rig.robeMat.emissive.set('#facc15');
+    rig.robeMat.emissiveIntensity = 0.22 + Math.sin(elapsedSec * 6.5) * 0.1;
+  } else if (isHit || reaction.kind === 'hit-stagger' || reaction.kind === 'stun-knockdown') {
     rig.robeMat.emissive.set('#ef4444');
     rig.robeMat.emissiveIntensity = 0.55;
   } else if (hasBurning) {

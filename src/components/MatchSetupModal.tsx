@@ -4,6 +4,7 @@ import {
   formatSecondsShort,
   getTimeBracketStunMultiplier,
 } from '../engine/sigilRegistry';
+import type { StampAssistMode } from '../engine/types';
 import {
   DurationPixelIcon,
   ShieldAnchorPixelIcon,
@@ -16,6 +17,7 @@ export interface MatchSettings {
   counterTimeSec: number;
   startingHp: number;
   defendWindowSec: number;
+  stampMode: StampAssistMode;
   p1Name: string;
   p2Name: string;
 }
@@ -25,6 +27,7 @@ export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
   counterTimeSec: 15,
   startingHp: 100,
   defendWindowSec: 10,
+  stampMode: 'stamp',
   p1Name: 'Player 1',
   p2Name: 'Player 2',
 };
@@ -33,6 +36,11 @@ const CAST_TIME_OPTIONS = [15, 20, 30, 45, 60];
 const COUNTER_TIME_OPTIONS = [10, 15, 20, 30];
 const HP_OPTIONS = [60, 100, 150];
 const DEFEND_OPTIONS = [10, 15, 20];
+const STAMP_MODE_OPTIONS: Array<{ value: StampAssistMode; label: string; sub: string }> = [
+  { value: 'stamp', label: 'Stamp Ink', sub: 'Draws onto pad' },
+  { value: 'preview', label: 'Draw Guide', sub: 'Faint trace preview' },
+  { value: 'none', label: 'No Stamps', sub: 'Pure freehand' },
+];
 
 interface MatchSetupModalProps {
   open: boolean;
@@ -58,6 +66,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
   const [counterTimeSec, setCounterTimeSec] = useState(initialSettings.counterTimeSec);
   const [startingHp, setStartingHp] = useState(initialSettings.startingHp);
   const [defendWindowSec, setDefendWindowSec] = useState(initialSettings.defendWindowSec);
+  const [stampMode, setStampMode] = useState<StampAssistMode>(initialSettings.stampMode ?? 'stamp');
   const [p1Name, setP1Name] = useState(initialSettings.p1Name);
   const [p2Name, setP2Name] = useState(initialSettings.p2Name);
   const [rulesExpanded, setRulesExpanded] = useState(false);
@@ -69,6 +78,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
     setCounterTimeSec(initialSettings.counterTimeSec);
     setStartingHp(initialSettings.startingHp);
     setDefendWindowSec(initialSettings.defendWindowSec);
+    setStampMode(initialSettings.stampMode ?? 'stamp');
     setP1Name(initialSettings.p1Name);
     setP2Name(initialSettings.p2Name);
     setRulesExpanded(false);
@@ -87,6 +97,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
       counterTimeSec,
       startingHp,
       defendWindowSec,
+      stampMode,
       p1Name: p1Name.trim() || 'Player 1',
       p2Name: p2Name.trim() || 'Player 2',
     });
@@ -334,6 +345,49 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                       );
                     })}
                   </div>
+                </div>
+              </div>
+
+              {/* Quick Stamp Assist Mode */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-px text-[8.5px] text-[#111]">Quick Stamps Mode</span>
+                  <span className="text-[16px] text-[#555]">
+                    {stampMode === 'stamp'
+                      ? 'Auto-stamps ink'
+                      : stampMode === 'preview'
+                        ? 'Faint trace preview'
+                        : 'Hidden in match'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {STAMP_MODE_OPTIONS.map((opt) => {
+                    const active = stampMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={step !== 1}
+                        onClick={() => setStampMode(opt.value)}
+                        className={`py-2 px-1.5 border-[3px] border-[#111] transition-colors flex flex-col items-center leading-tight cursor-pointer ${
+                          active
+                            ? 'bg-[#111] text-white'
+                            : 'bg-white text-[#111] hover:bg-[#f4f4f5]'
+                        }`}
+                      >
+                        <span className="font-px text-[7.5px] sm:text-[8px] whitespace-nowrap">
+                          {opt.label}
+                        </span>
+                        <span
+                          className={`text-[12px] mt-0.5 leading-none ${
+                            active ? 'text-[#d4d4d8]' : 'text-[#666]'
+                          }`}
+                        >
+                          {opt.sub}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

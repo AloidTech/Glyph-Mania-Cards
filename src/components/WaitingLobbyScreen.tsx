@@ -270,7 +270,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-6 gap-2.5 sm:gap-3">
             {/* Privacy */}
             <div className="space-y-1.5">
               <div className="font-px text-[7.5px] text-[#555]">VISIBILITY</div>
@@ -377,6 +377,34 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                     }`}
                   >
                     {sec}s
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Quick Stamps */}
+            <div className="space-y-1.5 col-span-2 lg:col-span-1">
+              <div className="font-px text-[7.5px] text-[#555]">STAMPS</div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { value: 'stamp', label: 'Stamp' },
+                    { value: 'preview', label: 'Guide' },
+                    { value: 'none', label: 'Off' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => onUpdateSettings({ stampMode: opt.value })}
+                    className={`font-px text-[7px] py-1.5 border-2 border-[#111] cursor-pointer disabled:cursor-default ${
+                      (settings.stampMode ?? 'stamp') === opt.value
+                        ? 'bg-[#111] text-white'
+                        : 'bg-white text-[#111] disabled:opacity-50'
+                    }`}
+                  >
+                    {opt.label}
                   </button>
                 ))}
               </div>

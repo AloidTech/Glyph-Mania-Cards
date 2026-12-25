@@ -43,6 +43,7 @@ interface TutorialOverlayProps {
   guidedClashOutcome: GuidedClashOutcome | null;
   onPrevSlide: () => void;
   onNextSlide: () => void;
+  onSkipSection: () => void;
   onReopenTip: () => void;
   onShowMe: (action: TutorialShowMeAction) => void;
   stampsFocusOpen: boolean;
@@ -109,6 +110,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
   guidedClashOutcome,
   onPrevSlide,
   onNextSlide,
+  onSkipSection,
   onReopenTip,
   onShowMe,
   stampsFocusOpen,
@@ -402,14 +404,14 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
     taskTitle = 'Valid sigil locked in — now Play your card!';
     taskBarPosition = 'top';
     liveTaskProgress =
-      'Tap Play Card below to watch your spell cast! Your drawing will be preserved for the next step.';
+      'Tap the Play Card bar at the bottom of your card to cast! Your drawing will be preserved for the next step.';
     showMeAction = undefined;
     taskMood = 'happy';
   } else if (isDrawingTask && stampsFocusOpen) {
-    taskTitle = 'Tap a highlighted Quick Stamp!';
+    taskTitle = 'Tap the highlighted Quick Stamp(s)!';
     taskBarPosition = 'top';
     liveTaskProgress =
-      'Choosing a stamp places a valid symbol onto your card automatically — or tap Back to Card to draw freehand.';
+      'Tapping a stamp places a valid symbol onto your card and darkens its tile — or tap ← Card to draw freehand.';
     taskMood = 'happy';
   } else if (beat.id === 'draw-anchors' && isTaskMode) {
     if (glyph.validCardinals.length === 4 && !glyph.solid) {
@@ -425,15 +427,15 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
         glyph.blockingErrors[0]?.userMessage ??
         'Compress pair spotted, but needs cleaner strokes (70%+) — redraw or try Quick Stamps!';
     } else {
-      liveTaskProgress = `Stability ${glyph.stability.totalPercent}% · Draw matching Compress sigils in NW & NE corners`;
+      liveTaskProgress = `Stability ${glyph.stability.totalPercent}% · Draw matching Compress sigils in Upper Corners (NW & NE)`;
     }
   } else if (beat.id === 'draw-bottom-forms' && isTaskMode) {
     if (glyph.forms.last && !glyph.solid) {
       liveTaskProgress =
         glyph.blockingErrors[0]?.userMessage ??
-        'Bottom pair spotted, but needs cleaner strokes (70%+) — redraw or try Quick Stamps!';
+        'Lower pair spotted, but needs cleaner strokes (70%+) — redraw or try Quick Stamps!';
     } else {
-      liveTaskProgress = `Stability ${glyph.stability.totalPercent}% · Draw any matching Form pair in SW & SE (same or different from top!)`;
+      liveTaskProgress = `Stability ${glyph.stability.totalPercent}% · Draw any matching Form pair in Lower Corners (SW & SE)`;
     }
   } else if (beat.id === 'draw-fire' && isTaskMode) {
     if (glyph.element === 'FIRE' && !glyph.solid) {
@@ -455,12 +457,12 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
     showMeAction = undefined;
   } else if (inClashCounterDraw) {
     taskTitle = glyph.solid
-      ? 'Press Unleash Counter to clash!'
+      ? 'Tap Unleash Counter to clash!'
       : 'Craft a counter spell (Tip: Water beats Fire!)';
     taskBarPosition = 'top';
     liveTaskProgress = glyph.solid
-      ? `Spell ready (${glyph.stability.totalPercent}% stable) — hit Unleash Counter below your card!`
-      : 'Draw Water Effector in Center (plus anchors/forms for stability), or tap Quick Stamps / Show Me.';
+      ? `Spell ready (${glyph.stability.totalPercent}% stable) — tap the Unleash Counter bar at the bottom of your card!`
+      : 'Draw Water Effector in Center (plus anchors/forms for stability), or use Quick Stamps / Show Me.';
   }
 
   // If the apprentice has been stuck in a drawing task for a while, nudge them directly to Quick Stamps
@@ -468,7 +470,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
   if (showStuckStampsNudge) {
     taskTitle = 'Stuck drawing? Try Quick Stamps!';
     liveTaskProgress =
-      'Tap "Stamps ↓" to stamp the exact valid symbol onto your card, or keep drawing freehand.';
+      'Tap "Stamps" to jump straight to the Quick Stamps panel, or keep drawing freehand.';
     taskMood = 'happy';
   }
 
@@ -662,13 +664,13 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
               </div>
             </div>
 
-            {/* Footer Controls */}
+            {/* Footer Controls: Slide Pips row + Single-Row Left/Right Action Bar */}
             <div
               onClick={(e) => e.stopPropagation()}
-              className="mt-3 pt-2.5 border-t-2 border-[#e5e5e5] flex flex-wrap items-center justify-between gap-2"
+              className="mt-3 pt-2.5 border-t-2 border-[#e5e5e5] space-y-2.5"
             >
-              {/* Slide Pips + Subtle Keyboard Hint */}
-              <div className="flex items-center gap-2">
+              {/* Slide Pips + Subtle Desktop Keyboard Hint */}
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5" aria-hidden="true">
                   {activeSlides.map((_, idx) => (
                     <span
@@ -690,46 +692,66 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto sm:ml-auto">
-                {hasPrevSlide && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      retroAudio.playToggle();
-                      onPrevSlide();
-                    }}
-                    className="font-px text-[8px] px-3 py-2 min-h-[40px] border-2 border-[#111] bg-white text-[#111] hover:bg-[#f4f4f5] whitespace-nowrap cursor-pointer"
-                  >
-                    ← Back
-                  </button>
-                )}
+              <div className="flex items-center justify-between gap-2 w-full">
+                {/* Left Corner: Skip Section */}
+                <div className="flex items-center shrink-0">
+                  {!isGraduation && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retroAudio.playToggle();
+                        onSkipSection();
+                      }}
+                      title="Skip this tutorial section"
+                      className="font-px text-[7.5px] sm:text-[8px] px-2.5 py-2 min-h-[38px] sm:min-h-[40px] border-2 border-[#111] bg-[#f4f4f5] text-[#444] hover:bg-[#fee2e2] hover:text-[#991b1b] whitespace-nowrap cursor-pointer"
+                    >
+                      Skip ⏭
+                    </button>
+                  )}
+                </div>
 
-                {isFinalGraduationSlide ? (
-                  <>
+                {/* Right Corner: Back & Next / Graduation Actions */}
+                <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+                  {hasPrevSlide && (
                     <button
                       type="button"
-                      onClick={onExitHome}
-                      className="font-px text-[8px] px-3 py-2 min-h-[40px] border-2 border-[#111] bg-white text-[#111] hover:bg-[#f4f4f5] whitespace-nowrap cursor-pointer"
+                      onClick={() => {
+                        retroAudio.playToggle();
+                        onPrevSlide();
+                      }}
+                      className="font-px text-[7.5px] sm:text-[8px] px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[40px] border-2 border-[#111] bg-white text-[#111] hover:bg-[#f4f4f5] whitespace-nowrap cursor-pointer"
                     >
-                      Return Home
+                      ← Back
                     </button>
+                  )}
+
+                  {isFinalGraduationSlide ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={onExitHome}
+                        className="font-px text-[7.5px] sm:text-[8px] px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[40px] border-2 border-[#111] bg-white text-[#111] hover:bg-[#f4f4f5] whitespace-nowrap cursor-pointer"
+                      >
+                        Home
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onFinishStartDuel}
+                        className="pixel-btn bg-[#d62828] hover:bg-[#b91c1c] text-white text-[7.5px] sm:text-[8.5px] min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 whitespace-nowrap cursor-pointer"
+                      >
+                        Start Duel →
+                      </button>
+                    </>
+                  ) : (
                     <button
                       type="button"
-                      onClick={onFinishStartDuel}
-                      className="pixel-btn bg-[#d62828] hover:bg-[#b91c1c] text-white text-[8px] sm:text-[8.5px] min-h-[40px] px-3.5 sm:px-4 whitespace-nowrap cursor-pointer"
+                      onClick={handleDialogueAdvance}
+                      className="pixel-btn bg-[#111] hover:bg-[#27272a] text-white text-[8px] sm:text-[8.5px] min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 whitespace-nowrap cursor-pointer"
                     >
-                      Start Real Duel →
+                      {isTyping ? 'Finish' : nextButtonLabel}
                     </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleDialogueAdvance}
-                    className="pixel-btn bg-[#111] hover:bg-[#27272a] text-white text-[8.5px] min-h-[40px] px-4 whitespace-nowrap cursor-pointer"
-                  >
-                    {isTyping ? 'Skip' : nextButtonLabel}
-                  </button>
-                )}
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -773,15 +795,19 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
               </div>
             </div>
 
-            {((isDrawingTask && stampsFocusOpen) ||
-              showStuckStampsNudge ||
-              (showMeAction && !stampsFocusOpen) ||
-              (beat.introSlides.length > 0 &&
-                !inConcordanceNeedClashTab &&
-                !inClashArenaPrompt &&
-                !stampsFocusOpen &&
-                !isPlayStepReady)) && (
-              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 w-full sm:w-auto pt-1 sm:pt-0 border-t border-[#e5e5e5] sm:border-t-0">
+            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 shrink-0 w-full sm:w-auto pt-1.5 sm:pt-0 border-t border-[#e5e5e5] sm:border-t-0">
+              <button
+                type="button"
+                onClick={() => {
+                  retroAudio.playToggle();
+                  onSkipSection();
+                }}
+                title="Skip this tutorial section"
+                className="font-px text-[7.5px] px-2 py-1.5 min-h-[34px] border-2 border-[#111] bg-[#f4f4f5] hover:bg-[#fee2e2] text-[#444] hover:text-[#991b1b] whitespace-nowrap cursor-pointer sm:order-last"
+              >
+                Skip ⏭
+              </button>
+              <div className="flex items-center justify-end gap-1.5">
                 {isDrawingTask && stampsFocusOpen && (
                   <button
                     type="button"
@@ -803,7 +829,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                     }}
                     className="font-px text-[7.5px] px-2.5 py-1.5 min-h-[34px] border-2 border-[#111] bg-[#f59e0b] hover:bg-[#d97706] text-[#111] whitespace-nowrap cursor-pointer animate-sigil-pulse"
                   >
-                    Stamps ↓
+                    Stamps
                   </button>
                 )}
                 {showMeAction && !stampsFocusOpen && (
@@ -833,7 +859,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                     </button>
                   )}
               </div>
-            )}
+            </div>
           </div>
         </aside>
       )}
@@ -842,13 +868,13 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
       {(inClashPreview || inPracticePreview) && (
         <aside
           role="status"
-          className={`fixed top-12 sm:top-[52px] left-1/2 -translate-x-1/2 ${uiZ} w-[min(92vw,520px)] pointer-events-none`}
+          className={`fixed top-12 sm:top-[52px] left-1/2 -translate-x-1/2 ${uiZ} w-[min(92vw,540px)] pointer-events-none`}
         >
           <div className="border-[3px] border-[#111] bg-[#fffdf5] text-[#111] pixel-shadow-sm px-3 py-2 flex items-center gap-2.5">
             <div className="shrink-0 w-9 h-9 border-2 border-[#111] bg-[#1e1b4b] p-0.5 flex items-center justify-center">
               <MentorWizardPortrait mood={inPracticePreview ? 'happy' : 'pointing'} className="w-full h-full" />
             </div>
-            <div className="min-w-0 leading-tight break-words">
+            <div className="min-w-0 flex-1 leading-tight break-words">
               <div className="font-px text-[8.5px] text-[#111]">
                 {inPracticePreview
                   ? 'Inspect your spell preview card!'
@@ -856,10 +882,21 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
               </div>
               <div className="text-[15px] text-[#444] mt-0.5">
                 {inPracticePreview
-                  ? 'Check its stats & stability roll, then swipe or tap the card to watch it cast!'
-                  : 'Check its Effector, Form & Clash Power, then swipe the card to face it in the Arena.'}
+                  ? 'Wait for the lock timer, then swipe the card in any direction to watch it cast!'
+                  : 'Check its Effector, Form & Clash Power, then swipe the card in any direction to face it in the Arena.'}
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.playToggle();
+                onSkipSection();
+              }}
+              title="Skip this tutorial section"
+              className="pointer-events-auto shrink-0 font-px text-[7.5px] px-2 py-1.5 min-h-[34px] border-2 border-[#111] bg-[#f4f4f5] hover:bg-[#fee2e2] text-[#444] hover:text-[#991b1b] whitespace-nowrap cursor-pointer"
+            >
+              Skip ⏭
+            </button>
           </div>
         </aside>
       )}
@@ -867,7 +904,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
       {inConcordanceFreeBrowse && (
         <aside
           role="status"
-          className={`fixed bottom-4 left-1/2 -translate-x-1/2 ${uiZ} w-[min(94vw,540px)] pointer-events-auto`}
+          className={`fixed bottom-4 left-1/2 -translate-x-1/2 ${uiZ} w-[min(94vw,560px)] pointer-events-auto`}
         >
           <div className="border-[3px] border-[#15803d] bg-[#fffdf5] text-[#111] pixel-shadow-sm px-3.5 py-2.5 flex items-start gap-3 max-h-[32vh] overflow-y-auto">
             <div className="shrink-0 w-10 h-10 border-2 border-[#111] bg-[#1e1b4b] p-0.5 flex items-center justify-center mt-0.5">
@@ -883,6 +920,17 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                   : 'Browse all Effector & Form sigils whenever you like — tap Close at the top right to continue!'}
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                retroAudio.playToggle();
+                onSkipSection();
+              }}
+              title="Skip this tutorial section"
+              className="shrink-0 font-px text-[7.5px] px-2.5 py-1.5 min-h-[36px] border-2 border-[#111] bg-[#f4f4f5] hover:bg-[#fee2e2] text-[#444] hover:text-[#991b1b] whitespace-nowrap cursor-pointer self-center"
+            >
+              Skip ⏭
+            </button>
           </div>
         </aside>
       )}

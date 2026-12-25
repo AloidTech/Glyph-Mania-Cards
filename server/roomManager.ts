@@ -62,8 +62,10 @@ const HEARTBEAT_TIMEOUT_MS = 10_000;
 const ROOM_IDLE_TTL_MS = 30 * 60_000;
 const DRAFT_THROTTLE_MS = 550;
 const MAX_ACTIVE_ROOMS = 200;
-const PREVIEW_LOCK_MS = 8_800;
-const PREVIEW_SAFETY_MS = 120_000;
+const PREVIEW_INTRO_MS = 2_800;
+const PREVIEW_HOLD_SEC = 4;
+const PREVIEW_LOCK_MS = PREVIEW_INTRO_MS + PREVIEW_HOLD_SEC * 1_000;
+const PREVIEW_SAFETY_MS = PREVIEW_LOCK_MS + 35_000;
 const DEDUCTION_AUTO_RESOLVE_MS = 30_000;
 const MIN_STUNNED_TURN_SEC = 6;
 const MATCH_INTRO_DURATION_MS = 6_250;
@@ -315,6 +317,13 @@ function normalizeSettings(
     next.reactionWindowSec = patch.reactionWindowSec;
   } else if ((patch.reactionWindowSec as number | undefined) === 5) {
     next.reactionWindowSec = 10;
+  }
+  if (
+    patch.stampMode === 'stamp' ||
+    patch.stampMode === 'preview' ||
+    patch.stampMode === 'none'
+  ) {
+    next.stampMode = patch.stampMode;
   }
   return next;
 }
@@ -1117,19 +1126,9 @@ export class MultiplayerRoomManager {
       const preview = match.activePreview;
       if (!preview) return;
       if (seat.seat !== preview.casterSeat || msg.seq !== preview.seq) return;
-      // Server-enforced 10-second mandatory reading wait (250ms network jitter tolerance)
-      if (now < preview.unlockAt - 250) {
-        const remMs = Math.max(100, preview.unlockAt - now);
-        this.send(seat.socket, {
-          type: 'match:preview-tick',
-          seq: preview.seq,
-          lockRemainingMs: remMs,
-          lockTotalMs: preview.lockTotalMs,
-          unlocked: false,
-        });
-        return;
+      if (now >= preview.unlockAt) {
+        this.releaseActivePreview(room, now);
       }
-      this.releaseActivePreview(room, now);
       return;
     }
 
@@ -1457,11 +1456,22 @@ export class MultiplayerRoomManager {
     }
 
     match.eventSeq += 1;
+    const forfeitSeq = match.eventSeq;
     const detail = ded.salvagedSolid
       ? `${seat.nickname} forfeited the turn after time expired.`
       : `${seat.nickname} ran out of time without a valid Effector sigil — round forfeited.`;
     this.concludeRound(room, oppSeat, 'ROUND FORFEITED', detail);
     this.broadcastRoomState(room);
+    setTimeout(() => {
+      if (
+        room.match &&
+        room.match.phase === 'round-concluded' &&
+        room.match.roundConcluded?.seq === forfeitSeq
+      ) {
+        this.beginNextTurn(room, oppSeat);
+        this.broadcastRoomState(room);
+      }
+    }, 2450);
   }
 
   private async resolveSubmittedCast(
@@ -1525,7 +1535,7 @@ export class MultiplayerRoomManager {
         return;
       }
 
-      // Timeout with non-solid glyph -> pause on interactive Stability Deduction / Invalid Glyph modal!
+      // Timeout with non-solid glyph -> if salvageable, pause on deduction modal; if no valid glyph, immediately forfeit & trigger Clash-style forfeit->draw callout!
       if (timedOut && (!glyph.solid || !glyph.element)) {
         const salvage = salvageGlyphOnTimeout(ingested, movementMode);
         let prunedStrokes = strokes;
@@ -1533,12 +1543,37 @@ export class MultiplayerRoomManager {
           prunedStrokes = removeStrokesInSlotServer(prunedStrokes, item.slot);
         }
         const salvagedSolid = Boolean(salvage.salvagedGlyph.solid && salvage.salvagedGlyph.element);
+
+        if (!salvagedSolid) {
+          if (isCounter && match.pendingIncoming) {
+            this.resolveTakeHit(
+              room,
+              `${seat.nickname}'s counter timed out with no valid Effector sigil.`,
+            );
+            return;
+          }
+          match.eventSeq += 1;
+          const forfeitSeq = match.eventSeq;
+          const detail = `${seat.nickname} ran out of time without a valid Effector sigil — turn forfeited.`;
+          this.concludeRound(room, oppSeat, 'ROUND FORFEITED', detail);
+          this.broadcastRoomState(room);
+          setTimeout(() => {
+            if (
+              room.match &&
+              room.match.phase === 'round-concluded' &&
+              room.match.roundConcluded?.seq === forfeitSeq
+            ) {
+              this.beginNextTurn(room, oppSeat);
+              this.broadcastRoomState(room);
+            }
+          }, 2450);
+          return;
+        }
+
         const salvageNote =
-          salvage.deductedSlots.length > 0 && salvagedSolid
+          salvage.deductedSlots.length > 0
             ? `Time up — salvaged ${salvage.salvagedGlyph.stability.totalPercent}% stability after trimming ${salvage.deductedSlots.map((d) => d.slot).join(', ')}.`
-            : !salvagedSolid
-              ? 'Time expired without a valid Effector sigil.'
-              : null;
+            : null;
 
         match.eventSeq += 1;
         const seq = match.eventSeq;
@@ -1563,7 +1598,7 @@ export class MultiplayerRoomManager {
           lostStabilityPercent: salvage.lostStabilityPercent,
           originalPotentialPercent: salvage.originalPotentialPercent,
           finalStabilityPercent: salvage.salvagedGlyph.stability.totalPercent,
-          salvagedSolid,
+          salvagedSolid: true,
           autoResolveAt: nowMs + DEDUCTION_AUTO_RESOLVE_MS,
           autoResolveTotalMs: DEDUCTION_AUTO_RESOLVE_MS,
           lastBroadcastSec: Math.ceil(DEDUCTION_AUTO_RESOLVE_MS / 1000),
@@ -2332,7 +2367,7 @@ export class MultiplayerRoomManager {
           continue;
         }
 
-        // 1) Synchronized 10-second Spell Card Preview lock tick
+        // 1) Synchronized Spell Card Preview lock countdown -> caster swipes to release (safety timeout fallback)
         if (match.activePreview) {
           const preview = match.activePreview;
           const remMs = Math.max(0, preview.unlockAt - now);
@@ -2353,7 +2388,6 @@ export class MultiplayerRoomManager {
             }
           }
           if (now >= preview.safetyDeadline) {
-            // Anti-stall fallback if caster is completely AFK for 2 minutes
             this.releaseActivePreview(room, now);
           }
           continue;

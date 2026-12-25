@@ -992,9 +992,10 @@ export class GlyphRecognizer {
 
     // ── STAGE 3: Center Effector Isolation (C) ──
     // Each cardinal anchor bounds only its own side so partial cardinal layouts (e.g. N+E)
-    // never slice the center element in half.
-    const maxCenterRadius = minDim * 0.34;
-    const defaultCenterHalf = minDim * 0.25;
+    // never slice the center element in half. Keep center radius tight around SLOT_GUIDE_BOX.C
+    // (0.36..0.64) so corner form sigils (NW/NE/SW/SE) never leak into effectorBounds and inflate C's box.
+    const maxCenterRadius = minDim * 0.225;
+    const defaultCenterHalf = minDim * 0.205;
     const wallMargin = Math.max(4 * dpr, minDim * 0.025);
 
     let effMinX = directionBoxes.W
@@ -1012,12 +1013,12 @@ export class GlyphRecognizer {
 
     const minSpan = minDim * 0.14;
     if (effMaxX - effMinX < minSpan) {
-      effMinX = cx - minDim * 0.22;
-      effMaxX = cx + minDim * 0.22;
+      effMinX = cx - minDim * 0.19;
+      effMaxX = cx + minDim * 0.19;
     }
     if (effMaxY - effMinY < minSpan) {
-      effMinY = cy - minDim * 0.22;
-      effMaxY = cy + minDim * 0.22;
+      effMinY = cy - minDim * 0.19;
+      effMaxY = cy + minDim * 0.19;
     }
 
     const effectorBounds: SegBounds = {
@@ -1037,13 +1038,44 @@ export class GlyphRecognizer {
       globalNoiseThreshold,
     );
 
-    // Exclude any regional fragment that already belongs to a cardinal anchor
+    const globalBlobByLabel = new Map<number, SegBlob>();
+    for (const gb of allBlobs) {
+      globalBlobByLabel.set(gb.label, gb);
+    }
+    const cornerExclusionOffset = minDim * 0.185;
+
+    // Exclude any regional fragment that already belongs to a cardinal anchor or is actually
+    // a diagonal corner sigil merely poking an edge into effectorBounds.
     const effectorCandidates = rawEffCandidates.filter((cb) => {
       const globals = originalLabelsForRegionBlob(effLabels, cb);
+      if (globals.size === 0) return false;
       for (const lbl of globals) {
         if (usedLabels.has(lbl)) return false;
       }
-      return globals.size > 0;
+
+      const localC = centroid(cb);
+      if (
+        Math.abs(localC.x - cx) > cornerExclusionOffset &&
+        Math.abs(localC.y - cy) > cornerExclusionOffset
+      ) {
+        return false;
+      }
+
+      if (cb.touchesBoundsEdge) {
+        for (const lbl of globals) {
+          const gb = globalBlobByLabel.get(lbl);
+          if (!gb) continue;
+          const gc = centroid(gb);
+          if (
+            Math.abs(gc.x - cx) > cornerExclusionOffset &&
+            Math.abs(gc.y - cy) > cornerExclusionOffset
+          ) {
+            return false;
+          }
+        }
+      }
+
+      return true;
     });
 
     let effectorBox: SegBounds | null = null;
@@ -1171,16 +1203,49 @@ export class GlyphRecognizer {
     }
 
     // ── STAGE 5: Crisp Cutout Extraction + Classification ──
+    // Compute visual bounding boxes strictly from solid core ink pixels (alpha >= 110) so faint
+    // anti-aliased fringe pixels never inflate detected bounds beyond the actual drawn/stamped ink,
+    // while keeping full smooth ink for the 28x28 CNN cutout.
+    const TIGHT_INK_ALPHA = 110;
+    const computeTightRegionBox = (region: IsolatedRegion): NormalizedBox => {
+      const data = imgData.data;
+      let tMinX = w;
+      let tMinY = h;
+      let tMaxX = -1;
+      let tMaxY = -1;
+      for (let y = region.box.minY; y <= region.box.maxY; y++) {
+        const row = y * w;
+        for (let x = region.box.minX; x <= region.box.maxX; x++) {
+          const idx = row + x;
+          if (!region.acceptedLabels.has(region.labelGrid[idx])) continue;
+          if (data[idx * 4 + 3] < TIGHT_INK_ALPHA) continue;
+          if (x < tMinX) tMinX = x;
+          if (x > tMaxX) tMaxX = x;
+          if (y < tMinY) tMinY = y;
+          if (y > tMaxY) tMaxY = y;
+        }
+      }
+      if (tMaxX < tMinX || tMaxY < tMinY) {
+        return {
+          x: region.box.minX / w,
+          y: region.box.minY / h,
+          w: Math.max(1, region.box.maxX - region.box.minX + 1) / w,
+          h: Math.max(1, region.box.maxY - region.box.minY + 1) / h,
+        };
+      }
+      return {
+        x: tMinX / w,
+        y: tMinY / h,
+        w: Math.max(1, tMaxX - tMinX + 1) / w,
+        h: Math.max(1, tMaxY - tMinY + 1) / h,
+      };
+    };
+
     const sigils: Partial<Record<SlotKey, RawSigilReading>> = {};
     for (const [slotKey, region] of Object.entries(isolatedRegions) as Array<
       [SlotKey, IsolatedRegion]
     >) {
-      const box: NormalizedBox = {
-        x: region.box.minX / w,
-        y: region.box.minY / h,
-        w: Math.max(1, region.box.maxX - region.box.minX + 1) / w,
-        h: Math.max(1, region.box.maxY - region.box.minY + 1) / h,
-      };
+      const box = computeTightRegionBox(region);
 
       const cutout = prepareCutoutAndTensor(imgData, w, region);
       const prediction = await this.classifyRegion(
@@ -1205,16 +1270,42 @@ export class GlyphRecognizer {
       };
     }
 
-    // Unclaimed valid global blobs are reported as stray ink
+    // Unclaimed valid global blobs are reported as stray ink (also tightened to solid core ink)
     const stray: NormalizedBox[] = [];
     for (const b of blobs) {
       if (usedLabels.has(b.label)) continue;
-      stray.push({
-        x: b.minX / w,
-        y: b.minY / h,
-        w: Math.max(1, b.maxX - b.minX + 1) / w,
-        h: Math.max(1, b.maxY - b.minY + 1) / h,
-      });
+      const data = imgData.data;
+      let tMinX = w;
+      let tMinY = h;
+      let tMaxX = -1;
+      let tMaxY = -1;
+      for (let y = b.minY; y <= b.maxY; y++) {
+        const row = y * w;
+        for (let x = b.minX; x <= b.maxX; x++) {
+          const idx = row + x;
+          if (labels[idx] !== b.label) continue;
+          if (data[idx * 4 + 3] < TIGHT_INK_ALPHA) continue;
+          if (x < tMinX) tMinX = x;
+          if (x > tMaxX) tMaxX = x;
+          if (y < tMinY) tMinY = y;
+          if (y > tMaxY) tMaxY = y;
+        }
+      }
+      if (tMaxX >= tMinX && tMaxY >= tMinY) {
+        stray.push({
+          x: tMinX / w,
+          y: tMinY / h,
+          w: Math.max(1, tMaxX - tMinX + 1) / w,
+          h: Math.max(1, tMaxY - tMinY + 1) / h,
+        });
+      } else {
+        stray.push({
+          x: b.minX / w,
+          y: b.minY / h,
+          w: Math.max(1, b.maxX - b.minX + 1) / w,
+          h: Math.max(1, b.maxY - b.minY + 1) / h,
+        });
+      }
     }
 
     return {
@@ -1648,19 +1739,27 @@ function buildWaveCurl(
   return pts;
 }
 
-function buildTriskelionSpiral(
+function buildWindGustSpiral(
+  tailStart: [number, number],
   cx: number,
   cy: number,
   rOuter: number,
   startAngle: number,
-  dir: 1 | -1 = 1,
+  dir: 1 | -1,
+  sweepRad = Math.PI * 1.92,
 ): Array<[number, number]> {
-  const pts: Array<[number, number]> = [];
-  const steps = 22;
+  // Smooth tangential lead-in tail emerging from the central wind nexus into an open, balanced spiral eye
+  const entryX = cx + Math.cos(startAngle) * rOuter;
+  const entryY = cy + Math.sin(startAngle) * rOuter;
+  const pts: Array<[number, number]> = [
+    tailStart,
+    [(tailStart[0] + entryX) * 0.5, (tailStart[1] + entryY) * 0.5],
+  ];
+  const steps = 26;
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    const ang = startAngle + dir * t * Math.PI * 2.15;
-    const r = rOuter * (1 - t * 0.68);
+    const ang = startAngle + dir * t * sweepRad;
+    const r = rOuter * (1 - 0.68 * Math.pow(t, 1.05));
     pts.push([cx + Math.cos(ang) * r, cy + Math.sin(ang) * r]);
   }
   return pts;
@@ -1730,11 +1829,13 @@ export const CANONICAL_SIGIL_STROKES: Record<string, Array<Array<[number, number
       [-0.86, 0.62],
     ],
   ],
-  // Three swirling triskelion spirals in a triangular arrangement (eff-air)
+  // Three crisp wind gust spirals faithfully matching eff-air_9570c7c6.png:
+  // Top-left & top-right sweep upward and curl counter-clockwise inward;
+  // bottom sweeps right-down and curls clockwise inward around a small central triangle gap.
   'eff-air': [
-    buildTriskelionSpiral(-0.46, -0.34, 0.42, Math.PI * 0.42, -1),
-    buildTriskelionSpiral(0.48, -0.3, 0.42, Math.PI * 0.72, -1),
-    buildTriskelionSpiral(0.06, 0.46, 0.42, Math.PI * 1.48, 1),
+    buildWindGustSpiral([-0.14, 0.04], -0.46, -0.34, 0.42, Math.PI * 0.14, -1, Math.PI * 1.88),
+    buildWindGustSpiral([0.12, -0.02], 0.46, -0.34, 0.42, Math.PI * 0.58, -1, Math.PI * 1.88),
+    buildWindGustSpiral([0.0, 0.08], 0.0, 0.48, 0.42, -Math.PI * 0.36, 1, Math.PI * 1.88),
   ],
   // Right-pointing cardinal anchor arrow `→` (aug-position)
   'aug-position': [
@@ -1810,8 +1911,6 @@ export function buildStampStrokes(slot: SlotKey, mlLabel: string): Stroke[] {
   const box = SLOT_GUIDE_BOX[slot];
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2;
-  const rx = box.w * 0.39;
-  const ry = box.h * 0.39;
 
   const canonical = CANONICAL_SIGIL_STROKES[mlLabel] ?? [
     [
@@ -1834,22 +1933,42 @@ export function buildStampStrokes(slot: SlotKey, mlLabel: string): Stroke[] {
           ]),
         );
 
-  // Keep rotated diagonal strokes neatly bounded inside [-1, 1] so they never clip guide edges
-  let maxAbs = 1;
-  if (angle !== 0) {
-    for (const coords of rotatedStrokes) {
-      for (const [x, y] of coords) {
-        const a = Math.max(Math.abs(x), Math.abs(y));
-        if (a > maxAbs) maxAbs = a;
-      }
+  // Measure the exact true bounding box of the canonical/rotated shape so EVERY stamp
+  // (including effectors with angle === 0) is dead-centered and scaled cleanly inside
+  // SLOT_GUIDE_BOX[slot] with stroke-width clearance and preserved aspect ratio.
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const coords of rotatedStrokes) {
+    for (const [x, y] of coords) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
   }
-  const normScale = maxAbs > 1 ? 1 / maxAbs : 1;
+  const midX = Number.isFinite(minX) ? (minX + maxX) / 2 : 0;
+  const midY = Number.isFinite(minY) ? (minY + maxY) / 2 : 0;
+  const halfSpan = Math.max((maxX - minX) / 2, (maxY - minY) / 2, 0.25);
+
+  // Account for rendered stroke half-width (W * 0.0145 / 2 ≈ 0.0073) plus breathing clearance
+  // so every stamp's visible ink AND detected bounding box stay strictly inside SLOT_GUIDE_BOX[slot]
+  const strokePad = 0.011;
+  const fillRatio =
+    slot === 'C'
+      ? 0.38
+      : slot === 'N' || slot === 'E' || slot === 'S' || slot === 'W'
+        ? 0.4
+        : 0.37;
+  const usableRx = Math.max(0.024, box.w * fillRatio - strokePad);
+  const usableRy = Math.max(0.024, box.h * fillRatio - strokePad);
+  const scale = Math.min(usableRx, usableRy) / halfSpan;
 
   return rotatedStrokes.map((coords) => ({
     points: coords.map(([nx, ny]) => ({
-      x: cx + nx * normScale * rx,
-      y: cy + ny * normScale * ry,
+      x: cx + (nx - midX) * scale,
+      y: cy + (ny - midY) * scale,
     })),
     stampLabel: mlLabel,
   }));

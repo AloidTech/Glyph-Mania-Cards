@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Globe, Home, KeyRound, Lock, LogIn, LogOut, RefreshCw, Shield, Users } from 'lucide-react';
 import type { LobbySettings, PublicRoomListing, RoomPrivacy } from '../engine/multiplayerTypes';
+import type { StampAssistMode } from '../engine/types';
 import { getTimeBracketStunMultiplier } from '../engine/sigilRegistry';
 import type { PlayerProfile } from '../services/firebase';
 import { fetchPublicRooms } from '../services/multiplayerClient';
@@ -53,6 +54,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
   const [hostPrivacy, setHostPrivacy] = useState<RoomPrivacy>('public');
   const [hostCastTime, setHostCastTime] = useState<15 | 20 | 30 | 45 | 60>(30);
   const [hostHp, setHostHp] = useState<60 | 100 | 150>(100);
+  const [hostStampMode, setHostStampMode] = useState<StampAssistMode>('stamp');
   const [nameDraft, setNameDraft] = useState(nickname);
 
   useEffect(() => {
@@ -340,6 +342,34 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                     ))}
                   </div>
                 </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+                  <span className="font-px text-[8px] text-[#444] whitespace-nowrap">
+                    QUICK STAMPS
+                  </span>
+                  <div className="grid grid-cols-3 sm:flex gap-1">
+                    {(
+                      [
+                        { value: 'stamp', label: 'Stamp' },
+                        { value: 'preview', label: 'Guide' },
+                        { value: 'none', label: 'Off' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setHostStampMode(opt.value)}
+                        className={`font-px text-[7.5px] px-2 py-1.5 sm:py-1 border-2 border-[#111] cursor-pointer whitespace-nowrap ${
+                          hostStampMode === opt.value
+                            ? 'bg-[#111] text-white'
+                            : 'bg-white text-[#111]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <button
@@ -351,6 +381,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                     privacy: hostPrivacy,
                     maxHp: hostHp,
                     castTimeSec: hostCastTime,
+                    stampMode: hostStampMode,
                   });
                 }}
                 className="pixel-btn w-full bg-[#d62828] hover:bg-[#b91c1c] text-white text-[10px] py-3 cursor-pointer disabled:opacity-50"

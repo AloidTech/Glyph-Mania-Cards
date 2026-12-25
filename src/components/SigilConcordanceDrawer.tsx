@@ -1652,7 +1652,8 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                   04. Counter Clashes &amp; Scaled Stun
                 </h3>
                 <p className="text-[18px] text-[#333] leading-snug">
-                  When a spell manifests, swipe away the Preview Card when ready, then either{' '}
+                  When a spell manifests, the Preview Card unleashes automatically after a short
+                  pause, then you can either{' '}
                   <strong>Take Hit</strong> or draw a live <strong>Counter-Cast</strong>:
                 </p>
                 <ul className="space-y-1.5 text-[17px] text-[#222] tabular-nums">

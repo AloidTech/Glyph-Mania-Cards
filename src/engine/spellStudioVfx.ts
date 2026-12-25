@@ -166,11 +166,11 @@ export const FORM_MODEL_RECIPES: Record<FormKey | 'base', SpellModelRecipe> = {
     motion: 'beam',
   },
   whirl: {
-    archetype: 'vortex',
-    radius: 1.04,
-    length: 2.9,
-    taper: 0.16,
-    twist: 3.4,
+    archetype: 'beam',
+    radius: 0.78,
+    length: 3.45,
+    taper: 0.14,
+    twist: 5.2,
     motion: 'drill',
   },
   compress: {
@@ -348,46 +348,48 @@ export const CLASH_RAYS_FRAGMENT_SHADER = /* glsl */ `
     float dist = length(delta);
     float angle = atan(delta.y, delta.x);
 
-    // Three layered starburst ray bands that snap erratically per beat + pulse continuously
-    float rot1 = uBeatSeed * 3.7 + uTime * 0.55;
-    float rot2 = -uBeatSeed * 5.3 - uTime * 0.9;
-    float rot3 = uBeatSeed * 8.1 + uTime * 1.45;
+    // Fewer, slimmer radial light flashes snapping crisply per clash beat
+    float rot1 = uBeatSeed * 3.7 + uTime * 0.42;
+    float rot2 = -uBeatSeed * 5.9 - uTime * 0.72;
 
     float a1 = angle + rot1;
     float a2 = angle + rot2;
-    float a3 = angle + rot3;
 
-    // Wide bold anime impact beams (irregular angular widths via beat-seeded harmonic warp)
-    float warp = sin(angle * 3.0 + uBeatSeed * 6.2831) * 0.24;
-    float wideWave = sin((a1 + warp) * 7.0) * 0.5 + 0.5;
-    float wideRay = smoothstep(0.46, 0.56, wideWave);
+    // Layer 1: Sparse slim primary light shafts (7 angular slots, ~45% lit per beat)
+    float sector1 = floor((a1 + 3.14159265) / 6.2831853 * 7.0);
+    float rand1 = hash1(sector1 + uBeatSeed * 13.7);
+    float wave1 = sin(a1 * 7.0 + rand1 * 1.9) * 0.5 + 0.5;
+    float primaryRay = smoothstep(0.90, 0.975, wave1) * step(0.52, rand1);
 
-    // Mid sharp radial shards
-    float midSector = floor((a2 + 3.14159265) / 6.2831853 * 22.0);
-    float midRand = hash1(midSector + uBeatSeed * 19.3);
-    float midWave = sin(a2 * 11.0 + midRand * 2.4) * 0.5 + 0.5;
-    float midRay = smoothstep(0.58, 0.68, midWave) * step(0.28, midRand);
+    // Layer 2: Razor-thin secondary flash needles (13 angular slots, ~35% lit per beat)
+    float sector2 = floor((a2 + 3.14159265) / 6.2831853 * 13.0);
+    float rand2 = hash1(sector2 + uBeatSeed * 27.3);
+    float wave2 = sin(a2 * 13.0 + rand2 * 2.7) * 0.5 + 0.5;
+    float needleRay = smoothstep(0.945, 0.992, wave2) * step(0.62, rand2);
 
-    // Fine blazing speed-line needles
-    float fineSector = floor((a3 + 3.14159265) / 6.2831853 * 44.0);
-    float fineRand = hash1(fineSector + uBeatSeed * 31.7);
-    float fineRay = smoothstep(0.76, 0.84, sin(a3 * 22.0 + fineRand * 3.1) * 0.5 + 0.5)
-      * step(0.42, fineRand);
+    // Taper outer ends gently while keeping a tight spark glare right at the clash core
+    float radialFade = smoothstep(1.35, 0.14, dist);
+    float centerFlare = smoothstep(0.19, 0.0, dist);
+    float streakPulse = 0.90 + 0.10 * sin(dist * 14.0 - uTime * 18.0 + uBeatSeed * 4.0);
 
-    // Subtle radial energy streak pulse outward from the clash point
-    float streakPulse = 0.88 + 0.12 * sin(dist * 16.0 - uTime * 24.0 + uBeatSeed * 5.0);
+    float rayMask = clamp(
+      primaryRay * (0.78 * radialFade + 0.22) +
+      needleRay * (0.86 * radialFade + 0.14) +
+      centerFlare * 0.58,
+      0.0,
+      1.0
+    );
 
-    // Combine all 4 clashing-spell colors across the full-screen starburst rays
-    vec3 col = mix(uColorA, uColorB, wideRay);
-    col = mix(col, uColorC, clamp(midRay * 0.92, 0.0, 1.0));
-    col = mix(col, uColorD, clamp(fineRay * 0.95, 0.0, 1.0));
+    float outAlpha = rayMask * clamp(uIntensity, 0.0, 0.86);
+    if (outAlpha < 0.025) discard;
 
-    // Blazing core flare right around the clash convergence point
-    float centerFlare = smoothstep(0.42, 0.0, dist);
-    col = mix(col, uColorD * 1.18, centerFlare * 0.65);
+    // Color only the slim flashes from the two clashing spells' palettes
+    vec3 col = mix(uColorB, uColorC, step(0.5, rand1));
+    col = mix(col, uColorA, clamp(needleRay * 0.55, 0.0, 1.0));
+    col = mix(col, uColorD * 1.15, clamp(needleRay * 0.65 + centerFlare * 0.85, 0.0, 1.0));
     col *= streakPulse;
 
-    gl_FragColor = vec4(col, clamp(uIntensity, 0.0, 0.98));
+    gl_FragColor = vec4(col, outAlpha);
   }
 `;
 
@@ -1080,10 +1082,11 @@ export function buildArchetypeGeometry(recipe: SpellModelRecipe, scale = 1): THR
     return geo;
   }
 
-  // Lathe profiles for 'beam' (continuous energy beam + piercing lance head) and 'vortex' (flared drill cone).
+  // Lathe profiles for 'beam' (Condense piercing lance OR Whirl spiraling vortex beam) and 'vortex'.
   // After rotateX(PI / 2), h = 0 sits at z = 0 (back anchor at magic portal) and h = 1 extends to z = +len (front tip)!
   const pts: THREE.Vector2[] = [];
-  const segs = recipe.archetype === 'beam' ? 28 : 18;
+  const isWhirlBeam = recipe.archetype === 'beam' && recipe.motion === 'drill';
+  const segs = recipe.archetype === 'beam' ? 32 : 18;
   for (let i = 0; i <= segs; i++) {
     const h = i / segs;
     let rad: number;
@@ -1091,8 +1094,27 @@ export function buildArchetypeGeometry(recipe: SpellModelRecipe, scale = 1): THR
       rad =
         Math.max(0.05, r * (recipe.taper + (1 - recipe.taper) * Math.pow(h, 1.25))) +
         0.09 * Math.sin(h * Math.PI * 3) * r;
+    } else if (isWhirlBeam) {
+      // Swirling Vortex Beam: wide spiral-funnel muzzle -> deep helical wave-crest flutes -> flared vortex crown
+      if (h <= 0.06) {
+        const t = h / 0.06;
+        rad = r * (0.48 + 0.84 * t);
+      } else if (h <= 0.14) {
+        const t = (h - 0.06) / 0.08;
+        rad = r * (1.32 - 0.44 * t);
+      } else if (h <= 0.86) {
+        const wave = Math.sin(h * Math.PI * 14) * 0.15;
+        const swell = 0.88 + (h - 0.14) * 0.18;
+        rad = r * (swell + wave);
+      } else if (h <= 0.94) {
+        const t = (h - 0.86) / 0.08;
+        rad = r * (1.02 + 0.36 * Math.sin(t * Math.PI * 0.65));
+      } else {
+        const t = Math.min(1, Math.max(0, (h - 0.94) / 0.06));
+        rad = Math.max(0.08, r * 1.26 * Math.pow(Math.max(0, 1 - t), 0.95));
+      }
     } else {
-      // Continuous Beam / Piercing Lance: flared muzzle collar -> solid ribbed energy shaft -> flared lance head -> needle tip
+      // Condense Piercing Lance Beam: flared muzzle collar -> taut ribbed shaft -> sharp lance head -> needle tip
       if (h <= 0.04) {
         const t = h / 0.04;
         rad = r * (0.42 + 0.78 * t);
@@ -1106,8 +1128,8 @@ export function buildArchetypeGeometry(recipe: SpellModelRecipe, scale = 1): THR
         const t = (h - 0.84) / 0.06;
         rad = r * (0.84 + 0.34 * t);
       } else {
-        const t = (h - 0.9) / 0.1;
-        rad = Math.max(0.04, r * 1.18 * Math.pow(1 - t, 1.15));
+        const t = Math.min(1, Math.max(0, (h - 0.9) / 0.1));
+        rad = Math.max(0.04, r * 1.18 * Math.pow(Math.max(0, 1 - t), 1.15));
       }
     }
     pts.push(new THREE.Vector2(rad, h * len));
@@ -1117,6 +1139,53 @@ export function buildArchetypeGeometry(recipe: SpellModelRecipe, scale = 1): THR
   lathe.rotateX(Math.PI / 2);
   applyTwistZ(lathe, recipe.twist);
   return lathe;
+}
+
+/**
+ * Builds a helical ribbon coiling along +Z around a Whirl beam shaft from z = 0 to z = length.
+ */
+function buildBeamHelixRibbonGeometry(
+  radius: number,
+  length: number,
+  turns: number,
+  ribbonWidth: number,
+  phaseOffset = 0,
+): THREE.BufferGeometry {
+  const segs = 44;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const z = t * length;
+    const ang = t * Math.PI * 2 * turns + phaseOffset;
+    const env = Math.sin(Math.min(1, t * 1.05) * Math.PI);
+    const rad = radius * (0.86 + 0.24 * env);
+    const halfW = ribbonWidth * (0.55 + 0.55 * env);
+    const cx = Math.cos(ang);
+    const sy = Math.sin(ang);
+
+    positions.push(cx * rad, sy * rad, z - halfW);
+    positions.push(cx * (rad + halfW * 0.42), sy * (rad + halfW * 0.42), z + halfW);
+    uvs.push(0, t * 3.0);
+    uvs.push(1, t * 3.0);
+  }
+
+  for (let i = 0; i < segs; i++) {
+    const a = i * 2;
+    const b = a + 1;
+    const c = a + 2;
+    const d = a + 3;
+    indices.push(a, c, b, b, c, d);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 export function getSpellElementPaletteHexes(element: ElementId): string[] {
@@ -1212,6 +1281,8 @@ export interface DualShellSpellRig {
   accentRing: THREE.Mesh;
   accentMat: THREE.MeshBasicMaterial;
   archetype: SpellArchetype;
+  /** True for Whirl's spiraling vortex-beam variant (faster spin + twin helical energy coils). */
+  isWhirlBeam: boolean;
   length: number;
   preset: SpellEffectPreset;
   dispose: () => void;
@@ -1310,15 +1381,66 @@ export function createDualShellSpellRig(
     group.add(bodyPivot, accentRing);
   }
 
+  const isWhirlBeam = form === 'whirl';
+  const extraGeos: THREE.BufferGeometry[] = [];
+  const extraMats: THREE.Material[] = [];
+
+  if (isWhirlBeam) {
+    // Twin counter-offset helical energy ribbons coiling around the entire Whirl beam shaft
+    const helixMat = createSpellShaderMaterial(preset, noiseTex, false, true);
+    extraMats.push(helixMat);
+    const helixGeoA = buildBeamHelixRibbonGeometry(recipe.radius * 1.28, recipe.length, 3.2, 0.2, 0);
+    const helixGeoB = buildBeamHelixRibbonGeometry(
+      recipe.radius * 1.18,
+      recipe.length,
+      3.2,
+      0.16,
+      Math.PI,
+    );
+    extraGeos.push(helixGeoA, helixGeoB);
+    const helixMeshA = new THREE.Mesh(helixGeoA, helixMat);
+    const helixMeshB = new THREE.Mesh(helixGeoB, accentMat);
+    helixMeshA.renderOrder = 13;
+    helixMeshB.renderOrder = 13;
+    bodyPivot.add(helixMeshA, helixMeshB);
+
+    // Sweeping vortex collar rings positioned along the beam shaft so stretching reads dynamically
+    const midRingGeo = new THREE.TorusGeometry(recipe.radius * 1.34, 0.052, 7, 22);
+    extraGeos.push(midRingGeo);
+    const midRing1 = new THREE.Mesh(midRingGeo, accentMat);
+    midRing1.position.z = recipe.length * 0.36;
+    midRing1.renderOrder = 13;
+    const midRing2 = new THREE.Mesh(midRingGeo, accentMat);
+    midRing2.position.z = recipe.length * 0.72;
+    midRing2.scale.setScalar(1.08);
+    midRing2.renderOrder = 13;
+    bodyPivot.add(midRing1, midRing2);
+  }
+
+  auraGeo.computeBoundingBox();
+  const trueLength =
+    recipe.archetype === 'orb'
+      ? recipe.radius * 2
+      : recipe.archetype === 'crescent' && auraGeo.boundingBox
+        ? Math.max(0.4, auraGeo.boundingBox.max.z)
+        : recipe.length;
+
+  const rigMaterials: THREE.ShaderMaterial[] = [
+    coreMat,
+    auraMat,
+    ...(extraMats.filter((m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial)),
+  ];
+
   return {
     group,
     bodyPivot,
-    materials: [coreMat, auraMat],
+    materials: rigMaterials,
     outlineMat,
     accentRing,
     accentMat,
     archetype: recipe.archetype,
-    length: recipe.archetype === 'orb' ? recipe.radius * 2 : recipe.length,
+    isWhirlBeam,
+    length: trueLength,
     preset,
     dispose: () => {
       coreGeo.dispose();
@@ -1328,6 +1450,8 @@ export function createDualShellSpellRig(
       auraMat.dispose();
       outlineMat?.dispose();
       accentMat.dispose();
+      for (const g of extraGeos) g.dispose();
+      for (const m of extraMats) m.dispose();
     },
   };
 }

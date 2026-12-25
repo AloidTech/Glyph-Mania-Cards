@@ -12,57 +12,89 @@ import {
   SLOT_GUIDE_BOX,
 } from '../engine/sigilRegistry';
 import type { TutorialShowMeAction } from '../engine/tutorialScript';
-import type { ElementId, FormKey, SlotKey, Stroke } from '../engine/types';
+import type {
+  CardinalSlot,
+  ElementId,
+  FormKey,
+  IngestedReading,
+  ResolvedGlyph,
+  SlotKey,
+  Stroke,
+} from '../engine/types';
 
 interface QuickStampBarProps {
   activePlayer?: 0 | 1;
+  /** 'stamp' stamps real ink strokes onto the pad; 'preview' shows box-free ghost trace previews. */
+  assistMode?: 'stamp' | 'preview';
   strokes: Stroke[];
+  glyph?: ResolvedGlyph | null;
+  reading?: IngestedReading | null;
+  /** Active box-free ghost trace previews by slot (used when assistMode === 'preview'). */
+  previewSlots?: Partial<Record<SlotKey, string>>;
   disabled: boolean;
   onReplaceStrokes: (next: Stroke[]) => void;
+  /** Called in 'preview' mode to toggle/replace ghost preview guide strokes for the given slot(s). */
+  onTogglePreviewSlots?: (slots: SlotKey[], mlLabel: string) => void;
   /** When true, automatically expands the stamp drawer (e.g. tutorial stuck helper). */
   forceOpen?: boolean;
   /** Highlights the panel with a warm amber tutorial helper border & prompt. */
   highlighted?: boolean;
   /** Highlights the specific stamp button(s) matching the current tutorial step. */
   recommendedAction?: TutorialShowMeAction | null;
-  /** Called right after any stamp button is pressed. */
+  /** Called right after any stamp/preview button is pressed. */
   onStampUsed?: () => void;
 }
 
 const ELEMENTS_LIST: ElementId[] = ['FIRE', 'WATER', 'EARTH', 'AIR'];
 const FORMS_LIST: FormKey[] = ['dash', 'whirl', 'condense', 'compress'];
+const CARDINAL_LABELS: Record<CardinalSlot, { short: string; dir: string }> = {
+  N: { short: 'N', dir: 'Top' },
+  E: { short: 'E', dir: 'Right' },
+  S: { short: 'S', dir: 'Bot' },
+  W: { short: 'W', dir: 'Left' },
+};
 
-function removeStrokesInSlot(strokes: Stroke[], slot: SlotKey): Stroke[] {
+function strokeCenterInSlot(stroke: Stroke, slot: SlotKey): boolean {
+  if (stroke.points.length === 0) return false;
   const b = SLOT_GUIDE_BOX[slot];
   const pad = 0.03;
-  return strokes.filter((s) => {
-    if (s.points.length === 0) return false;
-    let sx = 0;
-    let sy = 0;
-    for (const p of s.points) {
-      sx += p.x;
-      sy += p.y;
-    }
-    const cx = sx / s.points.length;
-    const cy = sy / s.points.length;
-    const inside =
-      cx >= b.x - pad && cx <= b.x + b.w + pad && cy >= b.y - pad && cy <= b.y + b.h + pad;
-    return !inside;
-  });
+  let sx = 0;
+  let sy = 0;
+  for (const p of stroke.points) {
+    sx += p.x;
+    sy += p.y;
+  }
+  const cx = sx / stroke.points.length;
+  const cy = sy / stroke.points.length;
+  return cx >= b.x - pad && cx <= b.x + b.w + pad && cy >= b.y - pad && cy <= b.y + b.h + pad;
+}
+
+function removeStrokesInSlot(strokes: Stroke[], slot: SlotKey): Stroke[] {
+  return strokes.filter((s) => s.points.length > 0 && !strokeCenterInSlot(s, slot));
+}
+
+function hasStampedLabelInSlot(strokes: Stroke[], slot: SlotKey, mlLabel: string): boolean {
+  return strokes.some((s) => s.stampLabel === mlLabel && strokeCenterInSlot(s, slot));
 }
 
 export const QuickStampBar: React.FC<QuickStampBarProps> = ({
   activePlayer = 0,
+  assistMode = 'stamp',
   strokes,
+  glyph = null,
+  reading = null,
+  previewSlots = {},
   disabled,
   onReplaceStrokes,
+  onTogglePreviewSlots,
   forceOpen = false,
   highlighted = false,
   recommendedAction = null,
   onStampUsed,
 }) => {
   const isP1 = activePlayer === 0;
-  const [open, setOpen] = useState(false);
+  const isPreviewMode = assistMode === 'preview';
+  const [open, setOpen] = useState(true);
 
   useEffect(() => {
     if (forceOpen) {
@@ -70,13 +102,73 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
     }
   }, [forceOpen]);
 
-  const stampSlot = (slot: SlotKey, mlLabel: string) => {
-    const cleaned = removeStrokesInSlot(strokes, slot);
-    onReplaceStrokes([...cleaned, ...buildStampStrokes(slot, mlLabel)]);
-    onStampUsed?.();
+  // Persistent selection detection (stays darkened for whatever is active on the card or in draw preview)
+  const isElementSelected = (el: ElementId): boolean => {
+    const ml = elementIdToMlLabel(el);
+    if (isPreviewMode) {
+      return previewSlots.C === ml;
+    }
+    if (glyph?.element === el) return true;
+    if (reading?.sigils.C?.mlLabel === ml) return true;
+    return hasStampedLabelInSlot(strokes, 'C', ml);
   };
 
-  const stampPair = (slots: SlotKey[], mlLabel: string) => {
+  const isCardinalSelected = (slot: CardinalSlot): boolean => {
+    if (isPreviewMode) {
+      return previewSlots[slot] === 'aug-position';
+    }
+    if (glyph?.validCardinals.includes(slot)) return true;
+    if (reading?.sigils[slot]?.mlLabel === 'aug-position') return true;
+    return hasStampedLabelInSlot(strokes, slot, 'aug-position');
+  };
+
+  const isUpperFormSelected = (fk: FormKey): boolean => {
+    const ml = formKeyToMlLabel(fk);
+    if (isPreviewMode) {
+      return previewSlots.NW === ml && previewSlots.NE === ml;
+    }
+    if (glyph?.forms.first === fk) return true;
+    const nwMatch =
+      reading?.sigils.NW?.mlLabel === ml || hasStampedLabelInSlot(strokes, 'NW', ml);
+    const neMatch =
+      reading?.sigils.NE?.mlLabel === ml || hasStampedLabelInSlot(strokes, 'NE', ml);
+    return nwMatch && neMatch;
+  };
+
+  const isLowerFormSelected = (fk: FormKey): boolean => {
+    const ml = formKeyToMlLabel(fk);
+    if (isPreviewMode) {
+      return previewSlots.SW === ml && previewSlots.SE === ml;
+    }
+    if (glyph?.forms.last === fk) return true;
+    const swMatch =
+      reading?.sigils.SW?.mlLabel === ml || hasStampedLabelInSlot(strokes, 'SW', ml);
+    const seMatch =
+      reading?.sigils.SE?.mlLabel === ml || hasStampedLabelInSlot(strokes, 'SE', ml);
+    return swMatch && seMatch;
+  };
+
+  const handleSelectSlots = (
+    slots: SlotKey[],
+    mlLabel: string,
+    currentlySelected: boolean,
+    isTutorialRec: boolean,
+  ) => {
+    if (isPreviewMode) {
+      onTogglePreviewSlots?.(slots, mlLabel);
+      onStampUsed?.();
+      return;
+    }
+    // In stamp mode, clicking an already-selected item toggles it off (unless tutorial explicitly highlights it)
+    if (currentlySelected && !isTutorialRec) {
+      let cleaned = strokes;
+      for (const s of slots) {
+        cleaned = removeStrokesInSlot(cleaned, s);
+      }
+      onReplaceStrokes(cleaned);
+      onStampUsed?.();
+      return;
+    }
     let next = strokes;
     for (const s of slots) {
       next = removeStrokesInSlot(next, s);
@@ -86,17 +178,29 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
     onStampUsed?.();
   };
 
-  const stampAllCardinals = () => {
-    stampPair(CARDINAL_SLOTS, 'aug-position');
-  };
-
   const recHighlightClass =
-    'border-[#f59e0b] bg-[#fef3c7] ring-2 ring-[#f59e0b] animate-sigil-pulse';
+    'border-[#f59e0b] bg-[#fef3c7] text-[#111] ring-2 ring-[#f59e0b] animate-sigil-pulse';
 
-  const tileBorderCls = isP1
-    ? 'border-[#991b1b] bg-white hover:bg-[#fef2f2]'
-    : 'border-[#1e3a8a] bg-white hover:bg-[#eff6ff]';
+  const tileUnselectedCls = isP1
+    ? 'border-[#991b1b] bg-white hover:bg-[#fef2f2] text-[#111]'
+    : 'border-[#1e3a8a] bg-white hover:bg-[#eff6ff] text-[#111]';
+
+  // Persistent darkened active state for selected stamps / active previews
+  const tileSelectedCls = isP1
+    ? 'border-[#111] bg-[#450a0a] text-white shadow-[inset_0_2px_0_rgba(255,255,255,0.16)]'
+    : 'border-[#111] bg-[#172554] text-white shadow-[inset_0_2px_0_rgba(255,255,255,0.16)]';
+
   const headingCls = isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]';
+  const subBadgeCls = isP1
+    ? 'bg-[#fee2e2] text-[#7f1d1d] border-[#fca5a5]'
+    : 'bg-[#dbeafe] text-[#1e3a8a] border-[#93c5fd]';
+
+  const isStuckHelper = highlighted && Boolean(recommendedAction);
+  const barTitle = isStuckHelper
+    ? 'Quick Stamp Symbols · Tutorial Helper'
+    : isPreviewMode
+      ? 'Draw Guide Previews'
+      : 'Quick Stamp Symbols';
 
   return (
     <div
@@ -125,7 +229,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
             highlighted ? 'text-[#111]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
           }`}
         >
-          {highlighted ? 'Quick Stamp Symbols · Tutorial Helper' : 'Quick Stamp Symbols'}
+          {barTitle}
         </span>
         <span
           className={`text-[16px] ${
@@ -138,23 +242,29 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
 
       {open && (
         <div
-          className={`p-3 border-t-[3px] space-y-3 text-[16px] ${
+          className={`p-3 border-t-[3px] space-y-3.5 text-[16px] ${
             isP1 ? 'border-[#991b1b]' : 'border-[#1e3a8a]'
           }`}
         >
-          <p className="text-[#555] leading-snug">
-            {highlighted
-              ? 'Tap the highlighted stamp below to place a clean, valid symbol straight onto your spell card!'
-              : 'Stamps real ink strokes matching each official symbol cover onto the card so you can test stability stages, two-stage forms, or pair errors alongside freehand drawing.'}
+          <p className="text-[#555] leading-snug text-[15px]">
+            {isStuckHelper
+              ? 'Tap the highlighted stamp(s) below to place clean, valid symbols straight onto your spell card!'
+              : isPreviewMode
+                ? 'Tap any sigil below to toggle a faint trace preview directly on your drawing pad. Darkened tiles are currently active.'
+                : 'Tap any sigil to stamp ink onto your card, or tap an active darkened tile again to clear it.'}
           </p>
 
+          {/* 1. Center Effector (Elements) */}
           <div>
-            <div className={`font-px text-[8px] mb-1.5 ${headingCls}`}>
-              Center Effector (Stage 1 · +30%)
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className={`font-px text-[8px] ${headingCls}`}>
+                Center Effector (Stage 1 · +30%)
+              </span>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
               {ELEMENTS_LIST.map((el) => {
                 const ml = elementIdToMlLabel(el);
+                const selected = isElementSelected(el);
                 const isRec =
                   (recommendedAction === 'fire-core' && el === 'FIRE') ||
                   (recommendedAction === 'water-counter' && el === 'WATER');
@@ -162,20 +272,31 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                   <button
                     key={el}
                     type="button"
+                    aria-pressed={selected}
                     disabled={disabled}
-                    onClick={() => stampSlot('C', ml)}
-                    className={`flex flex-col items-center justify-center gap-1 font-px text-[8px] py-1.5 px-1 border-2 disabled:opacity-50 cursor-pointer ${
-                      isRec ? recHighlightClass : tileBorderCls
+                    onClick={() => handleSelectSlots(['C'], ml, selected, isRec)}
+                    className={`flex flex-col items-center justify-center gap-1 font-px text-[8px] py-1.5 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
+                      selected
+                        ? tileSelectedCls
+                        : isRec
+                          ? recHighlightClass
+                          : tileUnselectedCls
                     }`}
-                    style={{ color: ELEMENT_VISUALS[el].primaryColor }}
+                    style={selected ? undefined : { color: ELEMENT_VISUALS[el].primaryColor }}
                   >
-                    <img
-                      src={SIGIL_COVER_IMAGES[ml]}
-                      alt=""
-                      aria-hidden="true"
-                      referrerPolicy="no-referrer"
-                      className="w-7 h-7 object-contain"
-                    />
+                    <span
+                      className={`inline-flex items-center justify-center ${
+                        selected ? 'bg-white p-0.5 border border-black/40' : ''
+                      }`}
+                    >
+                      <img
+                        src={SIGIL_COVER_IMAGES[ml]}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="w-7 h-7 object-contain"
+                      />
+                    </span>
                     <span>{ELEMENT_VISUALS[el].name}</span>
                   </button>
                 );
@@ -183,6 +304,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
             </div>
           </div>
 
+          {/* 2. Position Anchors — Cardinals Only (No "All 4") */}
           <div>
             <div className={`font-px text-[8px] mb-1.5 flex items-center gap-1.5 ${headingCls}`}>
               <img
@@ -192,99 +314,161 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                 referrerPolicy="no-referrer"
                 className="w-4 h-4 object-contain"
               />
-              <span>Position Anchors (Stage 2 · +7.5% each)</span>
+              <span>Cardinal Anchors (Stage 2 · +7.5% each)</span>
             </div>
-            <div className="grid grid-cols-5 gap-1.5">
-              {CARDINAL_SLOTS.map((slot) => (
-                <button
-                  key={slot}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => stampSlot(slot, 'aug-position')}
-                  className={`font-px text-[8px] py-1.5 border-2 text-[#111] disabled:opacity-50 cursor-pointer ${tileBorderCls}`}
-                >
-                  +{slot}
-                </button>
-              ))}
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={stampAllCardinals}
-                className={`font-px text-[8px] py-1.5 border-2 disabled:opacity-50 cursor-pointer ${
-                  recommendedAction === 'cardinal-anchors'
-                    ? 'border-[#f59e0b] bg-[#f59e0b] text-[#111] ring-2 ring-[#111] animate-sigil-pulse'
-                    : isP1
-                      ? 'border-[#7f1d1d] bg-[#b91c1c] text-white hover:bg-[#991b1b]'
-                      : 'border-[#1e3a8a] bg-[#1d4ed8] text-white hover:bg-[#1e40af]'
-                }`}
-              >
-                All 4
-              </button>
+            <div className="grid grid-cols-4 gap-1.5">
+              {CARDINAL_SLOTS.map((slot) => {
+                const selected = isCardinalSelected(slot);
+                const isRec = recommendedAction === 'cardinal-anchors' && !selected;
+                const meta = CARDINAL_LABELS[slot];
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={disabled}
+                    onClick={() => handleSelectSlots([slot], 'aug-position', selected, isRec)}
+                    className={`flex flex-col items-center justify-center py-1.5 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
+                      selected
+                        ? tileSelectedCls
+                        : isRec
+                          ? recHighlightClass
+                          : tileUnselectedCls
+                    }`}
+                  >
+                    <span className="font-px text-[9px] leading-tight">{meta.short}</span>
+                    <span
+                      className={`text-[13px] leading-none mt-0.5 ${
+                        selected ? 'text-white/80' : 'text-[#555]'
+                      }`}
+                    >
+                      {meta.dir}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <div className={`font-px text-[8px] mb-1.5 ${headingCls}`}>
-                Top Pair · 1st Form (NW+NE)
+          {/* 3. Redesigned Form Stamps: All 4 Upper Corners on top, All 4 Lower Corners below */}
+          <div className="space-y-2.5 pt-0.5">
+            {/* Upper Corners (1st Form · NW + NE) */}
+            <div
+              className={`border-2 p-2 ${
+                isP1 ? 'border-[#fecaca] bg-white/80' : 'border-[#bfdbfe] bg-white/80'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className={`font-px text-[8px] flex items-center gap-1.5 ${headingCls}`}>
+                  <span
+                    aria-hidden="true"
+                    className={`inline-flex items-center px-1 py-0.5 text-[7px] border ${subBadgeCls}`}
+                  >
+                    ⌜ ⌝
+                  </span>
+                  <span>Upper Corners</span>
+                </span>
+                <span className="text-[14px] text-[#555] leading-none">
+                  1st Form · NW + NE
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-1">
+              <div className="grid grid-cols-4 gap-1.5">
                 {FORMS_LIST.map((fk) => {
                   const ml = formKeyToMlLabel(fk);
+                  const selected = isUpperFormSelected(fk);
                   const isRec =
                     (recommendedAction === 'compress-pair' ||
                       recommendedAction === 'water-counter') &&
                     fk === 'compress';
                   return (
                     <button
-                      key={`top-${fk}`}
+                      key={`upper-${fk}`}
                       type="button"
+                      aria-pressed={selected}
                       disabled={disabled}
-                      onClick={() => stampPair(['NW', 'NE'], ml)}
-                      className={`flex flex-col items-center justify-center gap-1 font-px text-[7.5px] py-1.5 px-1 border-2 text-[#111] disabled:opacity-50 cursor-pointer ${
-                        isRec ? recHighlightClass : tileBorderCls
+                      onClick={() => handleSelectSlots(['NW', 'NE'], ml, selected, isRec)}
+                      className={`flex flex-col items-center justify-center gap-1 font-px text-[7px] sm:text-[7.5px] py-1.5 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
+                        selected
+                          ? tileSelectedCls
+                          : isRec
+                            ? recHighlightClass
+                            : tileUnselectedCls
                       }`}
                     >
-                      <img
-                        src={SIGIL_COVER_IMAGES[ml]}
-                        alt=""
-                        aria-hidden="true"
-                        referrerPolicy="no-referrer"
-                        className="w-6 h-6 object-contain"
-                      />
-                      <span>{FORM_SPECS[fk].displayLabel}</span>
+                      <span
+                        className={`inline-flex items-center justify-center ${
+                          selected ? 'bg-white p-0.5 border border-black/40' : ''
+                        }`}
+                      >
+                        <img
+                          src={SIGIL_COVER_IMAGES[ml]}
+                          alt=""
+                          aria-hidden="true"
+                          referrerPolicy="no-referrer"
+                          className="w-6 h-6 object-contain"
+                        />
+                      </span>
+                      <span className="truncate max-w-full">{FORM_SPECS[fk].displayLabel}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div>
-              <div className={`font-px text-[8px] mb-1.5 ${headingCls}`}>
-                Bot Pair · 2nd Form (SW+SE)
+            {/* Lower Corners (2nd Form · SW + SE) */}
+            <div
+              className={`border-2 p-2 ${
+                isP1 ? 'border-[#fecaca] bg-white/80' : 'border-[#bfdbfe] bg-white/80'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className={`font-px text-[8px] flex items-center gap-1.5 ${headingCls}`}>
+                  <span
+                    aria-hidden="true"
+                    className={`inline-flex items-center px-1 py-0.5 text-[7px] border ${subBadgeCls}`}
+                  >
+                    ⌞ ⌟
+                  </span>
+                  <span>Lower Corners</span>
+                </span>
+                <span className="text-[14px] text-[#555] leading-none">
+                  2nd Form · SW + SE
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-1">
+              <div className="grid grid-cols-4 gap-1.5">
                 {FORMS_LIST.map((fk) => {
                   const ml = formKeyToMlLabel(fk);
-                  const isRec = recommendedAction === 'bottom-form-pair';
+                  const selected = isLowerFormSelected(fk);
+                  const isRec = recommendedAction === 'bottom-form-pair' && !selected;
                   return (
                     <button
-                      key={`bot-${fk}`}
+                      key={`lower-${fk}`}
                       type="button"
+                      aria-pressed={selected}
                       disabled={disabled}
-                      onClick={() => stampPair(['SW', 'SE'], ml)}
-                      className={`flex flex-col items-center justify-center gap-1 font-px text-[7.5px] py-1.5 px-1 border-2 text-[#111] disabled:opacity-50 cursor-pointer ${
-                        isRec ? recHighlightClass : tileBorderCls
+                      onClick={() => handleSelectSlots(['SW', 'SE'], ml, selected, isRec)}
+                      className={`flex flex-col items-center justify-center gap-1 font-px text-[7px] sm:text-[7.5px] py-1.5 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
+                        selected
+                          ? tileSelectedCls
+                          : isRec
+                            ? recHighlightClass
+                            : tileUnselectedCls
                       }`}
                     >
-                      <img
-                        src={SIGIL_COVER_IMAGES[ml]}
-                        alt=""
-                        aria-hidden="true"
-                        referrerPolicy="no-referrer"
-                        className="w-6 h-6 object-contain"
-                      />
-                      <span>{FORM_SPECS[fk].displayLabel}</span>
+                      <span
+                        className={`inline-flex items-center justify-center ${
+                          selected ? 'bg-white p-0.5 border border-black/40' : ''
+                        }`}
+                      >
+                        <img
+                          src={SIGIL_COVER_IMAGES[ml]}
+                          alt=""
+                          aria-hidden="true"
+                          referrerPolicy="no-referrer"
+                          className="w-6 h-6 object-contain"
+                        />
+                      </span>
+                      <span className="truncate max-w-full">{FORM_SPECS[fk].displayLabel}</span>
                     </button>
                   );
                 })}

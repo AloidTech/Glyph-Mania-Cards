@@ -589,3 +589,47 @@ export const MentorWizardPortrait: React.FC<{
   );
 };
 
+/** Pixel-art Green Health Heart Icon (12×12 grid) with dark outline and specular highlight */
+export const HeartHealthIcon: React.FC<{ className?: string }> = ({
+  className = 'w-4 h-4',
+}) => (
+  <svg viewBox="0 0 12 12" aria-hidden="true" className={className} shapeRendering="crispEdges">
+    {/* Black pixel border */}
+    <rect x="2" y="1" width="3" height="1" fill="#111111" />
+    <rect x="7" y="1" width="3" height="1" fill="#111111" />
+    <rect x="1" y="2" width="1" height="4" fill="#111111" />
+    <rect x="5" y="2" width="2" height="1" fill="#111111" />
+    <rect x="10" y="2" width="1" height="4" fill="#111111" />
+    <rect x="2" y="6" width="1" height="2" fill="#111111" />
+    <rect x="9" y="6" width="1" height="2" fill="#111111" />
+    <rect x="3" y="8" width="1" height="1" fill="#111111" />
+    <rect x="8" y="8" width="1" height="1" fill="#111111" />
+    <rect x="4" y="9" width="1" height="1" fill="#111111" />
+    <rect x="7" y="9" width="1" height="1" fill="#111111" />
+    <rect x="5" y="10" width="2" height="1" fill="#111111" />
+    {/* Vibrant emerald green heart body */}
+    <rect x="2" y="2" width="3" height="4" fill="#22c55e" />
+    <rect x="7" y="2" width="3" height="4" fill="#22c55e" />
+    <rect x="5" y="3" width="2" height="3" fill="#22c55e" />
+    <rect x="3" y="6" width="6" height="2" fill="#16a34a" />
+    <rect x="4" y="8" width="4" height="1" fill="#15803d" />
+    <rect x="5" y="9" width="2" height="1" fill="#15803d" />
+    {/* Crisp bright specular shine + inner health cross highlight */}
+    <rect x="3" y="3" width="1" height="1" fill="#bbf7d0" />
+    <rect x="5" y="4" width="2" height="1" fill="#ffffff" />
+    <rect x="5" y="5" width="2" height="2" fill="#ffffff" />
+    <rect x="4" y="5" width="4" height="1" fill="#ffffff" />
+  </svg>
+);
+
+/** Pixel-art Pause Icon (two crisp vertical bars) */
+export const PausePixelIcon: React.FC<{ className?: string }> = ({
+  className = 'w-4 h-4',
+}) => (
+  <svg viewBox="0 0 12 12" aria-hidden="true" className={className} shapeRendering="crispEdges">
+    <rect x="2" y="2" width="3" height="8" fill="currentColor" />
+    <rect x="7" y="2" width="3" height="8" fill="currentColor" />
+  </svg>
+);
+
+

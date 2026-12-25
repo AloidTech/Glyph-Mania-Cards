@@ -13,14 +13,72 @@ interface FloatingDrawToolbarProps {
   onToggleMinimized: () => void;
   onUndo: () => void;
   onRedo: () => void;
-  onToggleErase: () => void;
+  onSelectTool: (tool: DrawTool) => void;
   onClear: () => void;
   onToggleGuides: () => void;
 }
 
+const UndoIcon: React.FC = () => (
+  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+    <path d="M6 4L2.5 7.5L6 11" />
+    <path d="M3.5 7.5H10C12 7.5 13.5 8.8 13.5 10.5C13.5 12 12.2 13 10.5 13H8" />
+  </svg>
+);
+
+const RedoIcon: React.FC = () => (
+  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+    <path d="M10 4L13.5 7.5L10 11" />
+    <path d="M12.5 7.5H6C4 7.5 2.5 8.8 2.5 10.5C2.5 12 3.8 13 5.5 13H8" />
+  </svg>
+);
+
+const PenDrawIcon: React.FC = () => (
+  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+    <path d="M11 2.2L13.8 5L6 12.8L2.2 13.8L3.2 10L11 2.2Z" />
+    <path d="M9.4 3.8L12.2 6.6" />
+  </svg>
+);
+
+const EraserIcon: React.FC = () => (
+  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+    <path d="M8.8 3.2L13.2 7.6L8.2 12.6H4.6L2.4 10.4L8.8 3.2Z" />
+    <path d="M5.6 6.8L9.6 10.8" />
+    <path d="M8.2 12.6H13.8" />
+  </svg>
+);
+
+const ClearTrashIcon: React.FC = () => (
+  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+    <path d="M2.5 4.5H13.5" />
+    <path d="M6 4.5V2.6H10V4.5" />
+    <path d="M4.2 4.5L4.8 13.2H11.2L11.8 4.5" />
+    <path d="M6.8 7V10.8M9.2 7V10.8" />
+  </svg>
+);
+
+const GuidesGridIcon: React.FC = () => (
+  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" aria-hidden="true">
+    <rect x="2.2" y="2.2" width="11.6" height="11.6" />
+    <rect x="5.8" y="5.8" width="4.4" height="4.4" strokeDasharray="1.5 1.2" />
+    <path d="M8 2.2V4.2M8 11.8V13.8M2.2 8H4.2M11.8 8H13.8" />
+  </svg>
+);
+
+const MinimizeIcon: React.FC = () => (
+  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true">
+    <path d="M3.5 8H12.5" />
+  </svg>
+);
+
+const ExpandToolsIcon: React.FC = () => (
+  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" aria-hidden="true">
+    <path d="M8 3.2V12.8M3.2 8H12.8" />
+  </svg>
+);
+
 /**
- * Compact single-row floating drawing toolbar overlaid inside the top-right corner of the Spell Card pad.
- * Keeps Undo, Redo, Erase/Draw, Clear, Guides, and Minimize (−) on a single row without blocking vertical layout.
+ * Spaced-out icon drawing toolbar docked cleanly above the Spell Card drawing pad.
+ * Provides Undo, Redo, mutually exclusive Draw and Eraser buttons, Clear, Guides, and Collapse/Expand.
  */
 export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
   activePlayer = 0,
@@ -34,7 +92,7 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
   onToggleMinimized,
   onUndo,
   onRedo,
-  onToggleErase,
+  onSelectTool,
   onClear,
   onToggleGuides,
 }) => {
@@ -49,47 +107,51 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
   const btnBaseCls = isP1
     ? 'border-[#7f1d1d] bg-white hover:bg-[#fee2e2] text-[#7f1d1d]'
     : 'border-[#1e3a8a] bg-white hover:bg-[#dbeafe] text-[#1e3a8a]';
-  const guidesActiveCls = isP1
-    ? 'border-[#7f1d1d] bg-[#b91c1c] text-white'
-    : 'border-[#1e3a8a] bg-[#1d4ed8] text-white';
+  const drawActiveCls = isP1
+    ? 'border-[#111] bg-[#d62828] text-white'
+    : 'border-[#111] bg-[#1d4ed8] text-white';
   const eraseActiveCls = isP1
     ? 'border-[#111] bg-[#111] text-[#fca5a5]'
-    : 'border-[#111] bg-[#d62828] text-white';
+    : 'border-[#111] bg-[#111] text-[#93c5fd]';
+  const guidesActiveCls = isP1
+    ? 'border-[#7f1d1d] bg-[#991b1b] text-white'
+    : 'border-[#1e3a8a] bg-[#1e40af] text-white';
   const minBtnCls = isP1
     ? 'border-[#7f1d1d] bg-[#fee2e2] hover:bg-[#fecaca] text-[#7f1d1d]'
     : 'border-[#1e3a8a] bg-[#dbeafe] hover:bg-[#bfdbfe] text-[#1e3a8a]';
+  const dividerCls = isP1 ? 'bg-[#fca5a5]' : 'bg-[#93c5fd]';
 
   if (minimized) {
     return (
       <div
         onPointerDown={stopPadLeak}
         onMouseDown={stopPadLeak}
-        className="pointer-events-auto flex flex-nowrap items-center justify-end gap-1"
+        className="pointer-events-auto flex flex-nowrap items-center justify-end gap-2 ml-auto"
       >
-        {drawTool === 'erase' && (
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={onToggleErase}
-            title="Switch back to Draw tool"
-            className={`font-px text-[6.5px] h-[26px] px-1.5 border-2 whitespace-nowrap cursor-pointer disabled:opacity-50 ${eraseActiveCls} ${
-              isP1 ? 'pixel-shadow-red-sm' : 'pixel-shadow-blue-sm'
-            }`}
-          >
-            Erase
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onSelectTool(drawTool === 'erase' ? 'draw' : 'erase')}
+          aria-label={drawTool === 'erase' ? 'Eraser active — switch to Draw' : 'Draw active — switch to Eraser'}
+          title={drawTool === 'erase' ? 'Eraser active (click for Draw)' : 'Draw active (click for Eraser)'}
+          className={`h-[32px] w-[32px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-50 ${
+            drawTool === 'erase' ? eraseActiveCls : drawActiveCls
+          } ${isP1 ? 'pixel-shadow-red-sm' : 'pixel-shadow-blue-sm'}`}
+        >
+          {drawTool === 'erase' ? <EraserIcon /> : <PenDrawIcon />}
+        </button>
         <button
           type="button"
           disabled={disabled}
           onClick={onToggleMinimized}
           aria-expanded={false}
+          aria-label="Expand drawing toolbar"
           title="Expand drawing toolbar"
-          className={`font-px text-[6.5px] h-[26px] px-2 border-2 whitespace-nowrap cursor-pointer disabled:opacity-50 ${barFrameCls} ${
+          className={`h-[32px] w-[32px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-50 ${barFrameCls} ${
             isP1 ? 'text-[#7f1d1d] hover:bg-[#fee2e2]' : 'text-[#1e3a8a] hover:bg-[#dbeafe]'
           }`}
         >
-          Tools +
+          <ExpandToolsIcon />
         </button>
       </div>
     );
@@ -101,69 +163,104 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
       aria-label="Drawing tools"
       onPointerDown={stopPadLeak}
       onMouseDown={stopPadLeak}
-      className={`pointer-events-auto inline-flex w-full sm:w-auto flex-nowrap items-center justify-between sm:justify-end gap-0.5 border-2 p-0.5 max-w-full overflow-x-auto transition-colors ${barFrameCls}`}
+      className={`pointer-events-auto w-full flex flex-nowrap items-center justify-between gap-1 sm:gap-2 border-2 px-1.5 sm:px-2 py-1.5 max-w-full overflow-hidden transition-colors ${barFrameCls}`}
     >
-      <button
-        type="button"
-        onClick={onUndo}
-        disabled={disabled || !canUndo}
-        title="Undo last stroke (Ctrl+Z)"
-        className={`font-px text-[6.5px] h-[24px] px-1.5 border disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer shrink-0 ${btnBaseCls}`}
-      >
-        Undo
-      </button>
-      <button
-        type="button"
-        onClick={onRedo}
-        disabled={disabled || !canRedo}
-        title="Redo stroke (Ctrl+Y)"
-        className={`font-px text-[6.5px] h-[24px] px-1.5 border disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer shrink-0 ${btnBaseCls}`}
-      >
-        Redo
-      </button>
-      <button
-        type="button"
-        onClick={onToggleErase}
-        disabled={disabled}
-        aria-pressed={drawTool === 'erase'}
-        title={drawTool === 'erase' ? 'Switch back to Draw tool (E)' : 'Paint Eraser (E)'}
-        className={`font-px text-[6.5px] h-[24px] px-1.5 border whitespace-nowrap cursor-pointer disabled:opacity-40 shrink-0 ${
-          drawTool === 'erase' ? eraseActiveCls : btnBaseCls
-        }`}
-      >
-        {drawTool === 'erase' ? 'Draw' : 'Erase'}
-      </button>
-      <button
-        type="button"
-        onClick={onClear}
-        disabled={disabled || !hasStrokes}
-        title="Clear card pad"
-        className={`font-px text-[6.5px] h-[24px] px-1.5 border disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer shrink-0 ${btnBaseCls}`}
-      >
-        Clear
-      </button>
-      <button
-        type="button"
-        onClick={onToggleGuides}
-        disabled={disabled}
-        aria-pressed={showGuides}
-        title="Toggle slot drawing guides"
-        className={`font-px text-[6.5px] h-[24px] px-1.5 border whitespace-nowrap cursor-pointer disabled:opacity-40 shrink-0 ${
-          showGuides ? guidesActiveCls : btnBaseCls
-        }`}
-      >
-        Guides
-      </button>
-      <button
-        type="button"
-        onClick={onToggleMinimized}
-        aria-expanded={true}
-        aria-label="Minimize drawing toolbar"
-        title="Minimize toolbar"
-        className={`font-px text-[8px] h-[24px] w-[22px] flex items-center justify-center border whitespace-nowrap cursor-pointer shrink-0 ${minBtnCls}`}
-      >
-        −
-      </button>
+      {/* History group */}
+      <div className="inline-flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onUndo}
+          disabled={disabled || !canUndo}
+          aria-label="Undo last stroke"
+          title="Undo (Ctrl+Z)"
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0 ${btnBaseCls}`}
+        >
+          <UndoIcon />
+        </button>
+        <button
+          type="button"
+          onClick={onRedo}
+          disabled={disabled || !canRedo}
+          aria-label="Redo stroke"
+          title="Redo (Ctrl+Y)"
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0 ${btnBaseCls}`}
+        >
+          <RedoIcon />
+        </button>
+      </div>
+
+      <span aria-hidden="true" className={`w-[2px] h-[20px] shrink-0 ${dividerCls}`} />
+
+      {/* Brush group */}
+      <div role="radiogroup" aria-label="Brush mode" className="inline-flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={drawTool === 'draw'}
+          aria-label="Draw tool"
+          title="Draw tool (D)"
+          disabled={disabled}
+          onClick={() => onSelectTool('draw')}
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-40 shrink-0 ${
+            drawTool === 'draw' ? drawActiveCls : btnBaseCls
+          }`}
+        >
+          <PenDrawIcon />
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={drawTool === 'erase'}
+          aria-label="Eraser tool"
+          title="Eraser tool (E)"
+          disabled={disabled}
+          onClick={() => onSelectTool('erase')}
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-40 shrink-0 ${
+            drawTool === 'erase' ? eraseActiveCls : btnBaseCls
+          }`}
+        >
+          <EraserIcon />
+        </button>
+      </div>
+
+      <span aria-hidden="true" className={`w-[2px] h-[20px] shrink-0 ${dividerCls}`} />
+
+      {/* Utility group */}
+      <div className="inline-flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onClear}
+          disabled={disabled || !hasStrokes}
+          aria-label="Clear card pad"
+          title="Clear card pad"
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0 ${btnBaseCls}`}
+        >
+          <ClearTrashIcon />
+        </button>
+        <button
+          type="button"
+          onClick={onToggleGuides}
+          disabled={disabled}
+          aria-pressed={showGuides}
+          aria-label="Toggle slot drawing guides"
+          title={showGuides ? 'Hide slot guides' : 'Show slot guides'}
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-40 shrink-0 ${
+            showGuides ? guidesActiveCls : btnBaseCls
+          }`}
+        >
+          <GuidesGridIcon />
+        </button>
+        <button
+          type="button"
+          onClick={onToggleMinimized}
+          aria-expanded={true}
+          aria-label="Minimize drawing toolbar"
+          title="Minimize toolbar"
+          className={`h-[28px] w-[26px] sm:h-[31px] sm:w-[29px] flex items-center justify-center border-2 cursor-pointer shrink-0 ${minBtnCls}`}
+        >
+          <MinimizeIcon />
+        </button>
+      </div>
     </div>
   );
 };
