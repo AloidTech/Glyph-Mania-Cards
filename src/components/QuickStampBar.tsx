@@ -227,7 +227,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className={`w-full flex items-center justify-between px-3 py-2 text-left cursor-pointer transition-colors ${
+        className={`w-full flex items-center justify-between px-3 py-2 mland:px-2 mland:py-1 text-left cursor-pointer transition-colors ${
           highlighted
             ? 'bg-[#fef3c7] hover:bg-[#fde68a]'
             : isP1
@@ -236,14 +236,14 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
         }`}
       >
         <span
-          className={`font-px text-[9px] ${
+          className={`font-px text-[9px] mland:text-[7.5px] ${
             highlighted ? 'text-[#111]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
           }`}
         >
           {barTitle}
         </span>
         <span
-          className={`text-[16px] ${
+          className={`text-[16px] mland:text-[13px] ${
             highlighted ? 'text-[#555]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
           }`}
         >
@@ -253,11 +253,11 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
 
       {open && (
         <div
-          className={`p-3 border-t-[3px] space-y-3.5 text-[16px] ${
+          className={`p-3 mland:p-2 border-t-[3px] mland:border-t-2 space-y-3.5 mland:space-y-1.5 text-[16px] mland:text-[13px] ${
             isP1 ? 'border-[#991b1b]' : 'border-[#1e3a8a]'
           }`}
         >
-          <p className="text-[#555] leading-snug text-[15px]">
+          <p className="text-[#555] leading-snug text-[15px] mland:hidden">
             {isStuckHelper
               ? 'Tap the highlighted stamp(s) below to place clean, valid symbols straight onto your spell card!'
               : isPreviewMode
@@ -267,12 +267,12 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
 
           {/* 1. Center Effector (Elements) */}
           <div>
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <span className={`font-px text-[8px] ${headingCls}`}>
+            <div className="flex items-center justify-between gap-2 mb-1.5 mland:mb-1">
+              <span className={`font-px text-[8px] mland:text-[6.5px] ${headingCls}`}>
                 Center Effector (Stage 1 · +30%)
               </span>
             </div>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-4 gap-1.5 mland:gap-1">
               {ELEMENTS_LIST.map((el) => {
                 const ml = elementIdToMlLabel(el);
                 const selected = isElementSelected(el);
@@ -286,7 +286,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                     aria-pressed={selected}
                     disabled={disabled}
                     onClick={() => handleSelectSlots(['C'], ml, selected, isRec)}
-                    className={`flex flex-col items-center justify-center gap-1 font-px text-[8px] py-1.5 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
+                    className={`flex flex-col items-center justify-center gap-1 mland:gap-0.5 font-px text-[8px] mland:text-[6.5px] py-1.5 mland:py-1 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
                       selected
                         ? tileSelectedCls
                         : isRec
@@ -296,8 +296,8 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                     style={selected ? undefined : { color: ELEMENT_VISUALS[el].primaryColor }}
                   >
                     <span
-                      className={`inline-flex items-center justify-center ${
-                        selected ? 'bg-white p-0.5 border border-black/40' : ''
+                      className={`inline-flex items-center justify-center p-0.5 border ${
+                        selected ? 'bg-white border-black/40' : 'border-transparent'
                       }`}
                     >
                       <img
@@ -305,7 +305,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                         alt=""
                         aria-hidden="true"
                         referrerPolicy="no-referrer"
-                        className="w-7 h-7 object-contain"
+                        className="w-7 h-7 mland:w-5 mland:h-5 object-contain"
                       />
                     </span>
                     <span>{ELEMENT_VISUALS[el].name}</span>
@@ -317,17 +317,17 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
 
           {/* 2. Position Anchors — Cardinals Only (No "All 4") */}
           <div>
-            <div className={`font-px text-[8px] mb-1.5 flex items-center gap-1.5 ${headingCls}`}>
+            <div className={`font-px text-[8px] mland:text-[6.5px] mb-1.5 mland:mb-1 flex items-center gap-1.5 ${headingCls}`}>
               <img
                 src={SIGIL_COVER_IMAGES['aug-position']}
                 alt=""
                 aria-hidden="true"
                 referrerPolicy="no-referrer"
-                className="w-4 h-4 object-contain"
+                className="w-4 h-4 mland:w-3 mland:h-3 object-contain"
               />
               <span>Cardinal Anchors (Stage 2 · +7.5% each)</span>
             </div>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-4 gap-1.5 mland:gap-1">
               {CARDINAL_SLOTS.map((slot) => {
                 const selected = isCardinalSelected(slot);
                 const isRec = recommendedAction === 'cardinal-anchors' && !selected;
@@ -339,7 +339,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                     aria-pressed={selected}
                     disabled={disabled}
                     onClick={() => handleSelectSlots([slot], 'aug-position', selected, isRec)}
-                    className={`flex flex-col items-center justify-center py-1.5 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
+                    className={`flex flex-col items-center justify-center py-1.5 mland:py-0.5 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
                       selected
                         ? tileSelectedCls
                         : isRec
@@ -347,9 +347,9 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                           : tileUnselectedCls
                     }`}
                   >
-                    <span className="font-px text-[9px] leading-tight">{meta.short}</span>
+                    <span className="font-px text-[9px] mland:text-[7px] leading-tight">{meta.short}</span>
                     <span
-                      className={`text-[13px] leading-none mt-0.5 ${
+                      className={`text-[13px] mland:text-[10px] leading-none mt-0.5 ${
                         selected ? 'text-white/80' : 'text-[#555]'
                       }`}
                     >
@@ -362,28 +362,28 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
           </div>
 
           {/* 3. Redesigned Form Stamps: All 4 Upper Corners on top, All 4 Lower Corners below */}
-          <div className="space-y-2.5 pt-0.5">
+          <div className="space-y-2.5 mland:space-y-1.5 pt-0.5">
             {/* Upper Corners (1st Form · NW + NE) */}
             <div
-              className={`border-2 p-2 ${
+              className={`border-2 p-2 mland:p-1.5 ${
                 isP1 ? 'border-[#fecaca] bg-white/80' : 'border-[#bfdbfe] bg-white/80'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className={`font-px text-[8px] flex items-center gap-1.5 ${headingCls}`}>
+              <div className="flex items-center justify-between gap-2 mb-1.5 mland:mb-1">
+                <span className={`font-px text-[8px] mland:text-[6.5px] flex items-center gap-1.5 ${headingCls}`}>
                   <span
                     aria-hidden="true"
-                    className={`inline-flex items-center px-1 py-0.5 text-[7px] border ${subBadgeCls}`}
+                    className={`inline-flex items-center px-1 py-0.5 text-[7px] mland:text-[6px] border ${subBadgeCls}`}
                   >
                     ⌜ ⌝
                   </span>
                   <span>Upper Corners</span>
                 </span>
-                <span className="text-[14px] text-[#555] leading-none">
+                <span className="text-[14px] mland:text-[11px] text-[#555] leading-none">
                   1st Form · NW + NE
                 </span>
               </div>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5 mland:gap-1">
                 {FORMS_LIST.map((fk) => {
                   const ml = formKeyToMlLabel(fk);
                   const selected = isUpperFormSelected(fk);
@@ -398,7 +398,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                       aria-pressed={selected}
                       disabled={disabled}
                       onClick={() => handleSelectSlots(['NW', 'NE'], ml, selected, isRec)}
-                      className={`flex flex-col items-center justify-center gap-1 font-px text-[7px] sm:text-[7.5px] py-1.5 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
+                      className={`flex flex-col items-center justify-center gap-1 mland:gap-0.5 font-px text-[7px] sm:text-[7.5px] mland:text-[6px] py-1.5 mland:py-1 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
                         selected
                           ? tileSelectedCls
                           : isRec
@@ -407,8 +407,8 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                       }`}
                     >
                       <span
-                        className={`inline-flex items-center justify-center ${
-                          selected ? 'bg-white p-0.5 border border-black/40' : ''
+                        className={`inline-flex items-center justify-center p-0.5 border ${
+                          selected ? 'bg-white border-black/40' : 'border-transparent'
                         }`}
                       >
                         <img
@@ -416,7 +416,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                           alt=""
                           aria-hidden="true"
                           referrerPolicy="no-referrer"
-                          className="w-6 h-6 object-contain"
+                          className="w-6 h-6 mland:w-4 mland:h-4 object-contain"
                         />
                       </span>
                       <span className="truncate max-w-full">{FORM_SPECS[fk].displayLabel}</span>
@@ -428,25 +428,25 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
 
             {/* Lower Corners (2nd Form · SW + SE) */}
             <div
-              className={`border-2 p-2 ${
+              className={`border-2 p-2 mland:p-1.5 ${
                 isP1 ? 'border-[#fecaca] bg-white/80' : 'border-[#bfdbfe] bg-white/80'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className={`font-px text-[8px] flex items-center gap-1.5 ${headingCls}`}>
+              <div className="flex items-center justify-between gap-2 mb-1.5 mland:mb-1">
+                <span className={`font-px text-[8px] mland:text-[6.5px] flex items-center gap-1.5 ${headingCls}`}>
                   <span
                     aria-hidden="true"
-                    className={`inline-flex items-center px-1 py-0.5 text-[7px] border ${subBadgeCls}`}
+                    className={`inline-flex items-center px-1 py-0.5 text-[7px] mland:text-[6px] border ${subBadgeCls}`}
                   >
                     ⌞ ⌟
                   </span>
                   <span>Lower Corners</span>
                 </span>
-                <span className="text-[14px] text-[#555] leading-none">
+                <span className="text-[14px] mland:text-[11px] text-[#555] leading-none">
                   2nd Form · SW + SE
                 </span>
               </div>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5 mland:gap-1">
                 {FORMS_LIST.map((fk) => {
                   const ml = formKeyToMlLabel(fk);
                   const selected = isLowerFormSelected(fk);
@@ -458,7 +458,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                       aria-pressed={selected}
                       disabled={disabled}
                       onClick={() => handleSelectSlots(['SW', 'SE'], ml, selected, isRec)}
-                      className={`flex flex-col items-center justify-center gap-1 font-px text-[7px] sm:text-[7.5px] py-1.5 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
+                      className={`flex flex-col items-center justify-center gap-1 mland:gap-0.5 font-px text-[7px] sm:text-[7.5px] mland:text-[6px] py-1.5 mland:py-1 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
                         selected
                           ? tileSelectedCls
                           : isRec
@@ -467,8 +467,8 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                       }`}
                     >
                       <span
-                        className={`inline-flex items-center justify-center ${
-                          selected ? 'bg-white p-0.5 border border-black/40' : ''
+                        className={`inline-flex items-center justify-center p-0.5 border ${
+                          selected ? 'bg-white border-black/40' : 'border-transparent'
                         }`}
                       >
                         <img
@@ -476,7 +476,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                           alt=""
                           aria-hidden="true"
                           referrerPolicy="no-referrer"
-                          className="w-6 h-6 object-contain"
+                          className="w-6 h-6 mland:w-4 mland:h-4 object-contain"
                         />
                       </span>
                       <span className="truncate max-w-full">{FORM_SPECS[fk].displayLabel}</span>
@@ -487,14 +487,14 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
             </div>
           </div>
 
-          {/* 4. Quick Play Card Button right inside the Stamp Sigil section */}
+          {/* 4. Quick Play Card Button right inside the Stamp Sigil section (fixed height so label changes never shift layout) */}
           {onPlayCard && (
-            <div className="pt-1">
+            <div className="pt-1 mland:pt-0.5">
               <button
                 type="button"
                 disabled={playDisabled}
                 onClick={onPlayCard}
-                className={`w-full flex items-center justify-center gap-2 border-[3px] px-3 py-3 font-px text-[9.5px] sm:text-[10.5px] tracking-wider uppercase transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                className={`w-full h-[44px] mland:h-[32px] flex items-center justify-center gap-2 border-[3px] mland:border-2 px-3 mland:px-2 font-px text-[9.5px] sm:text-[10.5px] mland:text-[8px] tracking-wider uppercase whitespace-nowrap overflow-hidden transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   isStationary
                     ? playReady
                       ? 'border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] shadow-[3px_3px_0_#111]'
@@ -508,8 +508,8 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
                         : 'border-[#1e3a8a] bg-[#bfdbfe] text-[#1e3a8a]'
                 }`}
               >
-                <span>▶</span>
-                <span>{playLabel}</span>
+                <span className="shrink-0">▶</span>
+                <span className="truncate">{playLabel}</span>
               </button>
             </div>
           )}

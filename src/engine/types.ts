@@ -4,6 +4,7 @@ export type DiagonalSlot = 'NW' | 'NE' | 'SW' | 'SE';
 export type SigilRole = 'effector' | 'position' | 'form';
 export type ElementId = 'FIRE' | 'WATER' | 'EARTH' | 'AIR';
 export type FormKey = 'dash' | 'whirl' | 'condense' | 'compress';
+export type SpellFormKey = FormKey | 'base';
 export type MovementMode = 'PROJECTILE' | 'STATIONARY';
 export type StampAssistMode = 'stamp' | 'preview' | 'none';
 export type DamageCategory = 'THERMAL' | 'SPIRITUAL' | 'KINETIC';
@@ -254,8 +255,8 @@ export interface ElementInteraction {
 }
 
 export interface FormInteraction {
-  source: FormKey;
-  target: FormKey;
+  source: SpellFormKey;
+  target: SpellFormKey;
   /** Multiplier applied to source's Clash Power when colliding with target's form. */
   multiplier: number;
   note: string;
@@ -267,7 +268,7 @@ export interface ClashContender {
   spellName: string;
   element: ElementId;
   mode: MovementMode;
-  stage1Form: FormKey;
+  stage1Form: SpellFormKey;
   stage2Form: FormKey | null;
   baseClashPower: number;
   hitDamage: number;

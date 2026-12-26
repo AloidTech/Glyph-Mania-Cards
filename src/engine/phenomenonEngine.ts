@@ -1,7 +1,7 @@
 import {
   ELEMENT_EFFECTS,
   ELEMENT_VISUALS,
-  FORM_SPECS,
+  getFormSpec,
   SIGIL_BY_KEY,
 } from './sigilRegistry.ts';
 import type {
@@ -13,6 +13,7 @@ import type {
   MovementState,
   ResolvedGlyph,
   ShapeConfiguration,
+  SpellFormKey,
   StatusEffectPayload,
   Vec3,
 } from './types.ts';
@@ -187,7 +188,7 @@ function instantiateStage2Phenomenon(
 
 function buildStageBlueprint(
   glyph: ResolvedGlyph,
-  formKey: FormKey | null,
+  formKey: SpellFormKey | null,
   stageIndex: 1 | 2,
   movement: MovementState,
   emissionScale: number,
@@ -197,12 +198,13 @@ function buildStageBlueprint(
   const visual = ELEMENT_VISUALS[elementId];
   const baseDamage = effector?.baseHitDamage ?? 18;
   const damageCategory = effector?.damageCategory ?? 'THERMAL';
-  const formSpec = formKey ? FORM_SPECS[formKey] : null;
+  const resolvedForm: SpellFormKey = formKey ?? 'base';
+  const formSpec = getFormSpec(resolvedForm);
 
-  const hitMult = formSpec ? formSpec.hitDamageMultiplier : 1.0;
-  const tickMult = formSpec ? formSpec.tickDamageMultiplier : 1.0;
-  const durMult = formSpec ? formSpec.durationMultiplier : 1.0;
-  const intMult = formSpec ? formSpec.intervalMultiplier : 1.0;
+  const hitMult = formSpec.hitDamageMultiplier;
+  const tickMult = formSpec.tickDamageMultiplier;
+  const durMult = formSpec.durationMultiplier;
+  const intMult = formSpec.intervalMultiplier;
 
   // Stage 2 follow-up bursts apply a balanced 0.65x factor so 2-stage combos feel distinct & tactical
   const stageFactor = stageIndex === 2 ? 0.65 : 1.0;
@@ -247,28 +249,21 @@ function buildStageBlueprint(
     });
   }
 
-  const shape: ShapeConfiguration = formSpec
-    ? {
-        shapeType: formSpec.shapeType,
-        formKey: formSpec.formKey,
-        radius: formSpec.radius,
-        penetrationCount: formSpec.penetrationCount,
-      }
-    : {
-        shapeType: 'SPHERE',
-        formKey: 'base',
-        radius: 20,
-        penetrationCount: 1,
-      };
+  const shape: ShapeConfiguration = {
+    shapeType: formSpec.shapeType,
+    formKey: formSpec.formKey,
+    radius: formSpec.radius,
+    penetrationCount: formSpec.penetrationCount,
+  };
 
-  const formTitle = formSpec ? formSpec.displayLabel : 'Bolt';
+  const formTitle = formSpec.displayLabel;
   const modeTitle = movement.type === 'STATIONARY' ? 'Ward' : formTitle;
   const lifetimeTicks =
-    formKey === 'whirl'
+    resolvedForm === 'whirl'
       ? Math.max(36, Math.round(28 * durMult))
       : movement.type === 'STATIONARY'
         ? Math.max(18, Math.round(24 * durMult))
-        : Math.max(12, Math.round(18 / (formSpec?.speedMultiplier ?? 1)));
+        : Math.max(12, Math.round(18 / formSpec.speedMultiplier));
 
   return {
     name: `${visual.name} ${stageIndex === 2 ? formTitle : modeTitle}`,
@@ -280,30 +275,34 @@ function buildStageBlueprint(
     statusPayloads,
     visual,
     lifetimeTicks,
-    recoilImpulse: formSpec ? formSpec.recoilImpulse : 6,
+    recoilImpulse: formSpec.recoilImpulse,
   };
 }
 
-const ELEMENT_EPITHETS: Record<string, Record<FormKey, string>> = {
+const ELEMENT_EPITHETS: Record<string, Record<SpellFormKey, string>> = {
   FIRE: {
-    dash: 'Ember',
+    base: 'Cinder',
+    dash: 'Blaze',
     whirl: 'Wildfire',
     condense: 'Crimson',
     compress: 'Solar',
   },
   WATER: {
+    base: 'Tide',
     dash: 'Riptide',
     whirl: 'Abyssal',
     condense: 'Glacial',
     compress: 'Maelstrom',
   },
   EARTH: {
+    base: 'Flint',
     dash: 'Granite',
     whirl: 'Seismic',
     condense: 'Obsidian',
     compress: 'Tectonic',
   },
   AIR: {
+    base: 'Breeze',
     dash: 'Zephyr',
     whirl: 'Cyclone',
     condense: 'Tempest',
@@ -311,22 +310,24 @@ const ELEMENT_EPITHETS: Record<string, Record<FormKey, string>> = {
   },
 };
 
-const PROJECTILE_NOUNS: Record<FormKey, string> = {
+const PROJECTILE_NOUNS: Record<SpellFormKey, string> = {
+  base: 'Bolt',
   dash: 'Dash',
   whirl: 'Wave',
   condense: 'Spear',
   compress: 'Sphere',
 };
 
-const WALL_NOUNS: Record<FormKey, string> = {
-  dash: 'Wall',
+const WALL_NOUNS: Record<SpellFormKey, string> = {
+  base: 'Ward',
+  dash: 'Razor Wall',
   whirl: 'Curtain Wall',
   condense: 'Spire Wall',
   compress: 'Bastion Wall',
 };
 
 const STAGE2_SUFFIX: Record<FormKey, string> = {
-  dash: 'Surge',
+  dash: 'Cleave',
   whirl: 'Tide',
   condense: 'Impale',
   compress: 'Nova',
@@ -338,7 +339,7 @@ const STAGE2_SUFFIX: Record<FormKey, string> = {
  */
 export function generatePhenomenonName(
   glyph: ResolvedGlyph,
-  primaryForm: FormKey,
+  primaryForm: SpellFormKey,
   secondaryForm: FormKey | null,
 ): string {
   const el = glyph.element ?? 'FIRE';
@@ -370,7 +371,7 @@ export function generatePhenomenonName(
 /**
  * PhenomenonAssembler (Master Spec 6.3):
  * Translates a solid ResolvedGlyph + view-specific IDirectionalBasis into
- * Stage 1 (First Form: NW+NE, defaulting to Dash when no form is drawn) -> Stage 2 (Last Form: SW+SE).
+ * Stage 1 (First Form: NW+NE, defaulting to neutral 'base' Bolt when no form is drawn) -> Stage 2 (Last Form: SW+SE).
  */
 export function assemblePhenomenon(
   glyph: ResolvedGlyph,
@@ -384,8 +385,8 @@ export function assemblePhenomenon(
   const lastForm = glyph.forms.last;
   const isWall = glyph.movementMode === 'STATIONARY';
 
-  // Default to Dash (neutral 1.0x multipliers) when no Form pair is provided
-  const primaryForm: FormKey = firstForm ?? lastForm ?? 'dash';
+  // Default to neutral 'base' Bolt (1.0x multipliers) when no Form pair is provided
+  const primaryForm: SpellFormKey = firstForm ?? lastForm ?? 'base';
   const secondaryForm: FormKey | null = firstForm && lastForm ? lastForm : null;
 
   // Emission scaling from diagonal form pattern
@@ -396,7 +397,7 @@ export function assemblePhenomenon(
         ? 1.05
         : 1.0;
 
-  const primaryFormSpec = FORM_SPECS[primaryForm];
+  const primaryFormSpec = getFormSpec(primaryForm);
   const speed = 340 * primaryFormSpec.speedMultiplier;
 
   const stage1Movement: MovementState = isWall

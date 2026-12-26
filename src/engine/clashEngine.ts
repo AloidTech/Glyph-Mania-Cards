@@ -9,6 +9,7 @@ import type {
   FormKey,
   MovementMode,
   ResolvedGlyph,
+  SpellFormKey,
 } from './types';
 
 /**
@@ -189,42 +190,51 @@ export const ELEMENT_INTERACTIONS: Record<ElementId, Record<ElementId, ElementIn
 };
 
 /**
- * Form-vs-Form Geometry Matchup Matrix:
- * - Condense (Spear) punctures Compress (Sphere), deflected by Whirl (Wave).
- * - Compress (Sphere) punches through Whirl (Wave), punctured by Condense (Spear).
- * - Whirl (Wave) engulfs Condense (Spear), halted by Compress (Sphere).
- * - Dash (Neutral) has no specialized edge, keeping a clean 1.00x baseline.
+ * Form-vs-Form Geometry Matchup Matrix (Symmetric 4-Form Cycle + Neutral Base Bolt):
+ * - Dash (Crescent) > Whirl (Wave) > Condense (Spear) > Compress (Sphere) > Dash (Crescent).
+ * - Base (Default Bolt) has no specialized form leverage (0.90x vs. shaped forms, 1.00x mirror).
  */
-export const FORM_INTERACTIONS: Record<FormKey, Record<FormKey, FormInteraction>> = {
+export const FORM_INTERACTIONS: Record<SpellFormKey, Record<SpellFormKey, FormInteraction>> = {
+  base: {
+    base: { source: 'base', target: 'base', multiplier: 1.0, note: 'Raw elemental bolts collide' },
+    dash: { source: 'base', target: 'dash', multiplier: 0.9, note: 'Dash blade outpaces raw Bolt' },
+    whirl: { source: 'base', target: 'whirl', multiplier: 0.9, note: 'Whirl wave swallows raw Bolt' },
+    condense: { source: 'base', target: 'condense', multiplier: 0.9, note: 'Spear out-focuses raw Bolt' },
+    compress: { source: 'base', target: 'compress', multiplier: 0.9, note: 'Dense Sphere crushes raw Bolt' },
+  },
   dash: {
-    dash: { source: 'dash', target: 'dash', multiplier: 1.0, note: 'Even Dash clash' },
-    whirl: { source: 'dash', target: 'whirl', multiplier: 0.94, note: 'Wave drags linear Dash' },
-    condense: { source: 'dash', target: 'condense', multiplier: 0.92, note: 'Spear out-focuses Dash' },
-    compress: { source: 'dash', target: 'compress', multiplier: 0.92, note: 'Sphere outweighs Dash' },
+    base: { source: 'dash', target: 'base', multiplier: 1.1, note: 'Dash cleaves raw Bolt' },
+    dash: { source: 'dash', target: 'dash', multiplier: 1.0, note: 'Twin crescent blades clash' },
+    whirl: { source: 'dash', target: 'whirl', multiplier: 1.2, note: 'Razor Dash slices through Wave' },
+    condense: { source: 'dash', target: 'condense', multiplier: 1.0, note: 'Velocity meets focused pierce' },
+    compress: { source: 'dash', target: 'compress', multiplier: 0.84, note: 'Heavy Sphere halts Dash' },
   },
   whirl: {
-    dash: { source: 'whirl', target: 'dash', multiplier: 1.08, note: 'Wave engulfs Dash' },
-    whirl: { source: 'whirl', target: 'whirl', multiplier: 1.0, note: 'Opposing currents' },
-    condense: { source: 'whirl', target: 'condense', multiplier: 1.18, note: 'Wave deflects Spear' },
-    compress: { source: 'whirl', target: 'compress', multiplier: 0.85, note: 'Sphere splits Wave' },
+    base: { source: 'whirl', target: 'base', multiplier: 1.1, note: 'Wave engulfs raw Bolt' },
+    dash: { source: 'whirl', target: 'dash', multiplier: 0.84, note: 'Fast Dash slices through Wave' },
+    whirl: { source: 'whirl', target: 'whirl', multiplier: 1.0, note: 'Opposing currents collide' },
+    condense: { source: 'whirl', target: 'condense', multiplier: 1.2, note: 'Wide Wave deflects Spear' },
+    compress: { source: 'whirl', target: 'compress', multiplier: 1.0, note: 'Current wraps heavy Sphere' },
   },
   condense: {
-    dash: { source: 'condense', target: 'dash', multiplier: 1.1, note: 'Spear pierces Dash' },
-    whirl: { source: 'condense', target: 'whirl', multiplier: 0.88, note: 'Wave washes Spear aside' },
+    base: { source: 'condense', target: 'base', multiplier: 1.1, note: 'Spear pierces raw Bolt' },
+    dash: { source: 'condense', target: 'dash', multiplier: 1.0, note: 'Focused lance meets Dash' },
+    whirl: { source: 'condense', target: 'whirl', multiplier: 0.84, note: 'Wave washes Spear aside' },
     condense: { source: 'condense', target: 'condense', multiplier: 1.0, note: 'Spear-on-Spear lock' },
-    compress: { source: 'condense', target: 'compress', multiplier: 1.22, note: 'Spear punctures Sphere' },
+    compress: { source: 'condense', target: 'compress', multiplier: 1.2, note: 'Spear punctures dense Sphere' },
   },
   compress: {
-    dash: { source: 'compress', target: 'dash', multiplier: 1.12, note: 'Sphere crushes Dash' },
-    whirl: { source: 'compress', target: 'whirl', multiplier: 1.22, note: 'Sphere punches through Wave' },
-    condense: { source: 'compress', target: 'condense', multiplier: 0.85, note: 'Spear cracks Sphere' },
+    base: { source: 'compress', target: 'base', multiplier: 1.1, note: 'Dense Sphere overwhelms Bolt' },
+    dash: { source: 'compress', target: 'dash', multiplier: 1.2, note: 'Heavy Sphere crushes Dash' },
+    whirl: { source: 'compress', target: 'whirl', multiplier: 1.0, note: 'Dense mass resists Wave' },
+    condense: { source: 'compress', target: 'condense', multiplier: 0.84, note: 'Spear cracks dense Sphere' },
     compress: { source: 'compress', target: 'compress', multiplier: 1.0, note: 'Heavy Sphere collision' },
   },
 };
 
 /**
  * Computes a transparent, balanced Clash Power score from a resolved AssemblyResult
- * so Dash, Whirl, Condense, Compress, and Stationary Walls all compete meaningfully.
+ * so Base Bolt, Dash, Whirl, Condense, Compress, and Stationary Walls all compete meaningfully.
  */
 export function computeBaseClashPower(
   glyph: ResolvedGlyph,
@@ -232,8 +242,7 @@ export function computeBaseClashPower(
 ): number {
   const { blueprintSummary } = assembly;
   const primary = blueprintSummary.stage1;
-  const stage1Form: FormKey =
-    primary.shape.formKey === 'base' ? 'dash' : primary.shape.formKey;
+  const stage1Form: SpellFormKey = primary.shape.formKey;
   const stabilityBonus = Math.round(glyph.stability.totalPercent * 0.14);
 
   if (blueprintSummary.isWall || glyph.movementMode === 'STATIONARY') {
@@ -259,8 +268,7 @@ export function buildClashContender(
 ): ClashContender {
   const { blueprintSummary } = assembly;
   const primary = blueprintSummary.stage1;
-  const stage1Form: FormKey =
-    primary.shape.formKey === 'base' ? 'dash' : primary.shape.formKey;
+  const stage1Form: SpellFormKey = primary.shape.formKey;
   const stage2Form: FormKey | null =
     blueprintSummary.stage2 && blueprintSummary.stage2.shape.formKey !== 'base'
       ? blueprintSummary.stage2.shape.formKey

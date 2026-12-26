@@ -762,20 +762,35 @@ export function createDamageEffectRig(
   }
 
   // ═══════════════════════════════════════════════════════════════════════
-  // 5. BASE FORM -> SCULPTED ELEMENTAL CORE BURST & RUNE SHATTER RING
+  // 5. BASE FORM (DEFAULT BOLT) -> CRYSTALLINE ARCANE BOLT SHATTER & STAR BURST
   // ═══════════════════════════════════════════════════════════════════════
   else {
-    const coreGeo = trackGeo(new THREE.OctahedronGeometry(0.95, 1));
+    const coreGeo = trackGeo(new THREE.OctahedronGeometry(0.86, 0));
     const coreMesh = new THREE.Mesh(coreGeo, coreShader);
     coreMesh.renderOrder = 15;
 
-    const haloGeo = trackGeo(new THREE.TorusGeometry(1.12, 0.08, 8, 22));
+    const haloGeo = trackGeo(new THREE.TorusGeometry(1.08, 0.075, 6, 6));
     const haloMesh = new THREE.Mesh(haloGeo, auraShader);
     haloMesh.renderOrder = 14;
 
-    const ringGeo = trackGeo(new THREE.RingGeometry(0.7, 1.05, 16));
+    const ringGeo = trackGeo(new THREE.RingGeometry(0.68, 1.02, 6));
     const ringMesh = new THREE.Mesh(ringGeo, rimBasic);
     ringMesh.renderOrder = 16;
+
+    // 6 crisp diamond shard spikes bursting radially from the Bolt detonation
+    const shardGeo = trackGeo(
+      element === 'EARTH'
+        ? buildFacetedRockGeometry(0.24, 0, 61, 0.72, 1.85, 0.72)
+        : new THREE.ConeGeometry(0.18, 1.32, 5),
+    );
+    const shardMat = element === 'EARTH' ? makeEarthRockMat('#c27b3c', 0.95) : coreShader;
+    const shardParts: THREE.Mesh[] = [];
+    for (let i = 0; i < 6; i++) {
+      const m = new THREE.Mesh(shardGeo, i % 2 === 0 ? shardMat : rimBasic);
+      m.renderOrder = 15;
+      group.add(m);
+      shardParts.push(m);
+    }
 
     group.add(coreMesh, haloMesh, ringMesh);
 
@@ -785,11 +800,26 @@ export function createDamageEffectRig(
       const scBase = surged ? 1.26 : 1.05;
       syncMaterials(simTime, preset.dissolve + Math.max(0, u - 0.35) * 1.15, fade, surged);
 
-      coreMesh.scale.setScalar(scBase * (0.45 + pop * 1.35));
-      coreMesh.rotation.set(simTime * 5.0, simTime * 4.2 * dir, 0);
-      haloMesh.scale.setScalar(scBase * (0.5 + pop * 1.65));
-      haloMesh.rotation.set(Math.PI * 0.35, simTime * 6.0 * dir, simTime * 3.2);
-      ringMesh.scale.setScalar(scBase * (0.4 + pop * 2.1));
+      coreMesh.scale.setScalar(scBase * (0.42 + pop * 1.28) * (1 - u * 0.25));
+      coreMesh.rotation.set(simTime * 6.0, simTime * 5.2 * dir, simTime * 3.0);
+      haloMesh.scale.setScalar(scBase * (0.48 + pop * 1.72));
+      haloMesh.rotation.set(Math.PI * 0.28, simTime * 5.8 * dir, simTime * 4.2);
+      ringMesh.scale.setScalar(scBase * (0.38 + pop * 2.15));
+      ringMesh.rotation.z = -simTime * 4.5 * dir;
+
+      for (let i = 0; i < shardParts.length; i++) {
+        const m = shardParts[i];
+        const ang = (i / 6) * Math.PI * 2 + dir * 0.35;
+        const dist = 0.28 + pop * 1.65;
+        m.position.set(
+          Math.cos(ang) * dist,
+          Math.sin(ang) * dist * 0.85,
+          Math.sin(ang * 2) * 0.38,
+        );
+        m.rotation.set(0, 0, ang - Math.PI / 2);
+        const sScale = Math.max(0.15, (1.1 - u * 0.72) * scBase);
+        m.scale.set(sScale * 0.85, sScale * (0.65 + pop * 0.75), sScale * 0.85);
+      }
     };
   }
 

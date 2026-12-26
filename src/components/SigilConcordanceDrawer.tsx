@@ -19,7 +19,7 @@ import {
   POWER_SURGE_DAMAGE_MULT,
   STATIONARY_FORTIFICATION_MULT,
 } from '../engine/clashEngine';
-import type { ElementId, FormKey, MovementMode, SlotKey } from '../engine/types';
+import type { ElementId, FormKey, MovementMode, SlotKey, SpellFormKey } from '../engine/types';
 import {
   DamagePixelIcon,
   DurationPixelIcon,
@@ -145,7 +145,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     drawingTip:
       'Draw three crisp parallel diagonal slashes (///) slanting from bottom-left to top-right inside a diagonal corner slot.',
     tacticalNote:
-      'Default neutral form (×1.00 all multipliers). Applied automatically whenever you cast without drawing diagonal Form pairs; drawing Dash pairs still grants +20%/+40% stability.',
+      'High-velocity blitz form (×1.32 hit, ×1.48 speed, 2× pierce, faster ×0.85 cadence). Cleaves right through Whirl waves (×1.20) before they form, but stalls against dense Compress spheres (×0.84). Leaving forms blank casts a neutral Bolt (×1.00).',
   },
   {
     index: '06',
@@ -264,12 +264,13 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
 ];
 
 const CLASH_ELEMENTS: ElementId[] = ['FIRE', 'WATER', 'EARTH', 'AIR'];
-const CLASH_FORMS: FormKey[] = ['dash', 'whirl', 'condense', 'compress'];
-const CLASH_FORM_LABELS: Record<FormKey, string> = {
+const CLASH_FORMS: SpellFormKey[] = ['dash', 'whirl', 'condense', 'compress', 'base'];
+const CLASH_FORM_LABELS: Record<SpellFormKey, string> = {
   dash: 'Dash',
   whirl: 'Whirl',
   condense: 'Condense',
   compress: 'Compress',
+  base: 'Bolt (Base)',
 };
 
 const GRID_SLOTS: SlotKey[] = ['NW', 'N', 'NE', 'W', 'C', 'E', 'SW', 'S', 'SE'];
@@ -1372,7 +1373,7 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
               Form-vs-Form Geometry Multipliers
             </h2>
             <span className="text-[17px] text-[#555]">
-              Condense Spear &gt; Compress Sphere &gt; Whirl Wave &gt; Condense Spear · Dash baseline
+              Dash &gt; Whirl &gt; Condense &gt; Compress &gt; Dash · Bolt (Base) neutral baseline
             </span>
           </div>
 
@@ -1604,9 +1605,13 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                 </h3>
                 <p className="text-[18px] text-[#333] leading-snug">
                   Diagonal pairs must match horizontally across the top (Stage 1) and bottom (Stage
-                  2). Leaving forms blank defaults cleanly to neutral <strong>Dash (×1.00)</strong>:
+                  2). Leaving forms blank defaults cleanly to neutral <strong>Bolt (×1.00)</strong>:
                 </p>
                 <ul className="space-y-1.5 text-[17px] text-[#222]">
+                  <li>
+                    <strong>Dash:</strong> High-velocity jet surge (×1.32 hit, ×1.48 speed, 2×
+                    pierce) that slices through Whirl waves.
+                  </li>
                   <li>
                     <strong>Whirl:</strong> Smaller initial hit (×0.45) followed by sustained multi-hit
                     wave pulses and 2× duration.

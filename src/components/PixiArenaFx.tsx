@@ -743,7 +743,31 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
           px(g, sx + sc(ox), sy + sc(oy), sc(w), sc(h), color, alpha);
         };
 
-        if (form === 'dash' || form === 'base') {
+        if (form === 'base') {
+          // Distinct default Arcane Bolt: sleek faceted diamond warhead + swept stabilizer fins + glowing tail wake
+          const wag = (cel % 4) - 1;
+          r(-dir * 26, -6 + wag * 2, 14, 4, cMid, backCrispG);
+          r(-dir * 26, 4 - wag * 2, 14, 4, cBright, backCrispG);
+          r(-dir * 22, -2, 16, 4, cShad, backCrispG);
+
+          // Swept stabilizer chevrons
+          r(-dir * 12, -14, 10, 6, cInk);
+          r(-dir * 12, 8, 10, 6, cInk);
+          r(-dir * 10, -12, 6, 4, cMid);
+          r(-dir * 10, 8, 6, 4, cMid);
+
+          // Diamond bolt warhead outline & core
+          r(-12, -10, 24, 20, cInk);
+          r(dir * 10, -6, 12, 12, cInk);
+          r(dir * 18, -2, 6, 4, cInk);
+          r(-8, -6, 18, 12, cShad);
+          r(-4, -6, 14, 12, cMid);
+          r(dir * 2, -4, 12, 8, cBright);
+          r(dir * 6, -2, 10, 4, cCore);
+          return;
+        }
+
+        if (form === 'dash') {
           const tipX = dir * 24;
           const tailX = -dir * 24;
           // Stepped 3-tier wake trail

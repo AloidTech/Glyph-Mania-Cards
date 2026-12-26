@@ -12,7 +12,8 @@ import {
 } from '../engine/sigilRegistry';
 import type { Stroke } from '../engine/types';
 import { HealthBar } from './HealthBar';
-import { DurationPixelIcon, ElementPixelIcon, WizardSprite } from './PixelIcons';
+import { HudTimerBar } from './HudTimerBar';
+import { ElementPixelIcon, WizardSprite } from './PixelIcons';
 import { StabilityCrackOverlay } from './StabilityCrackOverlay';
 
 interface OpponentCardBackSceneProps {
@@ -159,31 +160,15 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
           </div>
         </div>
 
-        {/* Compact Single-Row Cast Timer (Grey -> Red when low, counter beside bar) */}
+        {/* Dark Beveled Pixel Hourglass Cast Timer */}
         {!flipped && (
-          <div className="flex items-center gap-2">
-            <DurationPixelIcon className="w-3.5 h-3.5 shrink-0" />
-            <div className="flex-1 h-3 border-2 border-[#27272a] bg-[#e4e4e7] overflow-hidden">
-              <div
-                className="h-full transition-[width,background-color] duration-150"
-                style={{
-                  width: `${pct}%`,
-                  backgroundColor: secLeft <= 6 && !timerPaused ? '#d62828' : '#71717a',
-                }}
-              />
-            </div>
-            <span
-              className={`font-px text-[10px] tabular-nums shrink-0 ${
-                timerPaused
-                  ? 'text-[#15803d]'
-                  : secLeft <= 6
-                    ? 'text-[#d62828]'
-                    : 'text-[#3f3f46]'
-              }`}
-            >
-              {timerPaused ? `${secLeft}s` : `${secLeft}s`}
-            </span>
-          </div>
+          <HudTimerBar
+            pct={pct}
+            label={`${secLeft}s`}
+            urgent={secLeft <= 6 && !timerPaused}
+            positive={Boolean(timerPaused)}
+            compact
+          />
         )}
       </div>
 

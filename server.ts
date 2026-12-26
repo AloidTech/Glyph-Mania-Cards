@@ -10,7 +10,18 @@ import {
 } from './server/roomManager.ts';
 import { serverGlyphRecognizer } from './server/serverRecognizer.ts';
 
-const PORT = Number(process.env.PORT || 3000);
+function resolvePort(): number {
+  const portFlagIdx = process.argv.indexOf('--port');
+  if (portFlagIdx !== -1 && process.argv[portFlagIdx + 1]) {
+    const parsed = Number(process.argv[portFlagIdx + 1]);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  const envPort = Number(process.env.PORT);
+  if (Number.isFinite(envPort) && envPort > 0) return envPort;
+  return 3000;
+}
+
+const PORT = resolvePort();
 const SESSION_COOKIE_NAME = 'gm_mp_session';
 const SESSION_TOKEN_HEADER = 'x-session-token';
 
@@ -235,6 +246,7 @@ async function startServer(): Promise<void> {
         res.status(result.statusCode).json({ error: result.error });
         return;
       }
+      void serverGlyphRecognizer.init();
       setSessionCookie(req, res, result.sessionToken);
       res.json({
         snapshot: result.snapshot,
@@ -264,6 +276,7 @@ async function startServer(): Promise<void> {
         res.status(result.statusCode).json({ error: result.error });
         return;
       }
+      void serverGlyphRecognizer.init();
       setSessionCookie(req, res, result.sessionToken);
       res.json({
         snapshot: result.snapshot,
@@ -382,8 +395,12 @@ async function startServer(): Promise<void> {
     console.log(
       `[GlyphMania] Server listening on http://0.0.0.0:${PORT}${backendOnly ? ' (backend-only)' : ''}`,
     );
-    // Pre-warm the server-side QuickDraw CNN + Condense MLP recognizer after binding PORT
-    void serverGlyphRecognizer.init();
+    // In production/backend-only mode, pre-warm TF.js recognizer immediately.
+    // In Vite dev mode, load lazily on first multiplayer room create/join or cast
+    // so dev server startup stays fast and never blocks initial preview healthchecks.
+    if (!useViteDev) {
+      void serverGlyphRecognizer.init();
+    }
   });
 
   let shuttingDown = false;

@@ -2,12 +2,931 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { retroAudio } from '../engine/audio';
 import { ELEMENT_VISUALS } from '../engine/sigilRegistry';
 import type { ElementId } from '../engine/types';
+import { HudTimerBar } from './HudTimerBar';
 import {
   NormalDraftCardFace,
   PhenoPreviewCard,
   type PhenoFlashData,
 } from './PhenoFlashOverlay';
 import { WizardSprite } from './PixelIcons';
+
+interface FluidMote {
+  /** Normalized position along perimeter / viewport [0..1] */
+  u: number;
+  /** Depth inward from border [0..1] */
+  v: number;
+  /** 0=bottom, 1=left, 2=right, 3=top */
+  edge: 0 | 1 | 2 | 3;
+  speed: number;
+  drift: number;
+  size: number;
+  phase: number;
+  alpha: number;
+  hueShift: number;
+}
+
+function createFluidMotes(count: number): FluidMote[] {
+  const out: FluidMote[] = [];
+  for (let i = 0; i < count; i++) {
+    // Seed deterministically so SSR/hydration & reduced-motion frames stay stable and richly distributed
+    const s1 = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+    const s2 = Math.sin(i * 269.5 + 183.3) * 43758.5453;
+    const s3 = Math.sin(i * 419.2 + 74.1) * 43758.5453;
+    const r1 = s1 - Math.floor(s1);
+    const r2 = s2 - Math.floor(s2);
+    const r3 = s3 - Math.floor(s3);
+    const edge: 0 | 1 | 2 | 3 =
+      i % 7 < 3 ? 0 : i % 7 === 3 || i % 7 === 4 ? 1 : i % 7 === 5 ? 2 : 3;
+    out.push({
+      u: r1,
+      v: r2,
+      edge,
+      speed: 0.16 + r3 * 0.42,
+      drift: (r1 - 0.5) * 2,
+      size: 2.2 + r2 * 6.5,
+      phase: r3 * Math.PI * 2,
+      alpha: 0.35 + r1 * 0.55,
+      hueShift: r2,
+    });
+  }
+  return out;
+}
+
+const FLUID_MOTES = createFluidMotes(54);
+
+/**
+ * Helper: renders a continuous, seamless border curtain anchored off-screen (-48px outside the edge)
+ * so there is NEVER a flat or chopped bottom edge, with smooth feathered gradients that blend into
+ * adjacent layers and corners.
+ */
+function drawBorderCurtain(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  edge: 'bottom' | 'left' | 'right' | 'top',
+  maxReach: number,
+  samples: number,
+  heightFn: (u: number) => number,
+  gradStops: ReadonlyArray<readonly [number, string]>,
+  composite: GlobalCompositeOperation,
+  extraCrestStroke?: { color: string; width: number; glow?: number },
+): void {
+  if (maxReach <= 1) return;
+  ctx.save();
+  ctx.globalCompositeOperation = composite;
+
+  const pad = 48;
+  const ptsX: number[] = [];
+  const ptsY: number[] = [];
+
+  for (let i = 0; i <= samples; i++) {
+    const u = i / samples;
+    const reach = Math.max(0, heightFn(u)) * maxReach;
+    if (edge === 'bottom') {
+      ptsX.push(-pad + u * (w + pad * 2));
+      ptsY.push(h - reach);
+    } else if (edge === 'top') {
+      ptsX.push(-pad + u * (w + pad * 2));
+      ptsY.push(reach);
+    } else if (edge === 'left') {
+      ptsX.push(reach);
+      ptsY.push(-pad + u * (h + pad * 2));
+    } else {
+      ptsX.push(w - reach);
+      ptsY.push(-pad + u * (h + pad * 2));
+    }
+  }
+
+  ctx.beginPath();
+  if (edge === 'bottom') {
+    ctx.moveTo(-pad, h + pad);
+    ctx.lineTo(ptsX[0], ptsY[0]);
+  } else if (edge === 'top') {
+    ctx.moveTo(-pad, -pad);
+    ctx.lineTo(ptsX[0], ptsY[0]);
+  } else if (edge === 'left') {
+    ctx.moveTo(-pad, -pad);
+    ctx.lineTo(ptsX[0], ptsY[0]);
+  } else {
+    ctx.moveTo(w + pad, -pad);
+    ctx.lineTo(ptsX[0], ptsY[0]);
+  }
+
+  for (let i = 0; i < samples; i++) {
+    const mx = (ptsX[i] + ptsX[i + 1]) * 0.5;
+    const my = (ptsY[i] + ptsY[i + 1]) * 0.5;
+    ctx.quadraticCurveTo(ptsX[i], ptsY[i], mx, my);
+  }
+  ctx.lineTo(ptsX[samples], ptsY[samples]);
+
+  if (edge === 'bottom') {
+    ctx.lineTo(w + pad, h + pad);
+  } else if (edge === 'top') {
+    ctx.lineTo(w + pad, -pad);
+  } else if (edge === 'left') {
+    ctx.lineTo(-pad, h + pad);
+  } else {
+    ctx.lineTo(w + pad, h + pad);
+  }
+  ctx.closePath();
+
+  const grad =
+    edge === 'bottom'
+      ? ctx.createLinearGradient(0, h + 18, 0, h - maxReach * 1.12)
+      : edge === 'top'
+        ? ctx.createLinearGradient(0, -18, 0, maxReach * 1.12)
+        : edge === 'left'
+          ? ctx.createLinearGradient(-18, 0, maxReach * 1.12, 0)
+          : ctx.createLinearGradient(w + 18, 0, w - maxReach * 1.12, 0);
+
+  for (const [stop, color] of gradStops) {
+    grad.addColorStop(stop, color);
+  }
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  if (extraCrestStroke) {
+    ctx.beginPath();
+    ctx.moveTo(ptsX[0], ptsY[0]);
+    for (let i = 0; i < samples; i++) {
+      const mx = (ptsX[i] + ptsX[i + 1]) * 0.5;
+      const my = (ptsY[i] + ptsY[i + 1]) * 0.5;
+      ctx.quadraticCurveTo(ptsX[i], ptsY[i], mx, my);
+    }
+    ctx.lineTo(ptsX[samples], ptsY[samples]);
+    ctx.strokeStyle = extraCrestStroke.color;
+    ctx.lineWidth = extraCrestStroke.width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (extraCrestStroke.glow) {
+      ctx.shadowColor = extraCrestStroke.color;
+      ctx.shadowBlur = extraCrestStroke.glow;
+    }
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function renderFluidFire(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+  p: number,
+  unlock: number,
+  isStatic: boolean,
+): void {
+  const minDim = Math.min(w, h);
+  const reachScale = (0.14 + p * 0.34) * (1 + unlock * 0.08);
+  const comp: GlobalCompositeOperation = isStatic ? 'source-over' : 'screen';
+  const alphaBoost = isStatic ? 0.78 : 0.96;
+
+  // 3 overlapping continuous flame strata per border (deep crimson -> molten orange -> sunlit gold)
+  const layers = [
+    {
+      reachMult: 1.08,
+      speed: 1.85,
+      freq: 1.0,
+      phase: 0.0,
+      stops: [
+        [0, `rgba(153, 27, 27, ${(0.88 * alphaBoost).toFixed(3)})`],
+        [0.42, `rgba(220, 38, 38, ${(0.58 * alphaBoost).toFixed(3)})`],
+        [0.78, `rgba(234, 88, 12, ${(0.22 * alphaBoost).toFixed(3)})`],
+        [1, 'rgba(234, 88, 12, 0)'],
+      ] as const,
+    },
+    {
+      reachMult: 0.84,
+      speed: 2.6,
+      freq: 1.55,
+      phase: 1.9,
+      stops: [
+        [0, `rgba(234, 88, 12, ${(0.84 * alphaBoost).toFixed(3)})`],
+        [0.48, `rgba(249, 115, 22, ${(0.52 * alphaBoost).toFixed(3)})`],
+        [0.84, `rgba(251, 191, 36, ${(0.18 * alphaBoost).toFixed(3)})`],
+        [1, 'rgba(251, 191, 36, 0)'],
+      ] as const,
+    },
+    {
+      reachMult: 0.56,
+      speed: 3.45,
+      freq: 2.35,
+      phase: 3.7,
+      stops: [
+        [0, `rgba(253, 224, 71, ${(0.86 * alphaBoost).toFixed(3)})`],
+        [0.45, `rgba(251, 146, 60, ${(0.45 * alphaBoost).toFixed(3)})`],
+        [0.85, `rgba(254, 240, 138, ${(0.12 * alphaBoost).toFixed(3)})`],
+        [1, 'rgba(254, 240, 138, 0)'],
+      ] as const,
+    },
+  ];
+
+  const edges: Array<{ edge: 'bottom' | 'left' | 'right' | 'top'; span: number; weight: number }> = [
+    { edge: 'bottom', span: h, weight: 1.15 },
+    { edge: 'left', span: w, weight: 0.92 },
+    { edge: 'right', span: w, weight: 0.92 },
+    { edge: 'top', span: h, weight: 0.68 },
+  ];
+
+  for (const l of layers) {
+    for (const e of edges) {
+      const maxReach = Math.min(e.span * 0.44, minDim * reachScale * e.weight * l.reachMult);
+      const isSide = e.edge === 'left' || e.edge === 'right';
+      const dirSign = e.edge === 'left' ? -1 : 1;
+      drawBorderCurtain(
+        ctx,
+        w,
+        h,
+        e.edge,
+        maxReach,
+        36,
+        (u) => {
+          // Rising/licking flame tongues with harmonic flicker — stronger near corners so edges fuse seamlessly
+          const cornerBlend = 0.24 * Math.pow(Math.abs(u * 2 - 1), 1.8);
+          const flowU = isSide ? u * 1.15 - t * 0.34 : u;
+          const w1 = Math.sin(flowU * Math.PI * 5.2 * l.freq + t * l.speed * dirSign + l.phase);
+          const w2 = Math.sin(flowU * Math.PI * 11.4 * l.freq - t * (l.speed * 1.45) + l.phase * 1.7);
+          const w3 = Math.sin(flowU * Math.PI * 21.0 * l.freq + t * (l.speed * 2.15) - l.phase);
+          // Sharpened upward-licking crests with soft continuous valleys
+          const tongue = Math.pow(0.5 + 0.5 * (w1 * 0.54 + w2 * 0.32 + w3 * 0.14), 1.35);
+          return 0.34 + cornerBlend + tongue * 0.72;
+        },
+        l.stops,
+        comp,
+      );
+    }
+  }
+
+  // Rising glowing ember sparks drifting smoothly inward & upward
+  ctx.save();
+  ctx.globalCompositeOperation = isStatic ? 'source-over' : 'lighter';
+  const emberReach = minDim * (0.18 + p * 0.36);
+  for (let i = 0; i < FLUID_MOTES.length; i++) {
+    const m = FLUID_MOTES[i];
+    const life = (m.v + t * m.speed * 0.65) % 1;
+    const fade = Math.sin(life * Math.PI);
+    const sway = Math.sin(t * 2.8 + m.phase + life * 6) * 22;
+    let x = 0;
+    let y = 0;
+    if (m.edge === 0) {
+      x = m.u * w + sway;
+      y = h - life * emberReach * 1.18;
+    } else if (m.edge === 1) {
+      x = life * emberReach * 0.95 + Math.sin(life * 5 + m.phase) * 10;
+      y = m.u * h - life * 85;
+    } else if (m.edge === 2) {
+      x = w - life * emberReach * 0.95 + Math.sin(life * 5 + m.phase) * 10;
+      y = m.u * h - life * 85;
+    } else {
+      x = m.u * w + sway * 0.7;
+      y = life * emberReach * 0.62;
+    }
+    const r = m.size * (0.45 + (1 - life) * 0.75) * (0.65 + p * 0.45);
+    const a = fade * m.alpha * (0.35 + p * 0.65) * (isStatic ? 0.8 : 1);
+    if (a < 0.02) continue;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.2);
+    g.addColorStop(0, `rgba(254, 249, 195, ${a.toFixed(3)})`);
+    g.addColorStop(0.45, `rgba(249, 115, 22, ${(a * 0.72).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(220, 38, 38, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function renderFluidWater(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+  p: number,
+  unlock: number,
+  isStatic: boolean,
+): void {
+  const minDim = Math.min(w, h);
+  const reachScale = (0.14 + p * 0.34) * (1 + unlock * 0.08);
+  const comp: GlobalCompositeOperation = isStatic ? 'source-over' : 'screen';
+  const alphaBoost = isStatic ? 0.72 : 0.92;
+
+  // 3 fluid overlapping tidal swells: deep indigo-blue -> cerulean liquid -> shimmering cyan-foam surface
+  const layers = [
+    {
+      reachMult: 1.12,
+      speed: 1.15,
+      freq: 0.9,
+      phase: 0.2,
+      crest: undefined,
+      stops: [
+        [0, `rgba(29, 78, 216, ${(0.86 * alphaBoost).toFixed(3)})`],
+        [0.48, `rgba(2, 132, 199, ${(0.54 * alphaBoost).toFixed(3)})`],
+        [0.84, `rgba(56, 189, 248, ${(0.18 * alphaBoost).toFixed(3)})`],
+        [1, 'rgba(56, 189, 248, 0)'],
+      ] as const,
+    },
+    {
+      reachMult: 0.86,
+      speed: -1.55,
+      freq: 1.35,
+      phase: 2.1,
+      crest: {
+        color: isStatic ? 'rgba(14, 165, 233, 0.38)' : 'rgba(125, 211, 252, 0.42)',
+        width: 2.6,
+        glow: 10,
+      },
+      stops: [
+        [0, `rgba(3, 105, 161, ${(0.76 * alphaBoost).toFixed(3)})`],
+        [0.52, `rgba(14, 165, 233, ${(0.48 * alphaBoost).toFixed(3)})`],
+        [0.88, `rgba(186, 230, 253, ${(0.2 * alphaBoost).toFixed(3)})`],
+        [1, 'rgba(186, 230, 253, 0)'],
+      ] as const,
+    },
+    {
+      reachMult: 0.58,
+      speed: 2.05,
+      freq: 1.85,
+      phase: 4.4,
+      crest: {
+        color: isStatic ? 'rgba(224, 242, 254, 0.72)' : 'rgba(224, 242, 254, 0.58)',
+        width: 2.2,
+        glow: 12,
+      },
+      stops: [
+        [0, `rgba(56, 189, 248, ${(0.68 * alphaBoost).toFixed(3)})`],
+        [0.5, `rgba(125, 211, 252, ${(0.38 * alphaBoost).toFixed(3)})`],
+        [0.9, `rgba(224, 242, 254, ${(0.18 * alphaBoost).toFixed(3)})`],
+        [1, 'rgba(224, 242, 254, 0)'],
+      ] as const,
+    },
+  ];
+
+  const edges: Array<{ edge: 'bottom' | 'left' | 'right' | 'top'; span: number; weight: number }> = [
+    { edge: 'bottom', span: h, weight: 1.12 },
+    { edge: 'left', span: w, weight: 0.94 },
+    { edge: 'right', span: w, weight: 0.94 },
+    { edge: 'top', span: h, weight: 0.72 },
+  ];
+
+  for (const l of layers) {
+    for (const e of edges) {
+      const maxReach = Math.min(e.span * 0.43, minDim * reachScale * e.weight * l.reachMult);
+      const flip = e.edge === 'right' || e.edge === 'top' ? -1 : 1;
+      drawBorderCurtain(
+        ctx,
+        w,
+        h,
+        e.edge,
+        maxReach,
+        40,
+        (u) => {
+          const cornerBlend = 0.25 * Math.pow(Math.abs(u * 2 - 1), 1.7);
+          const s1 = Math.sin(u * Math.PI * 3.8 * l.freq + t * l.speed * flip + l.phase);
+          const s2 = Math.sin(u * Math.PI * 7.6 * l.freq - t * (l.speed * 0.75) * flip + l.phase * 1.4);
+          const s3 = Math.cos(u * Math.PI * 13.0 * l.freq + t * 1.3 + l.phase);
+          // Smooth trochoid-like ocean wave swells
+          const swell = 0.5 + 0.5 * (s1 * 0.58 + s2 * 0.3 + s3 * 0.12);
+          return 0.36 + cornerBlend + swell * 0.58;
+        },
+        l.stops,
+        comp,
+        l.crest,
+      );
+    }
+  }
+
+  // Translucent rising bubbles & luminous sea-spray droplets
+  ctx.save();
+  ctx.globalCompositeOperation = isStatic ? 'source-over' : 'screen';
+  const sprayReach = minDim * (0.16 + p * 0.34);
+  for (let i = 0; i < FLUID_MOTES.length; i++) {
+    const m = FLUID_MOTES[i];
+    const life = (m.v + t * m.speed * 0.48) % 1;
+    const fade = Math.sin(life * Math.PI);
+    const bob = Math.sin(t * 2.2 + m.phase + life * 5) * 16;
+    let x = 0;
+    let y = 0;
+    if (m.edge === 0) {
+      x = m.u * w + bob;
+      y = h - life * sprayReach * 1.1;
+    } else if (m.edge === 1) {
+      x = life * sprayReach * 0.92 + Math.sin(t * 1.8 + m.phase) * 8;
+      y = m.u * h + bob * 0.7;
+    } else if (m.edge === 2) {
+      x = w - life * sprayReach * 0.92 + Math.sin(t * 1.8 + m.phase) * 8;
+      y = m.u * h + bob * 0.7;
+    } else {
+      x = m.u * w + bob;
+      y = life * sprayReach * 0.72;
+    }
+    const r = m.size * (0.55 + Math.sin(m.phase + t * 2) * 0.18) * (0.7 + p * 0.4);
+    const a = fade * m.alpha * (0.35 + p * 0.6) * (isStatic ? 0.75 : 0.9);
+    if (a < 0.02) continue;
+
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(186, 230, 253, ${(a * 0.28).toFixed(3)})`;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(224, 242, 254, ${(a * 0.85).toFixed(3)})`;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    // Specular bubble glint
+    ctx.beginPath();
+    ctx.arc(x - r * 0.3, y - r * 0.3, Math.max(0.8, r * 0.24), 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 255, 255, ${(a * 0.9).toFixed(3)})`;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function renderFluidEarth(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+  p: number,
+  unlock: number,
+  isStatic: boolean,
+): void {
+  const minDim = Math.min(w, h);
+  const reachScale = (0.14 + p * 0.33) * (1 + unlock * 0.07);
+  const alphaBoost = isStatic ? 0.82 : 0.96;
+
+  // Seamless tectonic strata & molten-veined basalt ridges rising smoothly out of feathered earthen shadow (zero flat bottoms!)
+  const pulse = 0.65 + 0.35 * Math.sin(t * 2.1) + unlock * 0.3;
+  const layers = [
+    {
+      reachMult: 1.12,
+      speed: 0.34,
+      freq: 0.95,
+      phase: 0.4,
+      vein: {
+        color: `rgba(234, 179, 8, ${(0.28 * pulse * alphaBoost).toFixed(3)})`,
+        width: 2.0,
+        glow: 10,
+      },
+      stops: [
+        [0, `rgba(68, 42, 22, ${(0.92 * alphaBoost).toFixed(3)})`],
+        [0.48, `rgba(113, 63, 18, ${(0.64 * alphaBoost).toFixed(3)})`],
+        [0.82, `rgba(161, 98, 7, ${(0.24 * alphaBoost).toFixed(3)})`],
+        [1, 'rgba(161, 98, 7, 0)'],
+      ] as const,
+    },
+    {
+      reachMult: 0.82,
+      speed: -0.42,
+      freq: 1.45,
+      phase: 2.3,
+      vein: {
+        color: `rgba(250, 204, 21, ${(0.52 * pulse * alphaBoost).toFixed(3)})`,
+        width: 2.4,
+        glow: 14,
+      },
+      stops: [
+        [0, `rgba(87, 55, 31, ${(0.88 * alphaBoost).toFixed(3)})`],
+        [0.52, `rgba(161, 98, 7, ${(0.58 * alphaBoost).toFixed(3)})`],
+        [0.86, `rgba(217, 119, 6, ${(0.22 * alphaBoost).toFixed(3)})`],
+        [1, 'rgba(217, 119, 6, 0)'],
+      ] as const,
+    },
+    {
+      reachMult: 0.52,
+      speed: 0.55,
+      freq: 2.1,
+      phase: 4.1,
+      vein: {
+        color: `rgba(254, 240, 138, ${(0.62 * pulse * alphaBoost).toFixed(3)})`,
+        width: 1.8,
+        glow: 12,
+      },
+      stops: [
+        [0, `rgba(120, 53, 15, ${(0.86 * alphaBoost).toFixed(3)})`],
+        [0.55, `rgba(202, 138, 4, ${(0.48 * alphaBoost).toFixed(3)})`],
+        [0.9, `rgba(250, 204, 21, ${(0.18 * alphaBoost).toFixed(3)})`],
+        [1, 'rgba(250, 204, 21, 0)'],
+      ] as const,
+    },
+  ];
+
+  const edges: Array<{ edge: 'bottom' | 'left' | 'right' | 'top'; span: number; weight: number }> = [
+    { edge: 'bottom', span: h, weight: 1.14 },
+    { edge: 'left', span: w, weight: 0.92 },
+    { edge: 'right', span: w, weight: 0.92 },
+    { edge: 'top', span: h, weight: 0.68 },
+  ];
+
+  for (const l of layers) {
+    for (const e of edges) {
+      const maxReach = Math.min(e.span * 0.42, minDim * reachScale * e.weight * l.reachMult);
+      drawBorderCurtain(
+        ctx,
+        w,
+        h,
+        e.edge,
+        maxReach,
+        34,
+        (u) => {
+          const cornerBlend = 0.24 * Math.pow(Math.abs(u * 2 - 1), 1.6);
+          // Organic sculpted ridge profiles: soft faceted peaks breathing slowly with seismic motion
+          const r1 = 1 - Math.abs(Math.sin(u * Math.PI * 3.4 * l.freq + t * l.speed + l.phase));
+          const r2 = 1 - Math.abs(Math.sin(u * Math.PI * 6.8 * l.freq - t * l.speed * 0.65 + l.phase * 1.5));
+          const heave = Math.sin(t * 1.15 + u * 5.0 + l.phase) * 0.08;
+          return 0.34 + cornerBlend + r1 * 0.42 + r2 * 0.26 + heave;
+        },
+        l.stops,
+        'source-over',
+        l.vein,
+      );
+    }
+  }
+
+  // Floating golden amber dust motes & levitating mineral shards drifting gently upward
+  ctx.save();
+  ctx.globalCompositeOperation = isStatic ? 'source-over' : 'lighter';
+  const dustReach = minDim * (0.16 + p * 0.34);
+  for (let i = 0; i < FLUID_MOTES.length; i++) {
+    const m = FLUID_MOTES[i];
+    const life = (m.v + t * m.speed * 0.26) % 1;
+    const fade = Math.sin(life * Math.PI);
+    const sway = Math.sin(t * 1.1 + m.phase) * 14;
+    let x = 0;
+    let y = 0;
+    if (m.edge === 0) {
+      x = m.u * w + sway;
+      y = h - life * dustReach * 1.12;
+    } else if (m.edge === 1) {
+      x = life * dustReach * 0.9;
+      y = m.u * h - life * 40;
+    } else if (m.edge === 2) {
+      x = w - life * dustReach * 0.9;
+      y = m.u * h - life * 40;
+    } else {
+      x = m.u * w + sway * 0.7;
+      y = life * dustReach * 0.65;
+    }
+    const r = m.size * 0.65 * (0.65 + p * 0.45);
+    const a = fade * m.alpha * (0.35 + p * 0.62) * (isStatic ? 0.78 : 0.95);
+    if (a < 0.02) continue;
+
+    // Warm mineral aura + tiny rotated diamond facet
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4);
+    g.addColorStop(0, `rgba(254, 240, 138, ${(a * 0.85).toFixed(3)})`);
+    g.addColorStop(0.5, `rgba(217, 119, 6, ${(a * 0.45).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(120, 53, 15, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(m.phase + t * 0.8 * (i % 2 === 0 ? 1 : -1));
+    ctx.fillStyle = `rgba(254, 249, 195, ${(a * 0.9).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.75);
+    ctx.lineTo(r * 0.5, 0);
+    ctx.lineTo(0, r * 0.75);
+    ctx.lineTo(-r * 0.5, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function renderFluidAir(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+  p: number,
+  unlock: number,
+  isStatic: boolean,
+): void {
+  const minDim = Math.min(w, h);
+  const reachScale = (0.14 + p * 0.34) * (1 + unlock * 0.08);
+  const comp: GlobalCompositeOperation = isStatic ? 'source-over' : 'screen';
+  const alphaBoost = isStatic ? 0.68 : 0.9;
+
+  // Soft misty atmospheric breeze curtains blending seamlessly around all 4 edges
+  const mistLayers = [
+    {
+      reachMult: 1.14,
+      speed: 2.2,
+      freq: 0.85,
+      phase: 0.0,
+      stops: [
+        [0, `rgba(15, 118, 110, ${(0.72 * alphaBoost).toFixed(3)})`],
+        [0.48, `rgba(20, 184, 166, ${(0.42 * alphaBoost).toFixed(3)})`],
+        [0.84, `rgba(94, 234, 212, ${(0.14 * alphaBoost).toFixed(3)})`],
+        [1, 'rgba(94, 234, 212, 0)'],
+      ] as const,
+    },
+    {
+      reachMult: 0.78,
+      speed: 3.15,
+      freq: 1.45,
+      phase: 2.4,
+      stops: [
+        [0, `rgba(45, 212, 191, ${(0.58 * alphaBoost).toFixed(3)})`],
+        [0.52, `rgba(153, 246, 228, ${(0.3 * alphaBoost).toFixed(3)})`],
+        [0.9, `rgba(240, 253, 250, ${(0.12 * alphaBoost).toFixed(3)})`],
+        [1, 'rgba(240, 253, 250, 0)'],
+      ] as const,
+    },
+  ];
+
+  const edges: Array<{ edge: 'bottom' | 'left' | 'right' | 'top'; span: number; weight: number }> = [
+    { edge: 'bottom', span: h, weight: 1.02 },
+    { edge: 'left', span: w, weight: 0.98 },
+    { edge: 'right', span: w, weight: 0.98 },
+    { edge: 'top', span: h, weight: 0.82 },
+  ];
+
+  for (const l of mistLayers) {
+    for (const e of edges) {
+      const maxReach = Math.min(e.span * 0.42, minDim * reachScale * e.weight * l.reachMult);
+      const dir = e.edge === 'right' || e.edge === 'top' ? -1 : 1;
+      drawBorderCurtain(
+        ctx,
+        w,
+        h,
+        e.edge,
+        maxReach,
+        36,
+        (u) => {
+          const cornerBlend = 0.22 * Math.pow(Math.abs(u * 2 - 1), 1.6);
+          const s1 = Math.sin(u * Math.PI * 3.2 * l.freq - t * l.speed * dir + l.phase);
+          const s2 = Math.sin(u * Math.PI * 6.5 * l.freq - t * (l.speed * 1.4) * dir + l.phase * 1.6);
+          return 0.32 + cornerBlend + (0.5 + 0.5 * (s1 * 0.65 + s2 * 0.35)) * 0.6;
+        },
+        l.stops,
+        comp,
+      );
+    }
+  }
+
+  // Sweeping aerodynamic wind ribbons & curling vortex slipstreams flowing seamlessly around the perimeter
+  ctx.save();
+  ctx.globalCompositeOperation = comp;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const rxBase = w * (0.48 - p * 0.14);
+  const ryBase = h * (0.48 - p * 0.14);
+  const streamCount = 16;
+
+  for (let i = 0; i < streamCount; i++) {
+    const band = (i % 4) / 3; // 0 (outer border) -> 1 (encroaching inner slipstream)
+    const dir = i % 2 === 0 ? 1 : -1;
+    const speed = (0.42 + (i % 5) * 0.12) * dir;
+    const headAngle = t * speed + (i / streamCount) * Math.PI * 2;
+    const arcLen = 0.72 + (i % 3) * 0.28 + p * 0.32;
+    const segs = 22;
+
+    const rx = rxBase + (0.5 - band) * w * (0.14 + p * 0.12);
+    const ry = ryBase + (0.5 - band) * h * (0.14 + p * 0.12);
+    const curlAmp = (10 + p * 22) * (0.6 + band * 0.5);
+
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (let s = 0; s <= segs; s++) {
+      const f = s / segs;
+      const ang = headAngle - dir * f * arcLen;
+      const wave = Math.sin(ang * 3 + t * 2.6 + i) * curlAmp;
+      // Add subtle curling tail hook at the very tip
+      const curl = f > 0.78 ? Math.sin((f - 0.78) * 14) * 14 * (f - 0.78) * 4 : 0;
+      xs.push(cx + Math.cos(ang) * (rx + wave + curl));
+      ys.push(cy + Math.sin(ang) * (ry + wave * 0.85 - curl));
+    }
+
+    const grad = ctx.createLinearGradient(xs[0], ys[0], xs[segs], ys[segs]);
+    const peakA = (0.28 + p * 0.52) * (isStatic ? 0.75 : 0.92);
+    const mainRgb = isStatic ? '13, 148, 136' : i % 3 === 0 ? '240, 253, 250' : '94, 234, 212';
+    grad.addColorStop(0, `rgba(${mainRgb}, 0)`);
+    grad.addColorStop(0.28, `rgba(${mainRgb}, ${(peakA * 0.95).toFixed(3)})`);
+    grad.addColorStop(0.68, `rgba(45, 212, 191, ${(peakA * 0.55).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(20, 184, 166, 0)`);
+
+    ctx.beginPath();
+    ctx.moveTo(xs[0], ys[0]);
+    for (let s = 0; s < segs; s++) {
+      const mx = (xs[s] + xs[s + 1]) * 0.5;
+      const my = (ys[s] + ys[s + 1]) * 0.5;
+      ctx.quadraticCurveTo(xs[s], ys[s], mx, my);
+    }
+    ctx.lineTo(xs[segs], ys[segs]);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = (2.2 + (i % 3) * 1.6) * (0.7 + p * 0.55);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  // Fast-gliding translucent wind wisps curving gracefully along the borders
+  for (let i = 0; i < 28; i++) {
+    const m = FLUID_MOTES[i];
+    const ang = t * (0.55 + m.speed) * (i % 2 === 0 ? 1 : -1) + m.phase * 2;
+    const radScale = 0.76 + (1 - p * 0.28) * 0.24 + m.u * 0.14;
+    const x = cx + Math.cos(ang) * (w * 0.46 * radScale);
+    const y = cy + Math.sin(ang) * (h * 0.46 * radScale);
+    const tx = -Math.sin(ang) * (18 + m.size * 3.5);
+    const ty = Math.cos(ang) * (18 + m.size * 3.5);
+    const a = (0.22 + p * 0.45) * (0.5 + 0.5 * Math.sin(t * 3 + m.phase)) * (isStatic ? 0.75 : 1);
+    const g = ctx.createLinearGradient(x - tx, y - ty, x + tx, y + ty);
+    g.addColorStop(0, 'rgba(240, 253, 250, 0)');
+    g.addColorStop(0.5, `rgba(204, 251, 241, ${a.toFixed(3)})`);
+    g.addColorStop(1, 'rgba(94, 234, 212, 0)');
+    ctx.strokeStyle = g;
+    ctx.lineWidth = 1.6 + m.hueShift * 1.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - tx, y - ty);
+    ctx.lineTo(x + tx, y + ty);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+const ElementalBorderBackdrop: React.FC<{
+  element: ElementId;
+  progress: number;
+  isUnlocked: boolean;
+  isStatic: boolean;
+  compact: boolean;
+}> = React.memo(({ element, progress, isUnlocked, isStatic }) => {
+  const vis = ELEMENT_VISUALS[element];
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stateRef = useRef({
+    element,
+    targetProgress: progress,
+    smoothProgress: Math.min(progress, 0.08),
+    isUnlocked,
+    smoothUnlock: isUnlocked ? 1 : 0,
+    isStatic,
+  });
+
+  stateRef.current.element = element;
+  stateRef.current.targetProgress = progress;
+  stateRef.current.isUnlocked = isUnlocked;
+  stateRef.current.isStatic = isStatic;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let width = 1;
+    let height = 1;
+    let dpr = 1;
+
+    const syncSize = () => {
+      const rect = canvas.getBoundingClientRect();
+      width = Math.max(1, Math.round(rect.width || window.innerWidth));
+      height = Math.max(1, Math.round(rect.height || window.innerHeight));
+      dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const pw = Math.max(1, Math.round(width * dpr));
+      const ph = Math.max(1, Math.round(height * dpr));
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
+      }
+    };
+
+    syncSize();
+    window.addEventListener('resize', syncSize);
+
+    const drawFrame = (tSec: number) => {
+      const st = stateRef.current;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const p = st.smoothProgress;
+      if (p <= 0.005) return;
+
+      if (st.element === 'FIRE') {
+        renderFluidFire(ctx, width, height, tSec, p, st.smoothUnlock, st.isStatic);
+      } else if (st.element === 'WATER') {
+        renderFluidWater(ctx, width, height, tSec, p, st.smoothUnlock, st.isStatic);
+      } else if (st.element === 'EARTH') {
+        renderFluidEarth(ctx, width, height, tSec, p, st.smoothUnlock, st.isStatic);
+      } else {
+        renderFluidAir(ctx, width, height, tSec, p, st.smoothUnlock, st.isStatic);
+      }
+    };
+
+    if (prefersReducedMotion) {
+      stateRef.current.smoothProgress = stateRef.current.targetProgress;
+      stateRef.current.smoothUnlock = stateRef.current.isUnlocked ? 1 : 0;
+      drawFrame(1.2);
+      return () => {
+        window.removeEventListener('resize', syncSize);
+      };
+    }
+
+    let rafId = 0;
+    const startMs = performance.now();
+    let prevMs = startMs;
+
+    const tick = (nowMs: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (nowMs - prevMs) / 1000));
+      prevMs = nowMs;
+      const st = stateRef.current;
+      const lerpP = 1 - Math.exp(-5.4 * dt);
+      st.smoothProgress += (st.targetProgress - st.smoothProgress) * lerpP;
+      const targetU = st.isUnlocked ? 1 : 0;
+      st.smoothUnlock += (targetU - st.smoothUnlock) * (1 - Math.exp(-4.2 * dt));
+
+      drawFrame((nowMs - startMs) / 1000);
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', syncSize);
+    };
+  }, []);
+
+  // Re-render static blended frame on state changes when user prefers reduced motion
+  useEffect(() => {
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!prefersReducedMotion) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const rect = canvas.getBoundingClientRect();
+    const width = Math.max(1, Math.round(rect.width || window.innerWidth));
+    const height = Math.max(1, Math.round(rect.height || window.innerHeight));
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (progress <= 0.005) return;
+    const unlock = isUnlocked ? 1 : 0;
+    if (element === 'FIRE') {
+      renderFluidFire(ctx, width, height, 1.2, progress, unlock, isStatic);
+    } else if (element === 'WATER') {
+      renderFluidWater(ctx, width, height, 1.2, progress, unlock, isStatic);
+    } else if (element === 'EARTH') {
+      renderFluidEarth(ctx, width, height, 1.2, progress, unlock, isStatic);
+    } else {
+      renderFluidAir(ctx, width, height, 1.2, progress, unlock, isStatic);
+    }
+  }, [element, isStatic, isUnlocked, progress]);
+
+  // Soft seamless edge aura vignette that fuses the perimeter into the fluid canvas
+  const edgeAlpha = Math.min(0.64, 0.14 + progress * 0.5);
+  const edgeGlow =
+    element === 'FIRE'
+      ? isStatic
+        ? `rgba(234, 88, 12, ${(edgeAlpha * 0.55).toFixed(3)})`
+        : `rgba(220, 38, 38, ${(edgeAlpha * 0.85).toFixed(3)})`
+      : element === 'WATER'
+        ? isStatic
+          ? `rgba(14, 165, 233, ${(edgeAlpha * 0.52).toFixed(3)})`
+          : `rgba(29, 78, 216, ${(edgeAlpha * 0.85).toFixed(3)})`
+        : element === 'EARTH'
+          ? isStatic
+            ? `rgba(161, 98, 7, ${(edgeAlpha * 0.52).toFixed(3)})`
+            : `rgba(120, 53, 15, ${(edgeAlpha * 0.86).toFixed(3)})`
+          : isStatic
+            ? `rgba(13, 148, 136, ${(edgeAlpha * 0.5).toFixed(3)})`
+            : `rgba(15, 118, 110, ${(edgeAlpha * 0.82).toFixed(3)})`;
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-[2] overflow-hidden"
+    >
+      {/* Seamless inward-breathing perimeter glow */}
+      <div
+        className="absolute inset-0 transition-opacity duration-300"
+        style={{
+          background: `radial-gradient(ellipse at 50% 50%, transparent ${Math.max(
+            26,
+            66 - progress * 34,
+          ).toFixed(1)}%, ${edgeGlow} 100%)`,
+          boxShadow: isUnlocked
+            ? `inset 0 0 72px ${vis.secondaryColor}`
+            : `inset 0 0 ${Math.round(20 + progress * 42)}px ${vis.primaryColor}`,
+        }}
+      />
+
+      {/* Full-viewport seamless fluid Canvas 2D elemental simulation */}
+      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />
+    </div>
+  );
+});
 
 export interface CardPlaySceneProps {
   data: PhenoFlashData | null;
@@ -58,550 +977,6 @@ const BURST_RAYS = Array.from({ length: 24 }, (_, idx) => {
     width: idx % 2 === 0 ? 3.2 : 1.9,
   };
 });
-
-interface ElementFormationNode {
-  id: number;
-  leftPct: number;
-  bottomPct: number;
-  threshold: number;
-  sizePx: number;
-  variant: 0 | 1 | 2;
-  flip: boolean;
-  swaySec: number;
-  swayDelaySec: number;
-  zLayer: 0 | 1 | 2;
-}
-
-/**
- * 42 deterministic formation coordinates fanning organically from the bottom & outer borders
- * inward and upward across the full viewport until the entire background around the Card Stand
- * is densely packed with roaring flames / crashing waves / erupting rock spires / swirling cyclones.
- */
-const ELEMENT_FORMATIONS: ElementFormationNode[] = [
-  // Wave 1 (0.02..0.24): Bottom edge & lower corners ignite/form first
-  { id: 0, leftPct: 6, bottomPct: -4, threshold: 0.02, sizePx: 148, variant: 0, flip: false, swaySec: 1.05, swayDelaySec: -0.2, zLayer: 1 },
-  { id: 1, leftPct: 94, bottomPct: -4, threshold: 0.04, sizePx: 152, variant: 1, flip: true, swaySec: 1.18, swayDelaySec: -0.6, zLayer: 1 },
-  { id: 2, leftPct: 22, bottomPct: -6, threshold: 0.07, sizePx: 168, variant: 2, flip: false, swaySec: 1.12, swayDelaySec: -0.4, zLayer: 2 },
-  { id: 3, leftPct: 78, bottomPct: -6, threshold: 0.1, sizePx: 164, variant: 0, flip: true, swaySec: 1.24, swayDelaySec: -0.8, zLayer: 2 },
-  { id: 4, leftPct: 50, bottomPct: -7, threshold: 0.13, sizePx: 184, variant: 1, flip: false, swaySec: 1.08, swayDelaySec: -0.1, zLayer: 1 },
-  { id: 5, leftPct: 36, bottomPct: -4, threshold: 0.16, sizePx: 156, variant: 0, flip: true, swaySec: 1.3, swayDelaySec: -0.5, zLayer: 2 },
-  { id: 6, leftPct: 64, bottomPct: -4, threshold: 0.19, sizePx: 158, variant: 2, flip: false, swaySec: 1.16, swayDelaySec: -0.9, zLayer: 2 },
-  { id: 7, leftPct: 0, bottomPct: 8, threshold: 0.22, sizePx: 144, variant: 1, flip: false, swaySec: 1.02, swayDelaySec: -0.3, zLayer: 1 },
-  { id: 8, leftPct: 100, bottomPct: 8, threshold: 0.24, sizePx: 146, variant: 2, flip: true, swaySec: 1.22, swayDelaySec: -0.7, zLayer: 1 },
-
-  // Wave 2 (0.27..0.52): Lower-mid flanks & rising plumes climbing up both sides
-  { id: 9, leftPct: 13, bottomPct: 14, threshold: 0.27, sizePx: 174, variant: 2, flip: false, swaySec: 1.2, swayDelaySec: -0.4, zLayer: 0 },
-  { id: 10, leftPct: 87, bottomPct: 14, threshold: 0.3, sizePx: 176, variant: 0, flip: true, swaySec: 1.14, swayDelaySec: -0.85, zLayer: 0 },
-  { id: 11, leftPct: 4, bottomPct: 26, threshold: 0.33, sizePx: 160, variant: 0, flip: false, swaySec: 1.08, swayDelaySec: -0.15, zLayer: 1 },
-  { id: 12, leftPct: 96, bottomPct: 26, threshold: 0.36, sizePx: 162, variant: 1, flip: true, swaySec: 1.28, swayDelaySec: -0.55, zLayer: 1 },
-  { id: 13, leftPct: 27, bottomPct: 18, threshold: 0.39, sizePx: 186, variant: 1, flip: true, swaySec: 1.18, swayDelaySec: -0.95, zLayer: 0 },
-  { id: 14, leftPct: 73, bottomPct: 18, threshold: 0.42, sizePx: 182, variant: 2, flip: false, swaySec: 1.06, swayDelaySec: -0.35, zLayer: 0 },
-  { id: 15, leftPct: 17, bottomPct: 34, threshold: 0.45, sizePx: 166, variant: 0, flip: true, swaySec: 1.26, swayDelaySec: -0.7, zLayer: 1 },
-  { id: 16, leftPct: 83, bottomPct: 34, threshold: 0.48, sizePx: 168, variant: 2, flip: false, swaySec: 1.11, swayDelaySec: -0.2, zLayer: 1 },
-  { id: 17, leftPct: 50, bottomPct: 16, threshold: 0.5, sizePx: 196, variant: 0, flip: false, swaySec: 1.22, swayDelaySec: -0.6, zLayer: 0 },
-  { id: 18, leftPct: 2, bottomPct: 44, threshold: 0.52, sizePx: 154, variant: 2, flip: false, swaySec: 1.04, swayDelaySec: -0.45, zLayer: 2 },
-
-  // Wave 3 (0.55..0.77): Mid-upper flanks, wide blooms & central horizon surge
-  { id: 19, leftPct: 98, bottomPct: 44, threshold: 0.55, sizePx: 156, variant: 0, flip: true, swaySec: 1.19, swayDelaySec: -0.8, zLayer: 2 },
-  { id: 20, leftPct: 11, bottomPct: 52, threshold: 0.57, sizePx: 178, variant: 1, flip: false, swaySec: 1.13, swayDelaySec: -0.1, zLayer: 1 },
-  { id: 21, leftPct: 89, bottomPct: 52, threshold: 0.6, sizePx: 180, variant: 1, flip: true, swaySec: 1.27, swayDelaySec: -0.5, zLayer: 1 },
-  { id: 22, leftPct: 28, bottomPct: 42, threshold: 0.62, sizePx: 192, variant: 2, flip: false, swaySec: 1.09, swayDelaySec: -0.9, zLayer: 0 },
-  { id: 23, leftPct: 72, bottomPct: 42, threshold: 0.65, sizePx: 190, variant: 0, flip: true, swaySec: 1.21, swayDelaySec: -0.3, zLayer: 0 },
-  { id: 24, leftPct: 5, bottomPct: 64, threshold: 0.67, sizePx: 164, variant: 0, flip: true, swaySec: 1.15, swayDelaySec: -0.65, zLayer: 1 },
-  { id: 25, leftPct: 95, bottomPct: 64, threshold: 0.7, sizePx: 166, variant: 2, flip: false, swaySec: 1.07, swayDelaySec: -0.25, zLayer: 1 },
-  { id: 26, leftPct: 20, bottomPct: 66, threshold: 0.72, sizePx: 184, variant: 1, flip: false, swaySec: 1.25, swayDelaySec: -0.75, zLayer: 0 },
-  { id: 27, leftPct: 80, bottomPct: 66, threshold: 0.75, sizePx: 184, variant: 0, flip: true, swaySec: 1.12, swayDelaySec: -0.4, zLayer: 0 },
-  { id: 28, leftPct: 50, bottomPct: 46, threshold: 0.77, sizePx: 210, variant: 1, flip: true, swaySec: 1.18, swayDelaySec: -0.85, zLayer: 0 },
-
-  // Wave 4 (0.79..0.97): Upper canopy, top corners & final dense engulfing surge!
-  { id: 29, leftPct: 36, bottomPct: 62, threshold: 0.79, sizePx: 194, variant: 0, flip: false, swaySec: 1.08, swayDelaySec: -0.2, zLayer: 0 },
-  { id: 30, leftPct: 64, bottomPct: 62, threshold: 0.81, sizePx: 194, variant: 2, flip: true, swaySec: 1.23, swayDelaySec: -0.6, zLayer: 0 },
-  { id: 31, leftPct: 8, bottomPct: 80, threshold: 0.83, sizePx: 170, variant: 2, flip: false, swaySec: 1.14, swayDelaySec: -0.35, zLayer: 1 },
-  { id: 32, leftPct: 92, bottomPct: 80, threshold: 0.85, sizePx: 172, variant: 1, flip: true, swaySec: 1.26, swayDelaySec: -0.75, zLayer: 1 },
-  { id: 33, leftPct: 26, bottomPct: 82, threshold: 0.87, sizePx: 186, variant: 0, flip: true, swaySec: 1.1, swayDelaySec: -0.15, zLayer: 1 },
-  { id: 34, leftPct: 74, bottomPct: 82, threshold: 0.89, sizePx: 186, variant: 2, flip: false, swaySec: 1.2, swayDelaySec: -0.55, zLayer: 1 },
-  { id: 35, leftPct: 42, bottomPct: 78, threshold: 0.91, sizePx: 196, variant: 1, flip: false, swaySec: 1.06, swayDelaySec: -0.9, zLayer: 0 },
-  { id: 36, leftPct: 58, bottomPct: 78, threshold: 0.93, sizePx: 196, variant: 0, flip: true, swaySec: 1.17, swayDelaySec: -0.3, zLayer: 0 },
-  { id: 37, leftPct: 50, bottomPct: 86, threshold: 0.94, sizePx: 190, variant: 2, flip: false, swaySec: 1.12, swayDelaySec: -0.65, zLayer: 1 },
-  { id: 38, leftPct: 16, bottomPct: 92, threshold: 0.95, sizePx: 168, variant: 1, flip: true, swaySec: 1.24, swayDelaySec: -0.45, zLayer: 2 },
-  { id: 39, leftPct: 84, bottomPct: 92, threshold: 0.96, sizePx: 168, variant: 0, flip: false, swaySec: 1.09, swayDelaySec: -0.8, zLayer: 2 },
-  { id: 40, leftPct: 34, bottomPct: 92, threshold: 0.97, sizePx: 172, variant: 2, flip: false, swaySec: 1.16, swayDelaySec: -0.2, zLayer: 2 },
-  { id: 41, leftPct: 66, bottomPct: 92, threshold: 0.98, sizePx: 172, variant: 1, flip: true, swaySec: 1.21, swayDelaySec: -0.5, zLayer: 2 },
-];
-
-const AMBIENT_MOTES = Array.from({ length: 16 }, (_, i) => ({
-  leftPct: (i * 6.4 + 3) % 94,
-  bottomPct: (i * 15) % 62,
-  sizePx: 5 + (i % 3) * 3,
-  delaySec: -((i * 0.33) % 2.0),
-  durationSec: 1.45 + (i % 4) * 0.32,
-  driftPx: (i % 2 === 0 ? 1 : -1) * (12 + (i % 3) * 10),
-  threshold: 0.08 + (i / 16) * 0.8,
-}));
-
-/** Multi-layered stylized SVG artwork for each forming elemental cluster (3 silhouettes per element). */
-const ElementFormationSvg: React.FC<{ element: ElementId; variant: 0 | 1 | 2 }> = ({
-  element,
-  variant,
-}) => {
-  if (element === 'FIRE') {
-    if (variant === 0) {
-      // Classic towering forked roaring flame
-      return (
-        <svg viewBox="0 0 120 140" className="w-full h-full block overflow-visible">
-          <path
-            d="M60,6 C76,26 98,42 94,76 C104,64 111,50 107,38 C119,62 114,98 96,118 C82,134 38,136 22,116 C6,96 4,62 18,40 C16,56 22,68 30,74 C24,44 44,24 60,6 Z"
-            fill="#dc2626"
-            stroke="#450a0a"
-            strokeWidth="3"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M60,26 C74,44 86,58 84,86 C92,76 96,66 94,58 C102,78 96,104 82,118 C68,128 44,128 34,114 C20,98 22,72 34,56 C34,68 39,76 44,80 C40,56 49,38 60,26 Z"
-            fill="#f97316"
-          />
-          <path
-            d="M60,52 C70,66 77,78 75,98 C72,114 48,116 43,98 C40,82 49,66 60,52 Z"
-            fill="#facc15"
-          />
-          <path
-            d="M60,76 C66,86 68,96 65,106 C62,112 55,112 53,105 C50,96 54,86 60,76 Z"
-            fill="#fef9c3"
-          />
-          <circle cx="32" cy="24" r="3.5" fill="#fde047" />
-          <circle cx="90" cy="20" r="2.8" fill="#fb923c" />
-        </svg>
-      );
-    }
-    if (variant === 1) {
-      // Swept leaning wildfire blaze with twin tongues
-      return (
-        <svg viewBox="0 0 120 140" className="w-full h-full block overflow-visible">
-          <path
-            d="M44,10 C64,22 76,46 72,72 C84,54 94,34 94,18 C110,44 114,82 98,110 C82,134 34,136 18,112 C4,90 10,52 28,32 C26,48 30,58 36,64 C32,42 36,24 44,10 Z"
-            fill="#b91c1c"
-            stroke="#450a0a"
-            strokeWidth="3"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M48,30 C64,44 70,64 68,84 C78,70 86,54 88,42 C98,66 96,96 82,114 C68,128 38,126 28,108 C18,88 26,60 40,46 C40,56 42,64 46,70 C42,54 44,40 48,30 Z"
-            fill="#fb923c"
-          />
-          <path
-            d="M56,56 C68,68 76,82 74,100 C70,116 44,118 39,102 C35,86 44,68 56,56 Z"
-            fill="#fde047"
-          />
-          <path
-            d="M58,80 C64,88 66,98 63,108 C59,113 52,112 50,105 C48,96 52,88 58,80 Z"
-            fill="#ffffff"
-          />
-          <circle cx="72" cy="14" r="3" fill="#fef08a" />
-        </svg>
-      );
-    }
-    // Wide roaring campfire cluster with triple licks
-    return (
-      <svg viewBox="0 0 120 140" className="w-full h-full block overflow-visible">
-        <path
-          d="M28,28 C40,42 44,58 42,74 C48,48 56,22 64,8 C74,28 80,52 78,74 C86,58 94,42 98,26 C112,54 114,94 96,118 C78,136 42,136 22,118 C6,96 8,56 28,28 Z"
-          fill="#dc2626"
-          stroke="#450a0a"
-          strokeWidth="3"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M36,48 C44,58 48,70 48,82 C54,60 60,40 64,28 C72,46 76,66 76,84 C82,70 88,58 92,48 C100,72 98,100 84,116 C68,128 48,128 34,114 C20,98 22,70 36,48 Z"
-          fill="#f97316"
-        />
-        <path
-          d="M62,56 C72,70 80,84 78,102 C74,118 46,118 42,102 C40,84 50,70 62,56 Z"
-          fill="#facc15"
-        />
-        <path
-          d="M61,80 C66,88 69,98 66,108 C62,114 55,114 53,106 C51,98 55,88 61,80 Z"
-          fill="#fef9c3"
-        />
-      </svg>
-    );
-  }
-
-  if (element === 'WATER') {
-    if (variant === 0) {
-      // Curling Hokusai-style ocean wave crest
-      return (
-        <svg viewBox="0 0 130 130" className="w-full h-full block overflow-visible">
-          <path
-            d="M8,118 C12,68 38,24 82,22 C108,20 120,38 114,58 C109,72 92,76 82,66 C74,58 80,46 90,46 C80,38 62,46 58,66 C54,84 72,96 98,94 C112,92 120,104 122,118 Z"
-            fill="#0284c7"
-            stroke="#082f49"
-            strokeWidth="3"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M22,114 C28,74 48,38 82,34 C96,32 106,40 104,50 C96,42 74,40 62,56 C50,72 56,96 86,102 C100,104 110,110 112,116 Z"
-            fill="#38bdf8"
-          />
-          <path
-            d="M72,22 C88,16 106,20 116,34 C122,42 122,56 112,64 C116,50 110,36 96,32 C84,28 74,30 66,34 Z"
-            fill="#e0f2fe"
-          />
-          <circle cx="118" cy="24" r="5" fill="#f0f9ff" />
-          <circle cx="104" cy="14" r="3.5" fill="#bae6fd" />
-          <circle cx="52" cy="24" r="4" fill="#e0f2fe" />
-        </svg>
-      );
-    }
-    if (variant === 1) {
-      // Surging geyser splash plume
-      return (
-        <svg viewBox="0 0 130 130" className="w-full h-full block overflow-visible">
-          <path
-            d="M24,120 C20,88 12,68 24,46 C32,58 38,66 44,72 C42,42 52,18 66,10 C80,22 88,46 84,72 C92,62 98,52 106,42 C116,66 112,94 102,120 Z"
-            fill="#0369a1"
-            stroke="#082f49"
-            strokeWidth="3"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M36,118 C34,92 32,74 42,60 C46,70 50,76 54,80 C54,54 60,34 66,24 C74,38 78,56 76,80 C82,72 86,64 92,58 C98,78 96,98 90,118 Z"
-            fill="#0ea5e9"
-          />
-          <path
-            d="M54,116 C52,92 56,64 66,44 C74,64 78,92 76,116 Z"
-            fill="#7dd3fc"
-          />
-          <circle cx="66" cy="14" r="5" fill="#ffffff" />
-          <circle cx="34" cy="34" r="4.2" fill="#e0f2fe" />
-          <circle cx="98" cy="30" r="4" fill="#e0f2fe" />
-        </svg>
-      );
-    }
-    // Rolling double-crest tide swell
-    return (
-      <svg viewBox="0 0 130 130" className="w-full h-full block overflow-visible">
-        <path
-          d="M6,120 C8,76 26,46 52,44 C70,42 78,58 70,70 C80,50 96,38 112,48 C124,56 126,90 124,120 Z"
-          fill="#0284c7"
-          stroke="#082f49"
-          strokeWidth="3"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M18,118 C22,82 36,58 54,56 C64,56 68,66 64,76 C76,62 94,54 108,64 C116,72 116,96 114,118 Z"
-          fill="#38bdf8"
-        />
-        <path
-          d="M28,50 C42,40 60,40 70,52 C60,48 44,48 34,58 Z"
-          fill="#f0f9ff"
-        />
-        <path
-          d="M84,48 C96,38 112,40 120,52 C110,48 98,48 90,56 Z"
-          fill="#f0f9ff"
-        />
-        <circle cx="76" cy="34" r="4" fill="#e0f2fe" />
-      </svg>
-    );
-  }
-
-  if (element === 'EARTH') {
-    if (variant === 0) {
-      // Jagged faceted basalt spire cluster
-      return (
-        <svg viewBox="0 0 130 140" className="w-full h-full block overflow-visible">
-          <polygon
-            points="14,132 30,52 50,74 68,12 92,66 108,46 122,132"
-            fill="#78350f"
-            stroke="#291203"
-            strokeWidth="3.2"
-            strokeLinejoin="miter"
-          />
-          <polygon points="68,12 92,66 78,132 58,132" fill="#b45309" />
-          <polygon points="68,12 50,74 58,132 68,86" fill="#d97706" />
-          <polygon points="30,52 50,74 44,132 22,132" fill="#92400e" />
-          <polygon points="108,46 122,132 96,132 92,66" fill="#d97706" />
-          <polygon points="68,12 74,48 64,62 60,42" fill="#fbbf24" />
-          <polygon points="18,38 26,34 24,44" fill="#f59e0b" stroke="#291203" strokeWidth="1.5" />
-          <polygon points="106,26 114,32 104,36" fill="#fde68a" stroke="#291203" strokeWidth="1.5" />
-        </svg>
-      );
-    }
-    if (variant === 1) {
-      // Heavy tilted monolith pillar with amber mineral vein
-      return (
-        <svg viewBox="0 0 130 140" className="w-full h-full block overflow-visible">
-          <polygon
-            points="16,132 28,36 62,14 96,42 114,132"
-            fill="#5c2a0c"
-            stroke="#291203"
-            strokeWidth="3.2"
-            strokeLinejoin="miter"
-          />
-          <polygon points="62,14 96,42 106,132 66,132" fill="#92400e" />
-          <polygon points="28,36 62,14 66,132 26,132" fill="#b45309" />
-          <polygon points="62,14 78,46 66,76 54,48" fill="#f59e0b" />
-          <polyline
-            points="64,28 54,58 72,82 60,114"
-            fill="none"
-            stroke="#fde68a"
-            strokeWidth="3.5"
-            strokeLinejoin="miter"
-          />
-          <polygon points="94,18 104,24 96,30" fill="#d97706" stroke="#291203" strokeWidth="1.5" />
-        </svg>
-      );
-    }
-    // Wide craggy boulder ridge
-    return (
-      <svg viewBox="0 0 130 140" className="w-full h-full block overflow-visible">
-        <polygon
-          points="6,132 20,66 44,44 68,62 88,30 114,62 126,132"
-          fill="#78350f"
-          stroke="#291203"
-          strokeWidth="3.2"
-          strokeLinejoin="miter"
-        />
-        <polygon points="44,44 68,62 64,132 24,132" fill="#b45309" />
-        <polygon points="88,30 114,62 118,132 72,132" fill="#d97706" />
-        <polygon points="88,30 96,64 78,80 74,56" fill="#fbbf24" />
-        <polygon points="44,44 54,68 38,84 32,62" fill="#f59e0b" />
-      </svg>
-    );
-  }
-
-  // AIR: Spiraling gale cyclones & sweeping wind ribbons
-  if (variant === 0) {
-    return (
-      <svg viewBox="0 0 140 130" className="w-full h-full block overflow-visible">
-        <path
-          d="M12,96 C38,108 82,102 104,76 C122,56 116,26 94,20 C74,14 58,30 62,48 C66,62 82,66 90,56 C96,48 92,38 84,38"
-          fill="none"
-          stroke="#0f766e"
-          strokeWidth="12"
-          strokeLinecap="round"
-        />
-        <path
-          d="M12,96 C38,108 82,102 104,76 C122,56 116,26 94,20 C74,14 58,30 62,48 C66,62 82,66 90,56 C96,48 92,38 84,38"
-          fill="none"
-          stroke="#2dd4bf"
-          strokeWidth="7"
-          strokeLinecap="round"
-        />
-        <path
-          d="M22,74 C44,82 72,74 86,58"
-          fill="none"
-          stroke="#ecfeff"
-          strokeWidth="4"
-          strokeLinecap="round"
-        />
-        <path
-          d="M28,112 C56,118 92,110 118,86"
-          fill="none"
-          stroke="#99f6e4"
-          strokeWidth="4.5"
-          strokeLinecap="round"
-        />
-        <circle cx="118" cy="36" r="4" fill="#ecfeff" />
-        <circle cx="34" cy="46" r="3.5" fill="#99f6e4" />
-      </svg>
-    );
-  }
-  if (variant === 1) {
-    return (
-      <svg viewBox="0 0 140 130" className="w-full h-full block overflow-visible">
-        <path
-          d="M18,104 C48,88 52,50 80,32 C100,20 124,30 124,52 C124,72 102,82 88,70 C78,62 82,48 94,48"
-          fill="none"
-          stroke="#115e59"
-          strokeWidth="11"
-          strokeLinecap="round"
-        />
-        <path
-          d="M18,104 C48,88 52,50 80,32 C100,20 124,30 124,52 C124,72 102,82 88,70 C78,62 82,48 94,48"
-          fill="none"
-          stroke="#5eead4"
-          strokeWidth="6"
-          strokeLinecap="round"
-        />
-        <path
-          d="M12,62 C36,56 48,32 72,18 C88,10 108,12 118,22"
-          fill="none"
-          stroke="#f0fdfa"
-          strokeWidth="4"
-          strokeLinecap="round"
-        />
-        <circle cx="24" cy="36" r="3.5" fill="#ecfeff" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 140 130" className="w-full h-full block overflow-visible">
-      <path
-        d="M24,116 C56,118 96,104 114,78 M14,88 C48,92 86,78 106,52 C116,38 108,20 92,20 C76,20 68,36 78,46 M18,58 C42,58 64,44 76,26"
-        fill="none"
-        stroke="#0f766e"
-        strokeWidth="10"
-        strokeLinecap="round"
-      />
-      <path
-        d="M24,116 C56,118 96,104 114,78 M14,88 C48,92 86,78 106,52 C116,38 108,20 92,20 C76,20 68,36 78,46 M18,58 C42,58 64,44 76,26"
-        fill="none"
-        stroke="#2dd4bf"
-        strokeWidth="5.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M36,102 C64,102 92,88 108,68"
-        fill="none"
-        stroke="#f0fdfa"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-};
-
-/**
- * Organic elemental background formation timer:
- * Actual stylized flames / waves / rock spires / wind cyclones progressively pop up and multiply
- * across the background as the lock timer counts down (0 -> 1 = completely filled & roaring!),
- * rendered behind the opaque Card Stand so the stand itself stays clean and untouched.
- */
-const ElementalBackdropEngulf: React.FC<{
-  element: ElementId;
-  fillRatio: number; // 0..1
-  isUnlocked: boolean;
-  isStatic: boolean;
-  visible: boolean;
-}> = ({ element, fillRatio, isUnlocked, isStatic, visible }) => {
-  if (!visible || fillRatio <= 0.005) return null;
-
-  const effectiveRatio = isUnlocked ? 1 : fillRatio;
-  const ambientTint =
-    element === 'FIRE'
-      ? isStatic
-        ? 'radial-gradient(circle at 50% 80%, rgba(251, 146, 60, 0.34), rgba(239, 68, 68, 0.24) 65%, rgba(254, 215, 170, 0.16) 100%)'
-        : 'radial-gradient(circle at 50% 82%, rgba(249, 115, 22, 0.42), rgba(153, 27, 27, 0.36) 62%, rgba(69, 10, 10, 0.42) 100%)'
-      : element === 'WATER'
-        ? isStatic
-          ? 'radial-gradient(circle at 50% 80%, rgba(56, 189, 248, 0.32), rgba(14, 165, 233, 0.24) 65%, rgba(224, 242, 254, 0.18) 100%)'
-          : 'radial-gradient(circle at 50% 82%, rgba(14, 165, 233, 0.4), rgba(3, 105, 161, 0.38) 62%, rgba(8, 47, 73, 0.44) 100%)'
-        : element === 'EARTH'
-          ? isStatic
-            ? 'radial-gradient(circle at 50% 80%, rgba(217, 119, 6, 0.28), rgba(146, 64, 14, 0.22) 65%, rgba(254, 243, 199, 0.16) 100%)'
-            : 'radial-gradient(circle at 50% 82%, rgba(180, 83, 9, 0.38), rgba(92, 42, 12, 0.4) 62%, rgba(41, 18, 3, 0.46) 100%)'
-          : isStatic
-            ? 'radial-gradient(circle at 50% 80%, rgba(45, 212, 191, 0.28), rgba(20, 184, 166, 0.22) 65%, rgba(204, 251, 241, 0.18) 100%)'
-            : 'radial-gradient(circle at 50% 82%, rgba(20, 184, 166, 0.38), rgba(15, 118, 110, 0.36) 62%, rgba(19, 78, 74, 0.42) 100%)';
-
-  const popClass =
-    element === 'EARTH'
-      ? 'animate-elem-rock-erupt'
-      : element === 'AIR'
-        ? 'animate-elem-wind-unfurl'
-        : 'animate-elem-form-pop';
-
-  const idleClass =
-    element === 'FIRE'
-      ? 'animate-elem-flame-flicker'
-      : element === 'WATER'
-        ? 'animate-elem-wave-swell'
-        : element === 'EARTH'
-          ? 'animate-elem-rock-settle'
-          : 'animate-elem-wind-swirl';
-
-  const moteColors: [string, string] =
-    element === 'FIRE'
-      ? ['#fef08a', '#fb923c']
-      : element === 'WATER'
-        ? ['#e0f2fe', '#7dd3fc']
-        : element === 'EARTH'
-          ? ['#fde68a', '#d97706']
-          : ['#ecfeff', '#5eead4'];
-
-  return (
-    <div
-      aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 z-0 overflow-hidden ${
-        isUnlocked ? 'animate-elem-ready-pulse' : ''
-      }`}
-    >
-      {/* Subtle atmospheric glow deepening behind the forming elements */}
-      <div
-        className="absolute inset-0 transition-opacity duration-300 ease-out"
-        style={{
-          background: ambientTint,
-          opacity: clamp(effectiveRatio * 0.95, 0, 0.95),
-        }}
-      />
-
-      {/* Individual actual flames / waves / rock spires / cyclones popping up & packing the BG */}
-      {ELEMENT_FORMATIONS.map((node) => {
-        if (effectiveRatio < node.threshold) return null;
-        return (
-          <div
-            key={node.id}
-            className="absolute"
-            style={{
-              left: `${node.leftPct}%`,
-              bottom: `${node.bottomPct}%`,
-              width: `${node.sizePx}px`,
-              height: `${Math.round(node.sizePx * 1.12)}px`,
-              zIndex: node.zLayer,
-              transform: `translateX(-50%) ${node.flip ? 'scaleX(-1)' : ''}`,
-            }}
-          >
-            <div className={`w-full h-full ${popClass}`}>
-              <div
-                className={`w-full h-full ${idleClass}`}
-                style={{
-                  animationDuration: `${node.swaySec}s`,
-                  animationDelay: `${node.swayDelaySec}s`,
-                  filter:
-                    element === 'FIRE'
-                      ? 'drop-shadow(0 0 12px rgba(249, 115, 22, 0.55))'
-                      : element === 'WATER'
-                        ? 'drop-shadow(0 0 10px rgba(56, 189, 248, 0.45))'
-                        : element === 'AIR'
-                          ? 'drop-shadow(0 0 10px rgba(45, 212, 191, 0.45))'
-                          : 'drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45))',
-                }}
-              >
-                <ElementFormationSvg element={element} variant={node.variant} />
-              </div>
-            </div>
-          </div>
-        );
-      })}
-
-      {/* Rising embers / spray droplets / gravel chips / wind motes */}
-      {AMBIENT_MOTES.map((m, idx) => {
-        if (effectiveRatio < m.threshold) return null;
-        return (
-          <div
-            key={idx}
-            className="animate-elem-particle-rise absolute border border-black/20"
-            style={
-              {
-                left: `${m.leftPct}%`,
-                bottom: `${m.bottomPct}%`,
-                width: `${m.sizePx}px`,
-                height: `${m.sizePx}px`,
-                zIndex: 4,
-                backgroundColor: idx % 2 === 0 ? moteColors[0] : moteColors[1],
-                borderRadius: element === 'WATER' ? '9999px' : '0px',
-                transform: element === 'EARTH' ? 'rotate(45deg)' : undefined,
-                animationDelay: `${m.delaySec}s`,
-                animationDuration: `${m.durationSec}s`,
-                '--drift-x': `${m.driftPx}px`,
-              } as React.CSSProperties
-            }
-          />
-        );
-      })}
-    </div>
-  );
-};
 
 export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   data,
@@ -714,7 +1089,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     };
   }, []);
 
-  // Timeline: entry (Normal card) -> lift (Normal card charges) -> slam-impact (Morph wipe -> Preview card + slam!) -> zoom-in -> preview-ready (Elemental background engulfs!)
+  // Timeline: entry (Normal card) -> lift (two halves of Preview card slide in from left & right) -> morph-hold -> slam-impact -> zoom-in -> preview-ready (with HudTimerBar)
   useEffect(() => {
     if (leaveTimerRef.current !== null) {
       window.clearTimeout(leaveTimerRef.current);
@@ -892,16 +1267,6 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     0,
     100,
   );
-  // Engulf ratio rises from 0 -> 1 as the lock ticks down so the elemental flow fills the whole background!
-  const lockEngulfRatio = data.shattered
-    ? 0
-    : stage === 'preview-ready'
-      ? isUnlocked
-        ? 1
-        : clamp(1 - timeProgressPct / 100, 0, 1)
-      : stage === 'zoom-in'
-        ? 0.04
-        : 0;
 
   // Free 360-degree pointer swipe handlers
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -969,13 +1334,28 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     setDragOffset({ x: 0, y: 0 });
   };
 
-  // Auto-fit the tabletop card stand + card cleanly to the live screen height
-  const sceneFitScale = clamp(
-    Math.min((viewportSize.h - 24) / 648, (viewportSize.w - 16) / 416),
-    0.42,
+  // Auto-fit the tabletop card stand + card cleanly below the top HudTimerBar
+  // Slightly zoom out in mobile landscape so the border elemental VFX and stand breathe cleanly
+  const isMobileLandscape = viewportSize.w > viewportSize.h && viewportSize.h <= 540;
+  const topReserve = isMobileLandscape ? 54 : 76;
+  const rawFitScale = clamp(
+    Math.min((viewportSize.h - topReserve) / 648, (viewportSize.w - 16) / 416),
+    0.38,
     1,
   );
+  const sceneFitScale = isMobileLandscape ? rawFitScale * 0.9 : rawFitScale;
   const effectiveTabletopScale = TABLETOP_SCALE * sceneFitScale;
+
+  // Border-to-center elemental backdrop progress: awakens at slam-impact and sweeps inward as lock timer counts down
+  const elementFillProgress = leaving
+    ? 0
+    : stage === 'entry' || stage === 'lift' || stage === 'morph-hold'
+      ? 0
+      : stage === 'slam-impact' || stage === 'shattered'
+        ? 0.14
+        : isUnlocked
+          ? 1
+          : clamp(0.16 + (1 - timeProgressPct / 100) * 0.84, 0.16, 1);
 
   // Dramatic 3D camera turn: steep side angle -> lift -> slam -> zoomed tabletop read
   let cameraTransform = `rotateX(62deg) rotateY(-32deg) rotateZ(16deg) translate3d(-22px, 42px, -70px) scale(${(
@@ -1001,7 +1381,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     ).toFixed(3)})`;
     cameraTransition = 'transform 440ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'shattered' || stage === 'zoom-in' || stage === 'preview-ready') {
-    cameraTransform = `rotateX(19deg) rotateY(-2.5deg) rotateZ(1deg) translate3d(0, 4px, 0px) scale(${effectiveTabletopScale.toFixed(
+    cameraTransform = `rotateX(19deg) rotateY(-2.5deg) rotateZ(1deg) translate3d(0, 22px, 0px) scale(${effectiveTabletopScale.toFixed(
       3,
     )})`;
     cameraTransition =
@@ -1108,7 +1488,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const statusLabel = leaving
     ? 'UNLEASHING…'
     : !isUnlocked
-      ? `CHARGING · ${displaySecondsLeft}S`
+      ? `LOCKED · ${displaySecondsLeft}S`
       : canDismiss
         ? 'SWIPE ANY DIRECTION TO UNLEASH'
         : `WAITING FOR ${casterWaitLabel} TO SWIPE…`;
@@ -1145,16 +1525,33 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
         }}
       />
 
-      {/* Elemental Engulfing Timer Layer: flows upward & engulfs 100% of the background EXCEPT the Card Stand! */}
-      <ElementalBackdropEngulf
-        element={data.element}
-        fillRatio={lockEngulfRatio}
-        isUnlocked={isUnlocked}
-        isStatic={isStatic}
-        visible={!leaving && !data.shattered && (stage === 'zoom-in' || stage === 'preview-ready')}
-      />
+      {/* Cinematic Border-to-Inward Elemental Backdrop (sits cleanly behind the opaque Card Stand!) */}
+      {!leaving && elementFillProgress > 0.01 && (
+        <ElementalBorderBackdrop
+          element={data.element}
+          progress={elementFillProgress}
+          isUnlocked={isUnlocked}
+          isStatic={isStatic}
+          compact={isMobileLandscape}
+        />
+      )}
 
-      {/* Tabletop Shake Wrapper (sits ABOVE the elemental backdrop so the Card Stand stays un-engulfed!) */}
+      {/* Proper Pixel-Hourglass Lock Timer Bar above the Card Stand */}
+      {showTableStatusTrack && !leaving && (
+        <div className="pointer-events-none fixed top-2.5 sm:top-4 mland:top-1.5 inset-x-0 z-30 flex justify-center px-3">
+          <div className="w-full max-w-[360px] mland:max-w-[260px]">
+            <HudTimerBar
+              pct={isUnlocked ? 100 : timeProgressPct}
+              label={isUnlocked ? 'READY' : `${(localRemainingMs / 1000).toFixed(1)}s`}
+              urgent={!isUnlocked && localRemainingMs <= 1200 && localRemainingMs > 0}
+              positive={isUnlocked}
+              compact={isMobileLandscape}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Tabletop Shake Wrapper */}
       <div
         key={`shake-${impactShakeKey}`}
         className={`pointer-events-none relative z-10 flex items-center justify-center w-full h-full ${
@@ -1407,46 +1804,74 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
               willChange: 'transform',
             }}
           >
-            {/* Front Face: Normal Draft Card slides out while Preview Card slides in from the other side (no light line!) */}
+            {/* Front Face: Normal Draft Card stays centered while Preview Card halves slide in from BOTH left & right sides to meet cleanly in the middle */}
             <div
               className={`relative ${showNormalDraftOverlay ? 'overflow-hidden' : ''}`}
               style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
             >
-              <div
-                className={
-                  showNormalDraftOverlay && isSideSlideMorphing
-                    ? 'animate-card-slide-in-from-side'
-                    : undefined
-                }
-                style={
-                  showNormalDraftOverlay && !isSideSlideMorphing
-                    ? { transform: 'translate3d(102%, 0, 0)' }
-                    : undefined
-                }
-              >
-                <PhenoPreviewCard
-                  data={data}
-                  tabletopMode
-                  showFooter={false}
-                  showProgressBar={false}
-                  style={{ opacity: stage === 'shattered' ? 0 : 1 }}
-                />
-              </div>
+              {/* Base layout-sizing unified Preview Card (invisible during the split slide morph so card dimensions never jump on slam!) */}
+              <PhenoPreviewCard
+                data={data}
+                tabletopMode
+                showFooter={false}
+                showProgressBar={false}
+                style={{ opacity: stage === 'shattered' || showNormalDraftOverlay ? 0 : 1 }}
+              />
 
-              {/* Normal Drafting Card face sliding cleanly off to the opposite side during lift */}
+              {/* Stationary Normal Drafting Card + Two-Sided Inward Sliding Preview Card Halves */}
               {showNormalDraftOverlay && (
-                <div
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute inset-0 z-20 ${
-                    isSideSlideMorphing ? 'animate-card-slide-out-to-side' : ''
-                  }`}
-                >
-                  <NormalDraftCardFace
-                    data={data}
-                    tabletopMode
-                    className="h-full"
-                  />
-                </div>
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-10"
+                  >
+                    <NormalDraftCardFace
+                      data={data}
+                      tabletopMode
+                      className="h-full"
+                    />
+                  </div>
+
+                  {/* Left Half of Preview Card sliding inward from the left edge */}
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 z-20 ${
+                      isSideSlideMorphing ? 'animate-card-preview-slide-from-left' : ''
+                    }`}
+                    style={{
+                      clipPath: 'inset(0 49.6% 0 0)',
+                      transform: isSideSlideMorphing ? undefined : 'translate3d(-52%, 0, 0)',
+                      willChange: 'transform',
+                    }}
+                  >
+                    <PhenoPreviewCard
+                      data={data}
+                      tabletopMode
+                      showFooter={false}
+                      showProgressBar={false}
+                    />
+                  </div>
+
+                  {/* Right Half of Preview Card sliding inward from the right edge */}
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 z-20 ${
+                      isSideSlideMorphing ? 'animate-card-preview-slide-from-right' : ''
+                    }`}
+                    style={{
+                      clipPath: 'inset(0 0 0 49.6%)',
+                      transform: isSideSlideMorphing ? undefined : 'translate3d(52%, 0, 0)',
+                      willChange: 'transform',
+                    }}
+                  >
+                    <PhenoPreviewCard
+                      data={data}
+                      tabletopMode
+                      showFooter={false}
+                      showProgressBar={false}
+                    />
+                  </div>
+                </>
               )}
             </div>
 

@@ -181,21 +181,37 @@ export const ElementPixelIcon: React.FC<{ element: ElementId; className?: string
 };
 
 /** Pixel-art Concordance Grimoire / Index Book Icon */
-export const ConcordanceBookIcon: React.FC<{ className?: string }> = ({
+export const ConcordanceBookIcon: React.FC<{ className?: string; monochrome?: boolean }> = ({
   className = 'w-5 h-5',
-}) => (
-  <svg viewBox="0 0 14 14" aria-hidden="true" className={className}>
-    <rect x="2" y="1" width="10" height="12" fill="#111111" />
-    <rect x="3" y="2" width="2" height="10" fill="#d62828" />
-    <rect x="5" y="2" width="6" height="10" fill="#ffffff" />
-    <rect x="6" y="4" width="4" height="1" fill="#111111" />
-    <rect x="6" y="6" width="4" height="1" fill="#111111" />
-    <rect x="6" y="8" width="3" height="1" fill="#555555" />
-    <rect x="12" y="3" width="1" height="2" fill="#d62828" />
-    <rect x="12" y="6" width="1" height="2" fill="#1d4ed8" />
-    <rect x="12" y="9" width="1" height="2" fill="#15803d" />
-  </svg>
-);
+  monochrome = false,
+}) =>
+  monochrome ? (
+    <svg viewBox="0 0 14 14" aria-hidden="true" className={className} shapeRendering="crispEdges">
+      {/* Crisp white pixel notebook matching HUD reference */}
+      <rect x="2" y="1" width="9" height="12" fill="currentColor" />
+      <rect x="3" y="2" width="7" height="10" fill="#161922" />
+      <rect x="4" y="3" width="5" height="1" fill="currentColor" />
+      <rect x="4" y="5" width="5" height="1" fill="currentColor" />
+      <rect x="4" y="7" width="5" height="1" fill="currentColor" />
+      <rect x="4" y="9" width="3" height="1" fill="currentColor" />
+      {/* Page tabs on right edge */}
+      <rect x="11" y="3" width="1" height="2" fill="currentColor" />
+      <rect x="11" y="6" width="1" height="2" fill="currentColor" />
+      <rect x="11" y="9" width="1" height="2" fill="currentColor" />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 14 14" aria-hidden="true" className={className}>
+      <rect x="2" y="1" width="10" height="12" fill="#111111" />
+      <rect x="3" y="2" width="2" height="10" fill="#d62828" />
+      <rect x="5" y="2" width="6" height="10" fill="#ffffff" />
+      <rect x="6" y="4" width="4" height="1" fill="#111111" />
+      <rect x="6" y="6" width="4" height="1" fill="#111111" />
+      <rect x="6" y="8" width="3" height="1" fill="#555555" />
+      <rect x="12" y="3" width="1" height="2" fill="#d62828" />
+      <rect x="12" y="6" width="1" height="2" fill="#1d4ed8" />
+      <rect x="12" y="9" width="1" height="2" fill="#15803d" />
+    </svg>
+  );
 
 /** Pixel-art Impact / Damage Icon */
 export const DamagePixelIcon: React.FC<{ className?: string }> = ({
@@ -215,18 +231,38 @@ export const DamagePixelIcon: React.FC<{ className?: string }> = ({
   </svg>
 );
 
-/** Pixel-art Hourglass / Duration Icon */
+/** Pixel-art Golden-Sand Hourglass / Duration Icon (14×14 grid matching reference HUD) */
 export const DurationPixelIcon: React.FC<{ className?: string }> = ({
   className = 'w-4 h-4',
 }) => (
-  <svg viewBox="0 0 12 12" aria-hidden="true" className={className}>
-    <rect x="2" y="1" width="8" height="1" fill="#111111" />
-    <rect x="2" y="10" width="8" height="1" fill="#111111" />
-    <rect x="3" y="2" width="6" height="2" fill="#52525b" />
-    <rect x="4" y="4" width="4" height="1" fill="#b45309" />
-    <rect x="5" y="5" width="2" height="2" fill="#111111" />
-    <rect x="4" y="7" width="4" height="1" fill="#d4d4d8" />
-    <rect x="3" y="8" width="6" height="2" fill="#b45309" />
+  <svg viewBox="0 0 14 14" aria-hidden="true" className={className} shapeRendering="crispEdges">
+    {/* Dark outer silhouette */}
+    <rect x="2" y="0" width="10" height="2" fill="#090a0f" />
+    <rect x="2" y="12" width="10" height="2" fill="#090a0f" />
+    <rect x="3" y="2" width="8" height="3" fill="#090a0f" />
+    <rect x="4" y="5" width="6" height="1" fill="#090a0f" />
+    <rect x="5" y="6" width="4" height="2" fill="#090a0f" />
+    <rect x="4" y="8" width="6" height="1" fill="#090a0f" />
+    <rect x="3" y="9" width="8" height="3" fill="#090a0f" />
+    {/* Bronze / wooden top & bottom caps */}
+    <rect x="3" y="1" width="8" height="1" fill="#a16207" />
+    <rect x="4" y="1" width="4" height="1" fill="#eab308" />
+    <rect x="3" y="12" width="8" height="1" fill="#92400e" />
+    <rect x="4" y="12" width="4" height="1" fill="#d97706" />
+    {/* Upper glass bulb + amber sand */}
+    <rect x="4" y="2" width="6" height="2" fill="#94a3b8" />
+    <rect x="5" y="2" width="4" height="1" fill="#e2e8f0" />
+    <rect x="5" y="4" width="4" height="1" fill="#f59e0b" />
+    <rect x="6" y="5" width="2" height="1" fill="#fbbf24" />
+    {/* Pinch & falling sand stream */}
+    <rect x="6" y="6" width="2" height="2" fill="#fbbf24" />
+    <rect x="6" y="8" width="2" height="1" fill="#f59e0b" />
+    {/* Lower glass bulb + piled glowing golden sand */}
+    <rect x="4" y="9" width="6" height="3" fill="#64748b" />
+    <rect x="5" y="9" width="4" height="1" fill="#fbbf24" />
+    <rect x="4" y="10" width="6" height="2" fill="#ea580c" />
+    <rect x="5" y="10" width="4" height="1" fill="#f59e0b" />
+    <rect x="6" y="11" width="2" height="1" fill="#fde047" />
   </svg>
 );
 
@@ -345,10 +381,22 @@ export const StatusEffectPixelIcon: React.FC<{
 };
 
 /** Pixel-art Form Silhouette Icon */
-export const FormPixelIcon: React.FC<{ formKey: FormKey; className?: string }> = ({
+export const FormPixelIcon: React.FC<{ formKey: FormKey | 'base'; className?: string }> = ({
   formKey,
   className = 'w-4 h-4',
 }) => {
+  if (formKey === 'base') {
+    return (
+      <svg viewBox="0 0 12 12" aria-hidden="true" className={className}>
+        <rect x="1" y="5" width="2" height="2" fill="#64748b" />
+        <rect x="3" y="4" width="2" height="4" fill="#111111" />
+        <rect x="5" y="2" width="2" height="8" fill="#111111" />
+        <rect x="7" y="4" width="2" height="4" fill="#1d4ed8" />
+        <rect x="9" y="5" width="2" height="2" fill="#d62828" />
+        <rect x="5" y="5" width="2" height="2" fill="#ffffff" />
+      </svg>
+    );
+  }
   if (formKey === 'dash') {
     return (
       <svg viewBox="0 0 12 12" aria-hidden="true" className={className}>
@@ -589,36 +637,34 @@ export const MentorWizardPortrait: React.FC<{
   );
 };
 
-/** Pixel-art Green Health Heart Icon (12×12 grid) with dark outline and specular highlight */
+/** Pixel-art Crimson Health Heart Icon (12×12 grid) with dark outline and glossy highlight */
 export const HeartHealthIcon: React.FC<{ className?: string }> = ({
   className = 'w-4 h-4',
 }) => (
   <svg viewBox="0 0 12 12" aria-hidden="true" className={className} shapeRendering="crispEdges">
     {/* Black pixel border */}
-    <rect x="2" y="1" width="3" height="1" fill="#111111" />
-    <rect x="7" y="1" width="3" height="1" fill="#111111" />
-    <rect x="1" y="2" width="1" height="4" fill="#111111" />
-    <rect x="5" y="2" width="2" height="1" fill="#111111" />
-    <rect x="10" y="2" width="1" height="4" fill="#111111" />
-    <rect x="2" y="6" width="1" height="2" fill="#111111" />
-    <rect x="9" y="6" width="1" height="2" fill="#111111" />
-    <rect x="3" y="8" width="1" height="1" fill="#111111" />
-    <rect x="8" y="8" width="1" height="1" fill="#111111" />
-    <rect x="4" y="9" width="1" height="1" fill="#111111" />
-    <rect x="7" y="9" width="1" height="1" fill="#111111" />
-    <rect x="5" y="10" width="2" height="1" fill="#111111" />
-    {/* Vibrant emerald green heart body */}
-    <rect x="2" y="2" width="3" height="4" fill="#22c55e" />
-    <rect x="7" y="2" width="3" height="4" fill="#22c55e" />
-    <rect x="5" y="3" width="2" height="3" fill="#22c55e" />
-    <rect x="3" y="6" width="6" height="2" fill="#16a34a" />
-    <rect x="4" y="8" width="4" height="1" fill="#15803d" />
-    <rect x="5" y="9" width="2" height="1" fill="#15803d" />
-    {/* Crisp bright specular shine + inner health cross highlight */}
-    <rect x="3" y="3" width="1" height="1" fill="#bbf7d0" />
-    <rect x="5" y="4" width="2" height="1" fill="#ffffff" />
-    <rect x="5" y="5" width="2" height="2" fill="#ffffff" />
-    <rect x="4" y="5" width="4" height="1" fill="#ffffff" />
+    <rect x="2" y="1" width="3" height="1" fill="#090a0f" />
+    <rect x="7" y="1" width="3" height="1" fill="#090a0f" />
+    <rect x="1" y="2" width="1" height="4" fill="#090a0f" />
+    <rect x="5" y="2" width="2" height="1" fill="#090a0f" />
+    <rect x="10" y="2" width="1" height="4" fill="#090a0f" />
+    <rect x="2" y="6" width="1" height="2" fill="#090a0f" />
+    <rect x="9" y="6" width="1" height="2" fill="#090a0f" />
+    <rect x="3" y="8" width="1" height="1" fill="#090a0f" />
+    <rect x="8" y="8" width="1" height="1" fill="#090a0f" />
+    <rect x="4" y="9" width="1" height="1" fill="#090a0f" />
+    <rect x="7" y="9" width="1" height="1" fill="#090a0f" />
+    <rect x="5" y="10" width="2" height="1" fill="#090a0f" />
+    {/* Glossy crimson red heart body matching HUD reference */}
+    <rect x="2" y="2" width="3" height="4" fill="#ef4444" />
+    <rect x="7" y="2" width="3" height="4" fill="#ef4444" />
+    <rect x="5" y="3" width="2" height="3" fill="#ef4444" />
+    <rect x="3" y="6" width="6" height="2" fill="#dc2626" />
+    <rect x="4" y="8" width="4" height="1" fill="#b91c1c" />
+    <rect x="5" y="9" width="2" height="1" fill="#991b1b" />
+    {/* Crisp bright specular shine */}
+    <rect x="3" y="3" width="1" height="1" fill="#fecaca" />
+    <rect x="2" y="3" width="1" height="1" fill="#f87171" />
   </svg>
 );
 

@@ -19,28 +19,28 @@ interface FloatingDrawToolbarProps {
 }
 
 const UndoIcon: React.FC = () => (
-  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+  <svg viewBox="0 0 16 16" className="w-4 h-4 mland:w-3 mland:h-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
     <path d="M6 4L2.5 7.5L6 11" />
     <path d="M3.5 7.5H10C12 7.5 13.5 8.8 13.5 10.5C13.5 12 12.2 13 10.5 13H8" />
   </svg>
 );
 
 const RedoIcon: React.FC = () => (
-  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+  <svg viewBox="0 0 16 16" className="w-4 h-4 mland:w-3 mland:h-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
     <path d="M10 4L13.5 7.5L10 11" />
     <path d="M12.5 7.5H6C4 7.5 2.5 8.8 2.5 10.5C2.5 12 3.8 13 5.5 13H8" />
   </svg>
 );
 
 const PenDrawIcon: React.FC = () => (
-  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+  <svg viewBox="0 0 16 16" className="w-4 h-4 mland:w-3 mland:h-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
     <path d="M11 2.2L13.8 5L6 12.8L2.2 13.8L3.2 10L11 2.2Z" />
     <path d="M9.4 3.8L12.2 6.6" />
   </svg>
 );
 
 const EraserIcon: React.FC = () => (
-  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+  <svg viewBox="0 0 16 16" className="w-4 h-4 mland:w-3 mland:h-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
     <path d="M8.8 3.2L13.2 7.6L8.2 12.6H4.6L2.4 10.4L8.8 3.2Z" />
     <path d="M5.6 6.8L9.6 10.8" />
     <path d="M8.2 12.6H13.8" />
@@ -48,7 +48,7 @@ const EraserIcon: React.FC = () => (
 );
 
 const ClearTrashIcon: React.FC = () => (
-  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+  <svg viewBox="0 0 16 16" className="w-4 h-4 mland:w-3 mland:h-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
     <path d="M2.5 4.5H13.5" />
     <path d="M6 4.5V2.6H10V4.5" />
     <path d="M4.2 4.5L4.8 13.2H11.2L11.8 4.5" />
@@ -57,7 +57,7 @@ const ClearTrashIcon: React.FC = () => (
 );
 
 const GuidesGridIcon: React.FC = () => (
-  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" aria-hidden="true">
+  <svg viewBox="0 0 16 16" className="w-4 h-4 mland:w-3 mland:h-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" aria-hidden="true">
     <rect x="2.2" y="2.2" width="11.6" height="11.6" />
     <rect x="5.8" y="5.8" width="4.4" height="4.4" strokeDasharray="1.5 1.2" />
     <path d="M8 2.2V4.2M8 11.8V13.8M2.2 8H4.2M11.8 8H13.8" />
@@ -65,13 +65,13 @@ const GuidesGridIcon: React.FC = () => (
 );
 
 const MinimizeIcon: React.FC = () => (
-  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true">
+  <svg viewBox="0 0 16 16" className="w-4 h-4 mland:w-3 mland:h-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true">
     <path d="M3.5 8H12.5" />
   </svg>
 );
 
 const ExpandToolsIcon: React.FC = () => (
-  <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" aria-hidden="true">
+  <svg viewBox="0 0 16 16" className="w-4 h-4 mland:w-3 mland:h-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" aria-hidden="true">
     <path d="M8 3.2V12.8M3.2 8H12.8" />
   </svg>
 );
@@ -126,7 +126,7 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
       <div
         onPointerDown={stopPadLeak}
         onMouseDown={stopPadLeak}
-        className="pointer-events-auto flex flex-nowrap items-center justify-end gap-2 ml-auto"
+        className="pointer-events-auto flex flex-nowrap items-center justify-end gap-2 mland:gap-1 ml-auto"
       >
         <button
           type="button"
@@ -134,7 +134,7 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
           onClick={() => onSelectTool(drawTool === 'erase' ? 'draw' : 'erase')}
           aria-label={drawTool === 'erase' ? 'Eraser active — switch to Draw' : 'Draw active — switch to Eraser'}
           title={drawTool === 'erase' ? 'Eraser active (click for Draw)' : 'Draw active (click for Eraser)'}
-          className={`h-[32px] w-[32px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-50 ${
+          className={`h-[32px] w-[32px] mland:h-[24px] mland:w-[24px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-50 ${
             drawTool === 'erase' ? eraseActiveCls : drawActiveCls
           } ${isP1 ? 'pixel-shadow-red-sm' : 'pixel-shadow-blue-sm'}`}
         >
@@ -147,7 +147,7 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
           aria-expanded={false}
           aria-label="Expand drawing toolbar"
           title="Expand drawing toolbar"
-          className={`h-[32px] w-[32px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-50 ${barFrameCls} ${
+          className={`h-[32px] w-[32px] mland:h-[24px] mland:w-[24px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-50 ${barFrameCls} ${
             isP1 ? 'text-[#7f1d1d] hover:bg-[#fee2e2]' : 'text-[#1e3a8a] hover:bg-[#dbeafe]'
           }`}
         >
@@ -163,17 +163,17 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
       aria-label="Drawing tools"
       onPointerDown={stopPadLeak}
       onMouseDown={stopPadLeak}
-      className={`pointer-events-auto w-full flex flex-nowrap items-center justify-between gap-1 sm:gap-2 border-2 px-1.5 sm:px-2 py-1.5 max-w-full overflow-hidden transition-colors ${barFrameCls}`}
+      className={`pointer-events-auto w-full flex flex-nowrap items-center justify-between gap-1 sm:gap-2 mland:gap-0.5 border-2 px-1.5 sm:px-2 mland:px-1 py-1.5 mland:py-1 max-w-full overflow-hidden transition-colors ${barFrameCls}`}
     >
       {/* History group */}
-      <div className="inline-flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div className="inline-flex items-center gap-1.5 sm:gap-2 mland:gap-0.5 shrink-0">
         <button
           type="button"
           onClick={onUndo}
           disabled={disabled || !canUndo}
           aria-label="Undo last stroke"
           title="Undo (Ctrl+Z)"
-          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0 ${btnBaseCls}`}
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] mland:h-[22px] mland:w-[22px] flex items-center justify-center border-2 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0 ${btnBaseCls}`}
         >
           <UndoIcon />
         </button>
@@ -183,16 +183,16 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
           disabled={disabled || !canRedo}
           aria-label="Redo stroke"
           title="Redo (Ctrl+Y)"
-          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0 ${btnBaseCls}`}
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] mland:h-[22px] mland:w-[22px] flex items-center justify-center border-2 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0 ${btnBaseCls}`}
         >
           <RedoIcon />
         </button>
       </div>
 
-      <span aria-hidden="true" className={`w-[2px] h-[20px] shrink-0 ${dividerCls}`} />
+      <span aria-hidden="true" className={`w-[2px] h-[20px] mland:h-[15px] shrink-0 ${dividerCls}`} />
 
       {/* Brush group */}
-      <div role="radiogroup" aria-label="Brush mode" className="inline-flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div role="radiogroup" aria-label="Brush mode" className="inline-flex items-center gap-1.5 sm:gap-2 mland:gap-0.5 shrink-0">
         <button
           type="button"
           role="radio"
@@ -201,7 +201,7 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
           title="Draw tool (D)"
           disabled={disabled}
           onClick={() => onSelectTool('draw')}
-          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-40 shrink-0 ${
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] mland:h-[22px] mland:w-[22px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-40 shrink-0 ${
             drawTool === 'draw' ? drawActiveCls : btnBaseCls
           }`}
         >
@@ -215,7 +215,7 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
           title="Eraser tool (E)"
           disabled={disabled}
           onClick={() => onSelectTool('erase')}
-          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-40 shrink-0 ${
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] mland:h-[22px] mland:w-[22px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-40 shrink-0 ${
             drawTool === 'erase' ? eraseActiveCls : btnBaseCls
           }`}
         >
@@ -223,17 +223,17 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
         </button>
       </div>
 
-      <span aria-hidden="true" className={`w-[2px] h-[20px] shrink-0 ${dividerCls}`} />
+      <span aria-hidden="true" className={`w-[2px] h-[20px] mland:h-[15px] shrink-0 ${dividerCls}`} />
 
       {/* Utility group */}
-      <div className="inline-flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div className="inline-flex items-center gap-1.5 sm:gap-2 mland:gap-0.5 shrink-0">
         <button
           type="button"
           onClick={onClear}
           disabled={disabled || !hasStrokes}
           aria-label="Clear card pad"
           title="Clear card pad"
-          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0 ${btnBaseCls}`}
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] mland:h-[22px] mland:w-[22px] flex items-center justify-center border-2 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0 ${btnBaseCls}`}
         >
           <ClearTrashIcon />
         </button>
@@ -244,7 +244,7 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
           aria-pressed={showGuides}
           aria-label="Toggle slot drawing guides"
           title={showGuides ? 'Hide slot guides' : 'Show slot guides'}
-          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-40 shrink-0 ${
+          className={`h-[28px] w-[28px] sm:h-[31px] sm:w-[31px] mland:h-[22px] mland:w-[22px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-40 shrink-0 ${
             showGuides ? guidesActiveCls : btnBaseCls
           }`}
         >
@@ -256,7 +256,7 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
           aria-expanded={true}
           aria-label="Minimize drawing toolbar"
           title="Minimize toolbar"
-          className={`h-[28px] w-[26px] sm:h-[31px] sm:w-[29px] flex items-center justify-center border-2 cursor-pointer shrink-0 ${minBtnCls}`}
+          className={`h-[28px] w-[26px] sm:h-[31px] sm:w-[29px] mland:h-[22px] mland:w-[20px] flex items-center justify-center border-2 cursor-pointer shrink-0 ${minBtnCls}`}
         >
           <MinimizeIcon />
         </button>

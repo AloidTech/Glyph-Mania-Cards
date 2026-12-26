@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ELEMENT_VISUALS, FORM_SPECS, formatSecondsShort } from '../engine/sigilRegistry';
+import { ALL_FORM_SPECS, ELEMENT_VISUALS, formatSecondsShort } from '../engine/sigilRegistry';
 import {
   ARENA_LAUNCH_MS,
   ARENA_RESUME_MS,
@@ -24,6 +24,7 @@ import type {
   ElementId,
   FormKey,
   MovementMode,
+  SpellFormKey,
   Stroke,
   WizardReactionState,
 } from '../engine/types';
@@ -46,7 +47,7 @@ import { ArenaFallbackSkySvg } from './PixelArenaBackdrop';
 
 export interface ActiveWallState {
   element: ElementId;
-  form: FormKey;
+  form: SpellFormKey;
   stage2Form: FormKey | null;
   name: string;
   hp: number;
@@ -141,7 +142,7 @@ export interface ArenaDefenceState {
   incomingSpellName: string;
   incomingElement: ElementId;
   incomingMode: MovementMode;
-  incomingForm: FormKey;
+  incomingForm: SpellFormKey;
   incomingClashPower: number;
   untimed?: boolean;
   disableTakeHit?: boolean;
@@ -934,26 +935,26 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
 
         {/* Unified Top HUD Bar: Active Player Health Bar + Arena Corner Controls (zero-overlap flexbox) */}
         <div
-          className={`pointer-events-none absolute inset-x-2 sm:inset-x-4 top-[max(0.5rem,env(safe-area-inset-top,0px))] sm:top-[max(1rem,env(safe-area-inset-top,0px))] z-30 flex items-start justify-between gap-2 ${
+          className={`pointer-events-none absolute inset-x-2 sm:inset-x-4 mland:inset-x-2 top-[max(0.5rem,env(safe-area-inset-top,0px))] sm:top-[max(1rem,env(safe-area-inset-top,0px))] mland:top-[max(0.35rem,env(safe-area-inset-top,0px))] z-30 flex items-start justify-between gap-2 ${
             activePlayer === 0 ? 'flex-row' : 'flex-row-reverse'
           }`}
         >
           {!hideCharacters ? (
             <div
-              className={`pointer-events-auto min-w-0 flex-1 max-w-[176px] sm:max-w-[210px] border-[3px] px-2 py-1 sm:px-2.5 sm:py-1.5 ${
+              className={`pointer-events-auto min-w-0 flex-1 max-w-[176px] sm:max-w-[210px] mland:max-w-[146px] border-[3px] mland:border-2 px-2 py-1 sm:px-2.5 sm:py-1.5 mland:px-1.5 mland:py-0.5 ${
                 activePlayer === 0
                   ? 'border-[#d62828] bg-[#fff5f5]/95 pixel-shadow-red'
                   : 'border-[#1d4ed8] bg-[#eff6ff]/95 pixel-shadow-blue'
               }`}
               style={{
-                borderTopWidth: '5px',
+                borderTopWidth: '4px',
                 borderTopColor: activePlayer === 0 ? '#d62828' : '#1d4ed8',
               }}
             >
               <div className="min-w-0">
                 <ExpandableText
                   text={`P${activePlayer + 1} · ${selfFighter.name}`}
-                  className={`font-px text-[7px] sm:text-[8px] leading-snug ${
+                  className={`font-px text-[7px] sm:text-[8px] mland:text-[6px] leading-snug ${
                     activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
                   }`}
                 />
@@ -963,12 +964,12 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 maxHp={selfFighter.maxHp}
                 size="sm"
                 showMax
-                className="mt-1 w-full"
+                className="mt-1 mland:mt-0.5 w-full"
               />
               {(selfFighter.activeWall ||
                 selfFighter.pendingStunSec > 0 ||
                 selfFighter.statuses.length > 0) && (
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] sm:text-[14px] leading-none">
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] sm:text-[14px] mland:text-[10.5px] leading-none">
                   {selfFighter.activeWall && (
                     <span className="text-[#1e3a8a] font-bold tabular-nums">
                       Guard PWR {selfGuardPower} · {selfFighter.activeWall.turnsRemaining}T
@@ -995,40 +996,40 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           )}
 
           {/* Arena Corner Controls: Camera Mode + Pause Menu (Fullscreen & Exit live inside Pause) */}
-          <div className="pointer-events-auto shrink-0 flex items-center gap-1.5 sm:gap-2">
+          <div className="pointer-events-auto shrink-0 flex items-center gap-1.5 sm:gap-2 mland:gap-1">
             {threeVfxReady && (
               <button
                 type="button"
                 onClick={() => setCameraMode((prev) => (prev === 'cinema' ? 'side' : 'cinema'))}
                 aria-label={cameraMode === 'cinema' ? 'Switch to Side View Camera' : 'Switch to 3D Cinema Camera'}
                 title={cameraMode === 'cinema' ? 'Switch to Side View Camera' : 'Switch to 3D Cinema Camera'}
-                className={`border-[3px] px-2 py-1.5 sm:px-2.5 sm:py-2 flex items-center gap-1 cursor-pointer transition-colors ${
+                className={`border-[3px] mland:border-2 px-2 py-1.5 sm:px-2.5 sm:py-2 mland:px-1.5 mland:py-1 flex items-center gap-1 cursor-pointer transition-colors ${
                   activePlayer === 0
                     ? 'border-[#991b1b] bg-[#fff5f5]/95 hover:bg-[#fee2e2] text-[#7f1d1d] pixel-shadow-red-sm'
                     : 'border-[#1e3a8a] bg-[#eff6ff]/95 hover:bg-[#dbeafe] text-[#1e3a8a] pixel-shadow-blue-sm'
                 }`}
               >
-                <span className="font-px text-[7px] sm:text-[8px] whitespace-nowrap">
+                <span className="font-px text-[7px] sm:text-[8px] mland:text-[6.5px] whitespace-nowrap">
                   {cameraMode === 'cinema' ? '3D Cam' : 'Side Cam'}
                 </span>
               </button>
             )}
             {reserveTopRightSlot ? (
-              <div aria-hidden="true" className="w-[116px] sm:w-[132px] shrink-0" />
+              <div aria-hidden="true" className="w-[116px] sm:w-[132px] mland:w-[88px] shrink-0" />
             ) : onOpenPause ? (
               <button
                 type="button"
                 onClick={onOpenPause}
                 aria-label="Open Pause Menu"
                 title="Pause Menu (SFX, Fullscreen, Exit)"
-                className={`border-[3px] p-1.5 sm:p-2 flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`border-[3px] mland:border-2 p-1.5 sm:p-2 mland:p-1 flex items-center gap-1.5 mland:gap-1 cursor-pointer transition-colors ${
                   activePlayer === 0
                     ? 'border-[#991b1b] bg-[#fff5f5]/95 hover:bg-[#fee2e2] text-[#7f1d1d] pixel-shadow-red-sm'
                     : 'border-[#1e3a8a] bg-[#eff6ff]/95 hover:bg-[#dbeafe] text-[#1e3a8a] pixel-shadow-blue-sm'
                 }`}
               >
-                <PausePixelIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">Pause</span>
+                <PausePixelIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 mland:w-3 mland:h-3 shrink-0" />
+                <span className="hidden sm:inline mland:hidden font-px text-[8px] whitespace-nowrap">Pause</span>
               </button>
             ) : (
               <>
@@ -1038,14 +1039,14 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                     onClick={onGoHome}
                     aria-label="Return to Home Screen"
                     title="Return to Home Screen"
-                    className={`border-[3px] p-1.5 sm:p-2 flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    className={`border-[3px] mland:border-2 p-1.5 sm:p-2 mland:p-1 flex items-center gap-1.5 cursor-pointer transition-colors ${
                       activePlayer === 0
                         ? 'border-[#991b1b] bg-[#fff5f5]/95 hover:bg-[#fee2e2] text-[#7f1d1d] pixel-shadow-red-sm'
                         : 'border-[#1e3a8a] bg-[#eff6ff]/95 hover:bg-[#dbeafe] text-[#1e3a8a] pixel-shadow-blue-sm'
                     }`}
                   >
-                    <HomePixelIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                    <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">Home</span>
+                    <HomePixelIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 mland:w-3 mland:h-3 shrink-0" />
+                    <span className="hidden sm:inline mland:hidden font-px text-[8px] whitespace-nowrap">Home</span>
                   </button>
                 )}
                 <button
@@ -1053,14 +1054,14 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                   onClick={onToggleFullscreen}
                   aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
                   title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                  className={`border-[3px] p-1.5 sm:p-2 flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  className={`border-[3px] mland:border-2 p-1.5 sm:p-2 mland:p-1 flex items-center gap-1.5 cursor-pointer transition-colors ${
                     activePlayer === 0
                       ? 'border-[#991b1b] bg-[#fff5f5]/95 hover:bg-[#fee2e2] text-[#7f1d1d] pixel-shadow-red-sm'
                       : 'border-[#1e3a8a] bg-[#eff6ff]/95 hover:bg-[#dbeafe] text-[#1e3a8a] pixel-shadow-blue-sm'
                   }`}
                 >
-                  <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                  <span className="hidden sm:inline font-px text-[8px] whitespace-nowrap">
+                  <FullscreenPixelIcon isFullscreen={isFullscreen} className="w-3.5 h-3.5 sm:w-4 sm:h-4 mland:w-3 mland:h-3 shrink-0" />
+                  <span className="hidden sm:inline mland:hidden font-px text-[8px] whitespace-nowrap">
                     {isFullscreen ? 'Exit Full' : 'Fullscreen'}
                   </span>
                 </button>
@@ -1122,12 +1123,12 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             return (
               <div
                 key={`${clashVisual.id}-${clashVisual.phase}`}
-                className="pointer-events-none absolute inset-x-3 top-[12%] sm:top-[10%] z-30 flex flex-col items-center text-center select-none"
+                className="pointer-events-none absolute inset-x-3 top-[12%] sm:top-[10%] mland:top-[8%] z-30 flex flex-col items-center text-center select-none"
               >
                 {isLock ? (
                   <>
                     <div
-                      className="animate-clash-word-1 font-px uppercase tracking-wider leading-none text-[30px] sm:text-[46px] md:text-[58px] text-white"
+                      className="animate-clash-word-1 font-px uppercase tracking-wider leading-none text-[30px] sm:text-[46px] md:text-[58px] mland:text-[26px] text-white"
                       style={{
                         textShadow: `${heavyOutline}, 0 10px 0 ${accentColor}`,
                       }}
@@ -1135,7 +1136,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                       CLASH!
                     </div>
                     <div
-                      className="animate-clash-sub-in mt-2.5 font-px uppercase tracking-widest text-[9px] sm:text-[11px] text-white"
+                      className="animate-clash-sub-in mt-2.5 mland:mt-1.5 font-px uppercase tracking-widest text-[9px] sm:text-[11px] mland:text-[8px] text-white"
                       style={{ textShadow: subOutline }}
                     >
                       {subLine}
@@ -1144,13 +1145,13 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 ) : (
                   <>
                     <div
-                      className="animate-clash-word-1 font-px uppercase tracking-widest leading-none text-[20px] sm:text-[28px] md:text-[36px] text-white"
+                      className="animate-clash-word-1 font-px uppercase tracking-widest leading-none text-[20px] sm:text-[28px] md:text-[36px] mland:text-[16px] text-white"
                       style={{ textShadow: heavyOutline }}
                     >
                       CLASH
                     </div>
                     <div
-                      className="animate-clash-word-2 mt-1.5 sm:mt-2 font-px uppercase tracking-wider leading-none text-[34px] sm:text-[54px] md:text-[68px]"
+                      className="animate-clash-word-2 mt-1.5 sm:mt-2 mland:mt-1 font-px uppercase tracking-wider leading-none text-[34px] sm:text-[54px] md:text-[68px] mland:text-[28px]"
                       style={{
                         color: accentColor,
                         textShadow: `${heavyOutline}, 0 9px 0 #111${isSurge ? ', 0 0 22px #facc15' : ''}`,
@@ -1159,7 +1160,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                       {verdictHeadline}
                     </div>
                     <div
-                      className="animate-clash-sub-in mt-2.5 px-3 py-1 bg-[#111]/85 border-2 font-px uppercase tracking-wider text-[9px] sm:text-[11px] text-white"
+                      className="animate-clash-sub-in mt-2.5 mland:mt-1.5 px-3 mland:px-2 py-1 mland:py-0.5 bg-[#111]/85 border-2 font-px uppercase tracking-wider text-[9px] sm:text-[11px] mland:text-[7.5px] text-white"
                       style={{
                         borderColor: isSurge ? '#facc15' : accentColor,
                         boxShadow: '3px 3px 0 #111',
@@ -1175,8 +1176,8 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
 
         {/* Minimal Transient Caption (dropped below corner HUD on mobile to prevent overlap) */}
         {transientCaption && !clashVisual && (
-          <div className="pointer-events-none absolute top-[72px] sm:top-4 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-24px)]">
-            <div className="border-2 border-[#111] bg-[#111]/85 text-white font-px text-[8px] sm:text-[8.5px] leading-snug px-2.5 sm:px-3 py-1 sm:py-1.5 text-center break-words">
+          <div className="pointer-events-none absolute top-[72px] sm:top-4 mland:top-2 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-24px)] mland:max-w-[52%]">
+            <div className="border-2 border-[#111] bg-[#111]/85 text-white font-px text-[8px] sm:text-[8.5px] mland:text-[6.5px] leading-snug px-2.5 sm:px-3 mland:px-2 py-1 sm:py-1.5 mland:py-0.5 text-center break-words">
               {transientCaption}
             </div>
           </div>
@@ -1385,7 +1386,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           return (
             <div
               role="status"
-              className={`absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(94%,470px)] z-30 border-[4px] p-3 sm:p-3.5 ${
+              className={`absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] mland:bottom-[max(0.45rem,env(safe-area-inset-bottom,0px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(94%,470px)] mland:inset-x-auto mland:left-1/2 mland:-translate-x-1/2 mland:w-[min(86%,380px)] z-30 border-[4px] mland:border-[3px] p-3 sm:p-3.5 mland:p-2 ${
                 defRed
                   ? 'bg-[#fff5f5] border-[#b91c1c] pixel-shadow-red'
                   : 'bg-[#eff6ff] border-[#1d4ed8] pixel-shadow-blue'
@@ -1395,33 +1396,33 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 <div className="min-w-0 flex-1">
                   <ExpandableText
                     text={`${defenceState.defenderName}: Counter or Yield`}
-                    className={`font-px text-[9px] sm:text-[10px] leading-relaxed ${
+                    className={`font-px text-[9px] sm:text-[10px] mland:text-[7.5px] leading-relaxed mland:leading-tight ${
                       defRed ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
                     }`}
                   />
                 </div>
-                <span className="font-px text-[8px] text-[#555] tabular-nums whitespace-nowrap shrink-0 mt-0.5">
+                <span className="font-px text-[8px] mland:text-[6.5px] text-[#555] tabular-nums whitespace-nowrap shrink-0 mt-0.5">
                   PWR {defenceState.incomingClashPower}
                   {defenceState.incomingMode === 'STATIONARY' ? ' ×1.35' : ''}
                 </span>
               </div>
 
-              <div className="mt-1 flex items-start gap-2 text-[15px] sm:text-[17px] leading-snug text-[#333]">
-                <ElementPixelIcon element={defenceState.incomingElement} className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="mt-1 mland:mt-0.5 flex items-start gap-2 mland:gap-1.5 text-[15px] sm:text-[17px] mland:text-[12.5px] leading-snug text-[#333]">
+                <ElementPixelIcon element={defenceState.incomingElement} className="w-4 h-4 mland:w-3 mland:h-3 shrink-0 mt-0.5" />
                 <span className="min-w-0">
                   <strong className="text-[#111]">{defenceState.incomingSpellName}</strong> ·{' '}
                   {ELEMENT_VISUALS[defenceState.incomingElement].name}{' '}
-                  {FORM_SPECS[defenceState.incomingForm].displayLabel}{' '}
+                  {ALL_FORM_SPECS[defenceState.incomingForm].displayLabel}{' '}
                   {defenceState.incomingMode === 'STATIONARY' ? '(Stationary Guard)' : '(Projectile)'}
                 </span>
               </div>
 
               {!defenceState.untimed && (
-                <div className="flex gap-1 my-2 sm:my-2.5">
+                <div className="flex gap-1 my-2 sm:my-2.5 mland:my-1">
                   {pips.map((i) => (
                     <span
                       key={i}
-                      className={`flex-1 h-3 sm:h-3.5 border-2 ${
+                      className={`flex-1 h-3 sm:h-3.5 mland:h-2 border-2 ${
                         defRed ? 'border-[#7f1d1d]' : 'border-[#1e3a8a]'
                       } ${
                         i < defenceState.secondsLeft
@@ -1438,13 +1439,13 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
               )}
 
               <div
-                className={`grid items-center gap-2 sm:gap-2.5 ${
-                  defenceState.untimed ? 'grid-cols-2 mt-2.5' : 'grid-cols-[auto_1fr_1fr]'
+                className={`grid items-center gap-2 sm:gap-2.5 mland:gap-1.5 ${
+                  defenceState.untimed ? 'grid-cols-2 mt-2.5 mland:mt-1.5' : 'grid-cols-[auto_1fr_1fr]'
                 }`}
               >
                 {!defenceState.untimed && (
                   <span
-                    className={`font-px text-[13px] sm:text-[15px] min-w-[26px] sm:min-w-[34px] text-center tabular-nums ${
+                    className={`font-px text-[13px] sm:text-[15px] mland:text-[11px] min-w-[26px] sm:min-w-[34px] mland:min-w-[22px] text-center tabular-nums ${
                       defRed ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
                     }`}
                   >
@@ -1455,7 +1456,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                   type="button"
                   data-tutorial-target="arena-counter-btn"
                   onClick={onCounterCast}
-                  className={`pixel-btn w-full text-white text-[7.5px] sm:text-[9px] leading-snug min-h-[44px] px-2 sm:px-2.5 py-1.5 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer ${
+                  className={`pixel-btn w-full text-white text-[7.5px] sm:text-[9px] mland:text-[7px] leading-snug min-h-[44px] mland:min-h-[30px] px-2 sm:px-2.5 mland:px-1.5 py-1.5 mland:py-1 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer ${
                     defRed
                       ? 'bg-[#d62828] hover:bg-[#b91c1c] border-[#7f1d1d]'
                       : 'bg-[#1d4ed8] hover:bg-[#1e40af] border-[#1e3a8a]'
@@ -1469,7 +1470,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                   type="button"
                   onClick={onTakeHit}
                   disabled={Boolean(defenceState.disableTakeHit)}
-                  className={`pixel-btn w-full bg-white text-[7.5px] sm:text-[9px] leading-snug min-h-[44px] px-2 sm:px-2.5 py-1.5 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`pixel-btn w-full bg-white text-[7.5px] sm:text-[9px] mland:text-[7px] leading-snug min-h-[44px] mland:min-h-[30px] px-2 sm:px-2.5 mland:px-1.5 py-1.5 mland:py-1 text-center whitespace-normal sm:whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     defRed
                       ? 'hover:bg-[#fee2e2] text-[#7f1d1d] border-[#991b1b]'
                       : 'hover:bg-[#dbeafe] text-[#1e3a8a] border-[#1e40af]'
@@ -1484,11 +1485,11 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
 
       {/* Manual Proceed Button — color-coded for upcoming player */}
       {nextTurnPrompt.open && !defenceState.open && !winner && (
-        <div className="absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(92%,400px)] z-30">
+        <div className="absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] mland:bottom-[max(0.5rem,env(safe-area-inset-bottom,0px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(92%,400px)] mland:inset-x-auto mland:left-1/2 mland:-translate-x-1/2 mland:w-[min(80%,310px)] z-30">
           <button
             type="button"
             onClick={onProceedNextTurn}
-            className={`pixel-btn w-full text-white text-[8.5px] sm:text-[10px] leading-snug min-h-[48px] sm:min-h-[52px] px-3 sm:px-4 py-2 text-center whitespace-normal cursor-pointer ${
+            className={`pixel-btn w-full text-white text-[8.5px] sm:text-[10px] mland:text-[7.5px] leading-snug min-h-[48px] sm:min-h-[52px] mland:min-h-[34px] px-3 sm:px-4 mland:px-2.5 py-2 mland:py-1 text-center whitespace-normal cursor-pointer ${
               nextTurnPrompt.nextPlayerId === 0
                 ? 'bg-[#d62828] hover:bg-[#b91c1c]'
                 : 'bg-[#1d4ed8] hover:bg-[#1e40af]'
@@ -1502,30 +1503,30 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
 
       {/* Match Victory Modal */}
       {winner && (
-        <div className="absolute inset-0 z-40 bg-black/45 flex items-center justify-center p-4">
+        <div className="absolute inset-0 z-40 bg-black/45 flex items-center justify-center p-4 mland:p-2">
           <div
-            className={`w-full max-w-sm border-[4px] p-6 text-center space-y-4 ${
+            className={`w-full max-w-sm mland:max-w-xs border-[4px] mland:border-[3px] p-6 mland:p-3.5 text-center space-y-4 mland:space-y-2 ${
               winner.id === 0
                 ? 'bg-[#fff5f5] border-[#b91c1c] pixel-shadow-red'
                 : 'bg-[#eff6ff] border-[#1d4ed8] pixel-shadow-blue'
             }`}
           >
             <div
-              className={`font-px text-[14px] leading-relaxed ${
+              className={`font-px text-[14px] mland:text-[11px] leading-relaxed ${
                 winner.id === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
               }`}
             >
               {winner.name} Wins!
             </div>
-            <p className="text-[20px] text-[#444]">
+            <p className="text-[20px] mland:text-[15px] text-[#444]">
               Remaining HP: {winner.hp}/{winner.maxHp}. Both spellbooks are ready for a rematch.
             </p>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 mland:gap-2">
               {onGoHome && (
                 <button
                   type="button"
                   onClick={onGoHome}
-                  className={`pixel-btn bg-white text-[10px] min-h-[50px] px-4 whitespace-nowrap cursor-pointer ${
+                  className={`pixel-btn bg-white text-[10px] mland:text-[8px] min-h-[50px] mland:min-h-[34px] px-4 mland:px-3 whitespace-nowrap cursor-pointer ${
                     winner.id === 0
                       ? 'text-[#7f1d1d] border-[#991b1b] hover:bg-[#fee2e2]'
                       : 'text-[#1e3a8a] border-[#1e40af] hover:bg-[#dbeafe]'
@@ -1537,7 +1538,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
               <button
                 type="button"
                 onClick={onRestart}
-                className={`pixel-btn flex-1 text-white text-[11px] min-h-[50px] px-4 whitespace-nowrap cursor-pointer ${
+                className={`pixel-btn flex-1 text-white text-[11px] mland:text-[8.5px] min-h-[50px] mland:min-h-[34px] px-4 mland:px-3 whitespace-nowrap cursor-pointer ${
                   winner.id === 0
                     ? 'bg-[#d62828] hover:bg-[#b91c1c] border-[#7f1d1d]'
                     : 'bg-[#1d4ed8] hover:bg-[#1e40af] border-[#1e3a8a]'

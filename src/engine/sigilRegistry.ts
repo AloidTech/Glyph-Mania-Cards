@@ -12,6 +12,7 @@ import type {
   ShapeType,
   SigilRole,
   SlotKey,
+  SpellFormKey,
   StatusEffectDefinition,
 } from './types';
 
@@ -30,7 +31,7 @@ export interface SigilDefinition {
 }
 
 export interface FormSpec {
-  formKey: FormKey;
+  formKey: SpellFormKey;
   systemKey: string;
   displayLabel: string;
   /** When true, auto-draw and guide previews rotate the form sigil to face its slot's direction; when false, drawn as-is. */
@@ -188,7 +189,7 @@ export const SIGIL_TABLE: Record<string, SigilDefinition> = {
     formKey: 'dash',
     rotateToSlotDirection: false,
     description:
-      'Default neutral form with ×1.00 baseline multipliers. Used automatically when no Form pair is drawn.',
+      'High-velocity crescent slash form: strong direct hit (×1.32), fastest speed (×1.48), 2× pierce, and crisp rapid status cadence (×0.85 duration/interval).',
   },
   'aug-form-whirl': {
     systemKey: 'SIGIL_FORM_WHIRL',
@@ -418,6 +419,28 @@ export function getStabilityCrackMeta(stabilityPercent: number): StabilityCrackM
 }
 
 /**
+ * Neutral Default Spell Spec ('base' — Bolt):
+ * Automatically cast whenever a solid glyph has no diagonal Form pair drawn.
+ */
+export const BASE_FORM_SPEC: FormSpec = {
+  formKey: 'base',
+  systemKey: 'SIGIL_FORM_BASE',
+  displayLabel: 'Bolt',
+  rotateToSlotDirection: false,
+  shapeType: 'SPHERE',
+  radius: 19,
+  penetrationCount: 1,
+  hitDamageMultiplier: 1.0,
+  tickDamageMultiplier: 1.0,
+  durationMultiplier: 1.0,
+  intervalMultiplier: 1.0,
+  speedMultiplier: 1.0,
+  recoilImpulse: 10,
+  stage1Summary: 'Default neutral elemental bolt (×1.00 all multipliers). Used when no Form pair is drawn.',
+  stage2Summary: 'Neutral elemental burst (×1.00)',
+};
+
+/**
  * Form Specs (Master Spec Part 2):
  * Forms scale Effector numbers and define geometry, penetration, and recoil.
  * Top pair (NW+NE) = First Form (Stage 1), Bottom pair (SW+SE) = Last Form (Stage 2).
@@ -429,16 +452,16 @@ export const FORM_SPECS: Record<FormKey, FormSpec> = {
     displayLabel: 'Dash',
     rotateToSlotDirection: false,
     shapeType: 'LANCE_RAY',
-    radius: 18,
-    penetrationCount: 1,
-    hitDamageMultiplier: 1.0,
-    tickDamageMultiplier: 1.0,
-    durationMultiplier: 1.0,
-    intervalMultiplier: 1.0,
-    speedMultiplier: 1.0,
-    recoilImpulse: 10,
-    stage1Summary: 'Default neutral form (×1.00 all multipliers)',
-    stage2Summary: 'Neutral follow-through burst (×1.00)',
+    radius: 22,
+    penetrationCount: 2,
+    hitDamageMultiplier: 1.32,
+    tickDamageMultiplier: 1.08,
+    durationMultiplier: 0.85,
+    intervalMultiplier: 0.85,
+    speedMultiplier: 1.48,
+    recoilImpulse: 18,
+    stage1Summary: 'High-velocity crescent slash (×1.32 hit, ×1.48 speed, 2× pierce)',
+    stage2Summary: 'Rapid cross-slash cleave burst (×1.32 hit)',
   },
   whirl: {
     formKey: 'whirl',
@@ -492,6 +515,16 @@ export const FORM_SPECS: Record<FormKey, FormSpec> = {
     stage2Summary: 'Pressurized sphere burst (amplified effects)',
   },
 };
+
+export const ALL_FORM_SPECS: Record<SpellFormKey, FormSpec> = {
+  base: BASE_FORM_SPEC,
+  ...FORM_SPECS,
+};
+
+export function getFormSpec(form: SpellFormKey | null | undefined): FormSpec {
+  if (!form || form === 'base') return BASE_FORM_SPEC;
+  return FORM_SPECS[form];
+}
 
 /** Minimum classifier confidence (70%) required for a sigil to be considered solid. */
 export const MIN_SOLID_CONFIDENCE = 0.7;

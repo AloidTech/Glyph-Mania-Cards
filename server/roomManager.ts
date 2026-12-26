@@ -1076,6 +1076,7 @@ export class MultiplayerRoomManager {
       const check = validateAndSanitizeStrokes(msg.strokes, {
         allowEmpty: true,
         checkKinematics: false,
+        allowStamps: (room.settings.stampMode ?? 'stamp') === 'stamp',
       });
       if (!check.ok) return;
 
@@ -1489,6 +1490,7 @@ export class MultiplayerRoomManager {
       const check = validateAndSanitizeStrokes(rawStrokes, {
         allowEmpty: true,
         checkKinematics: !timedOut,
+        allowStamps: (room.settings.stampMode ?? 'stamp') === 'stamp',
       });
 
       const isCounter = match.phase === 'counter-draw';

@@ -35,11 +35,14 @@ import {
   detectSoftwareWebGL,
   getSpellElementPaletteHexes,
   pickRandomCastCameraPlan,
+  pickRandomClashPreset,
   pickRandomImpactPreset,
   updateSpellRigUniforms,
   type CastCameraPlan,
+  type ClashCameraPreset,
   type DualShellSpellRig,
   type ImpactCameraPreset,
+  type TravelSlowMoCameraPreset,
 } from '../engine/spellStudioVfx';
 import {
   createDamageEffectRig,
@@ -114,6 +117,7 @@ function applyImpactCameraAngle(
   isStage2 = false,
 ): { fov: number; damp: number } {
   const s2Lift = isStage2 ? u * 0.42 : 0;
+  const casterX = targetX - dir * (ARENA_3D_WIZARD_X * 2);
   switch (preset) {
     case 'target-front':
       _camGoalPos.set(
@@ -152,13 +156,23 @@ function applyImpactCameraAngle(
       );
       return { fov: 49 + (1 - u) * 4.0, damp: 10.5 };
     case 'over-attacker-shoulder':
+      // True close Over-The-Shoulder behind the attacking wizard looking down the lane at the hit!
       _camGoalPos.set(
-        targetX - dir * (4.45 - u * 0.55),
-        ARENA_3D_CAST_Y + 1.52 + (isStage2 ? 0.12 : 0),
-        4.75 + u * 0.3,
+        casterX - dir * (1.85 - u * 0.25),
+        ARENA_3D_CAST_Y + 0.72 + (isStage2 ? 0.12 : 0),
+        1.48 + u * 0.16,
       );
-      _camGoalLook.set(targetX + dir * 0.15, ARENA_3D_CAST_Y + s2Lift, 0);
-      return { fov: 46 + (1 - u) * 4.0, damp: 10.0 };
+      _camGoalLook.set(targetX, ARENA_3D_CAST_Y + s2Lift * 0.7, -0.1);
+      return { fov: 48 + (1 - u) * 3.5, damp: 13.0 };
+    case 'over-defender-shoulder':
+      // True close Over-The-Shoulder behind the struck wizard's back/hat watching the hit erupt!
+      _camGoalPos.set(
+        targetX + dir * (2.05 + u * 0.32),
+        ARENA_3D_CAST_Y + 0.74 + (isStage2 ? 0.16 : 0),
+        1.55 + u * 0.22,
+      );
+      _camGoalLook.set(targetX - dir * 0.55, ARENA_3D_CAST_Y + s2Lift * 0.85, -0.08);
+      return { fov: 50 + (1 - u) * 4.0, damp: 13.0 };
     case 'rear-flank-snap':
       _camGoalPos.set(
         targetX + dir * (2.65 + u * 0.4),
@@ -178,6 +192,41 @@ function applyImpactCameraAngle(
       _camGoalLook.set(targetX, ARENA_3D_CAST_Y + s2Lift, 0);
       return { fov: 46 + (1 - u) * 4.0, damp: 11.5 };
     }
+    case 'overhead-birds-eye':
+      _camGoalPos.set(
+        targetX - dir * (1.15 - u * 0.55),
+        ARENA_3D_CAST_Y + 7.2 - u * 0.75,
+        2.35 + u * 0.35,
+      );
+      _camGoalLook.set(targetX, ARENA_3D_CAST_Y + 0.08 + s2Lift * 0.5, 0);
+      return { fov: 46 + (1 - u) * 3.5, damp: 10.0 };
+    case 'dutch-ground-slam':
+      _camGoalPos.set(
+        targetX + dir * (1.75 + u * 0.45),
+        ARENA_3D_GROUND_Y + 0.72 + (isStage2 ? u * 0.55 : u * 0.2),
+        4.35 + u * 0.35,
+      );
+      _camGoalLook.set(targetX - dir * 0.25, ARENA_3D_CAST_Y + 0.48 + s2Lift, 0);
+      return { fov: 52 + (1 - u) * 4.5, damp: 11.0 };
+    case 'sky-drop-zoom':
+      _camGoalPos.set(
+        targetX - dir * (2.6 - u * 0.7),
+        ARENA_3D_CAST_Y + 5.6 - u * 2.4,
+        5.1 - u * 0.85,
+      );
+      _camGoalLook.set(targetX + dir * 0.12, ARENA_3D_CAST_Y + 0.12 + s2Lift, 0);
+      return { fov: 45 + (1 - u) * 4.0, damp: 10.8 };
+    case 'reverse-whip-pan': {
+      const ang = (0.48 - u * 0.92) * dir;
+      const rad = 5.1;
+      _camGoalPos.set(
+        targetX + Math.sin(ang) * rad,
+        ARENA_3D_CAST_Y + 1.55 - u * 0.35 + (isStage2 ? 0.25 : 0),
+        Math.cos(ang) * rad,
+      );
+      _camGoalLook.set(targetX - dir * 0.18, ARENA_3D_CAST_Y + s2Lift, 0);
+      return { fov: 47 + (1 - u) * 3.5, damp: 11.2 };
+    }
     case 'wide-horizon-pan':
     default:
       _camGoalPos.set(
@@ -187,6 +236,119 @@ function applyImpactCameraAngle(
       );
       _camGoalLook.set(targetX + dir * 0.25, ARENA_3D_CAST_Y + 0.18 + s2Lift, 0);
       return { fov: 52 + (1 - u) * 3.5, damp: 9.5 };
+  }
+}
+
+/**
+ * Unified Travel-through-First-Hit 3D camera controller.
+ * Keeps ONE seamless camera angle across launch -> slow-motion countdown -> resume -> initial hit impact
+ * (no separate cut between traveling and hitting!), including true close over-the-shoulder perspectives.
+ */
+function applyUnifiedTravelCameraAngle(
+  preset: TravelSlowMoCameraPreset,
+  casterX: number,
+  targetX: number,
+  tipX: number,
+  spellY: number,
+  dir: number,
+  flightU: number,
+  impactU: number,
+  parryEntryPunch: number,
+): { fov: number; damp: number } {
+  const clampedFlight = THREE.MathUtils.clamp(flightU, 0, 1);
+  const clampedImpact = THREE.MathUtils.clamp(impactU, 0, 1);
+  const focusX = THREE.MathUtils.lerp(
+    THREE.MathUtils.lerp(tipX, targetX, 0.44),
+    targetX,
+    clampedImpact * 0.85,
+  );
+  const focusY = THREE.MathUtils.lerp(
+    THREE.MathUtils.lerp(spellY, ARENA_3D_CAST_Y, 0.45),
+    ARENA_3D_CAST_Y,
+    clampedImpact,
+  );
+  const spanDist = Math.abs(targetX - tipX);
+  const baseZ = THREE.MathUtils.clamp(7.0 + spanDist * 0.32, 7.6, 10.2);
+  const punchPull = parryEntryPunch * 0.68;
+  const damp = parryEntryPunch > 0.08 ? 16.0 : 12.0;
+
+  switch (preset) {
+    case 'attacker-over-shoulder':
+      // Unmistakable Over-The-Shoulder right behind the casting wizard looking straight down the arena lane!
+      _camGoalPos.set(
+        casterX - dir * (1.88 - clampedFlight * 0.32 + clampedImpact * 0.18),
+        ARENA_3D_CAST_Y + 0.72 + clampedImpact * 0.06,
+        1.42 - punchPull * 0.18 + clampedImpact * 0.16,
+      );
+      _camGoalLook.set(
+        THREE.MathUtils.lerp(tipX + dir * 1.4, targetX, 0.35 + clampedFlight * 0.55 + clampedImpact * 0.1),
+        THREE.MathUtils.lerp(focusY, ARENA_3D_CAST_Y, 0.55),
+        -0.12,
+      );
+      return {
+        fov: 52 - clampedFlight * 5.5 - parryEntryPunch * 2.2 + (1 - clampedImpact) * (clampedImpact > 0 ? 2.5 : 0),
+        damp: Math.max(damp, 13.5),
+      };
+    case 'defender-over-shoulder':
+      // Unmistakable Over-The-Shoulder right behind the defending wizard as the spell rockets straight toward them!
+      _camGoalPos.set(
+        targetX + dir * (2.05 - clampedFlight * 0.22 + clampedImpact * 0.42),
+        ARENA_3D_CAST_Y + 0.7 + clampedImpact * 0.1,
+        1.48 - punchPull * 0.18 + clampedImpact * 0.28,
+      );
+      _camGoalLook.set(
+        THREE.MathUtils.lerp(tipX, targetX - dir * 0.35, 0.24 + clampedFlight * 0.42 + clampedImpact * 0.34),
+        focusY - 0.04,
+        -0.1,
+      );
+      return {
+        fov: 50 - clampedFlight * 5.0 - parryEntryPunch * 2.2 + clampedImpact * 3.0,
+        damp: Math.max(damp, 13.5),
+      };
+    case 'overhead-tactical':
+      _camGoalPos.set(
+        focusX - dir * (0.45 - clampedFlight * 0.35),
+        Math.max(5.8, focusY + 6.5 - clampedFlight * 0.9 - punchPull * 0.45),
+        THREE.MathUtils.clamp(3.4 + spanDist * 0.22, 3.6, 5.6) - clampedFlight * 0.45 + clampedImpact * 0.3,
+      );
+      _camGoalLook.set(focusX, focusY - 0.1, 0);
+      return { fov: 41.5 - clampedFlight * 3.5 - parryEntryPunch * 2.0, damp };
+    case 'low-ground-skimmer':
+      _camGoalPos.set(
+        focusX - dir * (1.35 - clampedFlight * 0.55),
+        ARENA_3D_GROUND_Y + 0.8 + clampedFlight * 0.14 + clampedImpact * 0.12,
+        baseZ - 1.15 - clampedFlight * 1.1 - punchPull + clampedImpact * 0.45,
+      );
+      _camGoalLook.set(focusX + dir * 0.15, focusY + 0.18, 0);
+      return { fov: 40.0 - clampedFlight * 3.5 - parryEntryPunch * 2.0, damp };
+    case 'aerial-diagonal':
+      _camGoalPos.set(
+        focusX - dir * (2.35 - clampedFlight * 0.75),
+        Math.max(3.4, focusY + 3.4 - clampedFlight * 0.35),
+        baseZ - 0.65 - clampedFlight * 1.05 - punchPull + clampedImpact * 0.35,
+      );
+      _camGoalLook.set(focusX + dir * 0.16, focusY - 0.08, 0);
+      return { fov: 39.0 - clampedFlight * 3.2 - parryEntryPunch * 2.0, damp };
+    case 'orbit-drift': {
+      const sweep = (-0.34 + clampedFlight * 0.68 + clampedImpact * 0.22) * dir;
+      const rad = baseZ - 0.8 - clampedFlight * 0.9 - punchPull + clampedImpact * 0.3;
+      _camGoalPos.set(
+        focusX + Math.sin(sweep) * rad * 0.54,
+        Math.max(1.5, focusY + 1.05 - clampedFlight * 0.2),
+        Math.cos(sweep) * rad,
+      );
+      _camGoalLook.set(focusX, focusY - 0.06, 0);
+      return { fov: 38.5 - clampedFlight * 3.2 - parryEntryPunch * 2.0, damp };
+    }
+    case 'parry-symmetric':
+    default:
+      _camGoalPos.set(
+        focusX,
+        Math.max(1.36, focusY + 0.56 - parryEntryPunch * 0.12 + clampedImpact * 0.15),
+        baseZ - clampedFlight * 1.35 - punchPull + clampedImpact * 0.45,
+      );
+      _camGoalLook.set(focusX, focusY - 0.08, 0);
+      return { fov: 38.0 - clampedFlight * 4.2 - parryEntryPunch * 2.2 + clampedImpact * 2.0, damp };
   }
 }
 const _camGoalLook = new THREE.Vector3(-2.4, -0.05, 0);
@@ -370,6 +532,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
     }
   }, [actionVisual]);
 
+  const clashPresetRef = useRef<ClashCameraPreset>('center-orbit');
   const clashImpactPresetRef = useRef<ImpactCameraPreset>('impact-close');
 
   useEffect(() => {
@@ -379,6 +542,9 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
     if (!clashVisual) return;
 
     phaseStartRef.current.clash = performance.now();
+    if (clashVisual.phase === 'counter-manifest' || clashVisual.phase === 'incoming-approach' || clashVisual.phase === 'clash-lock') {
+      clashPresetRef.current = pickRandomClashPreset(clashPresetRef.current);
+    }
     if (clashVisual.phase === 'resolve-breach' || clashVisual.phase === 'resolve-surge') {
       clashImpactPresetRef.current = pickRandomImpactPreset(clashImpactPresetRef.current);
     }
@@ -437,7 +603,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
     onReadyChangeRef.current?.(true);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 16 / 9, 0.25, 110);
+    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 16 / 9, 0.25, 160);
     camera.position.copy(_camCurrentPos);
     camera.lookAt(_camCurrentLook);
 
@@ -892,11 +1058,20 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       frozenDustMat.uniforms.uPixelScale.value = Math.max(0.75, rtHeight / PIXEL_HEIGHT);
     };
 
+    let fsSyncTimer = 0;
+    const handleFullscreenSync = () => {
+      syncSize();
+      window.clearTimeout(fsSyncTimer);
+      fsSyncTimer = window.setTimeout(syncSize, 120);
+    };
+
     syncSize();
     const resizeObserver = new ResizeObserver(syncSize);
     resizeObserver.observe(host);
     window.addEventListener('resize', syncSize);
     window.visualViewport?.addEventListener('resize', syncSize);
+    document.addEventListener('fullscreenchange', handleFullscreenSync);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenSync);
 
     // Orient back-anchored DualShellSpellRig horizontally along dir (+1 = +X, -1 = -X)
     const orientHorizontalSpell = (
@@ -925,6 +1100,10 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
           rig.bodyPivot.rotation.set(elapsedSec * 1.4, elapsedSec * 2.8 * dir, elapsedSec * 1.1);
         }
         rig.accentRing.rotation.set(Math.PI * 0.35 + elapsedSec * 3.2, elapsedSec * 4.5, 0);
+      } else if (rig.archetype === 'bolt') {
+        // Default Arcane Bolt: crisp rifled spin along its forward Z axis with counter-spinning tail ring
+        rig.bodyPivot.rotation.set(0, 0, elapsedSec * 6.8 * dir);
+        rig.accentRing.rotation.set(0, 0, -elapsedSec * 5.2 * dir);
       } else {
         // Crescent slash: gentle dynamic banking wave
         rig.bodyPivot.rotation.set(Math.sin(elapsedSec * 6.5) * 0.14, 0, 0);
@@ -1196,36 +1375,31 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       const simDt = dt * timeScale;
       simTimeSec += simDt;
 
-      // Determine dramatic casting sky theme (P1 crimson / P2 cobalt while casting, daylight azure otherwise)
+      // Compute dramatic player-themed casting sky color (crimson for P1, cobalt for P2, crisp day otherwise)
       let skyTheme: ArenaSkyTheme = 'day';
-      if (castingPlayerRef.current === 0) {
-        skyTheme = 'p1';
-      } else if (castingPlayerRef.current === 1) {
-        skyTheme = 'p2';
-      } else if (cl) {
+      if (cl) {
         if (cl.phase === 'counter-manifest') {
-          skyTheme = cl.counter.casterId === 0 ? 'p1' : 'p2';
+          skyTheme = cl.counter.casterId === 0 ? 'crimson' : 'cobalt';
         } else if (cl.phase === 'resolve-breach' || cl.phase === 'resolve-surge') {
-          if (cl.resolution.winnerSide === 'incoming') {
-            skyTheme = cl.incoming.casterId === 0 ? 'p1' : 'p2';
-          } else if (cl.resolution.winnerSide === 'counter') {
-            skyTheme = cl.counter.casterId === 0 ? 'p1' : 'p2';
-          }
+          const winnerId =
+            cl.resolution.winnerSide === 'counter' ? cl.counter.casterId : cl.incoming.casterId;
+          skyTheme = winnerId === 0 ? 'crimson' : 'cobalt';
+        } else if (cl.phase === 'incoming-approach' || cl.phase === 'clash-lock') {
+          const dominantId =
+            cl.resolution.winnerSide === 'counter' ? cl.counter.casterId : cl.incoming.casterId;
+          skyTheme = dominantId === 0 ? 'crimson' : 'cobalt';
         }
       } else if (
         act &&
-        (act.phase === 'spawning' ||
-          act.phase === 'launching' ||
-          act.phase === 'hover' ||
-          act.phase === 'resuming-impact' ||
-          act.phase === 'stationary-pulse' ||
-          act.phase === 'wave-sustain' ||
-          act.phase === 'stage2-approach')
+        act.phase !== 'idle' &&
+        act.phase !== 'fizzle'
       ) {
-        skyTheme = act.caster === 0 ? 'p1' : 'p2';
+        skyTheme = act.caster === 0 ? 'crimson' : 'cobalt';
+      } else if (castingPlayerRef.current !== null) {
+        skyTheme = castingPlayerRef.current === 0 ? 'crimson' : 'cobalt';
       }
 
-      // Ambient 3D arena life: casting sky transition, drifting shaded pixel clouds, fluttering banners, hovering crystals & adaptive circling birds
+      // Ambient 3D arena life: casting sky transitions, drifting clouds, banners, crystals & circling birds
       stage.update(simTimeSec, dt, skyTheme);
 
       // Update 3D Wizard models & combat animations on simulation time
@@ -1341,6 +1515,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
             ? 36
             : SIDE_CAMERA_FOV;
       let camDampLambda = isWinnerHeroFocus || isBothDrawFocus ? 3.2 : 6.5;
+      let isOverShoulderShot = false;
 
       // Consume queued one-shot burst/hitstop events in 3D world space
       while (pendingEventRef.current.length > 0) {
@@ -1989,6 +2164,16 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
               _camGoalPos.set(clashX, ARENA_3D_GROUND_Y + 1.18, 10.6 - rawU * 0.8);
               _camGoalLook.set(clashX, ARENA_3D_CAST_Y + 0.05, 0);
               camGoalFov = 45;
+            } else if (clashPresetRef.current === 'overhead-clash') {
+              // Sweeping overhead aerial view watching both spells converge across the arena
+              _camGoalPos.set(clashX, 7.6 - rawU * 0.9, 4.4 - rawU * 0.5);
+              _camGoalLook.set(clashX, ARENA_3D_CAST_Y, 0);
+              camGoalFov = 48;
+            } else if (clashPresetRef.current === 'low-clash-sweep') {
+              // Low dramatic upward-angled collision track skimming the flagstones
+              _camGoalPos.set(clashX + incDir * (1.2 - rawU * 0.8), ARENA_3D_GROUND_Y + 0.88, 9.4 - easeOutQuad(rawU) * 1.4);
+              _camGoalLook.set(clashX, ARENA_3D_CAST_Y + 0.25, 0);
+              camGoalFov = 48;
             } else if ((!incIsWall && incArch === 'orb') || (!ctrIsWall && ctrArch === 'orb')) {
               // Elevated arc-tracking camera so high parabolic orb dives stay gloriously in frame
               const arcLift = Math.max(0, highestY - ARENA_3D_CAST_Y);
@@ -2108,10 +2293,25 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
             );
           }
 
-          // Spell-driven clash-lock camera choreography
+          // Spell-driven & randomized clash-lock camera choreography
           if (isCinema) {
             camDampLambda = 9.0;
-            if (!incIsWall && !ctrIsWall && incArch === 'beam' && ctrArch === 'beam') {
+            if (clashPresetRef.current === 'overhead-clash') {
+              const orbit = Math.sin(elapsedSec * 1.6) * 1.6;
+              _camGoalPos.set(clashX + push + orbit, ARENA_3D_CAST_Y + 6.3, 2.8);
+              _camGoalLook.set(clashX + push, ARENA_3D_CAST_Y, 0);
+              camGoalFov = 46;
+            } else if (clashPresetRef.current === 'low-clash-sweep') {
+              const sway = Math.sin(elapsedSec * 1.9) * 1.8;
+              _camGoalPos.set(clashX + push + sway, ARENA_3D_GROUND_Y + 0.85, 5.9);
+              _camGoalLook.set(clashX + push, ARENA_3D_CAST_Y + 0.28, 0);
+              camGoalFov = 49;
+            } else if (clashPresetRef.current === 'diagonal-tension') {
+              const sway = Math.sin(elapsedSec * 1.7) * 1.3;
+              _camGoalPos.set(clashX + push + incDir * 2.4 + sway, ARENA_3D_CAST_Y + 2.55, 6.4);
+              _camGoalLook.set(clashX + push, ARENA_3D_CAST_Y, 0);
+              camGoalFov = 45;
+            } else if (!incIsWall && !ctrIsWall && incArch === 'beam' && ctrArch === 'beam') {
               // Sweeping beam-struggle dolly wide enough to appreciate both glowing portals & locked shafts
               const orbit = Math.sin(elapsedSec * 1.55) * 2.7;
               _camGoalPos.set(clashX + push + orbit, ARENA_3D_CAST_Y + 0.55, 7.5);
@@ -2369,6 +2569,9 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
               );
               camGoalFov = shot.fov;
               camDampLambda = shot.damp;
+              isOverShoulderShot =
+                clashImpactPresetRef.current === 'over-attacker-shoulder' ||
+                clashImpactPresetRef.current === 'over-defender-shoulder';
             } else {
               camDampLambda = 10.0;
               if (rig.archetype === 'orb') {
@@ -2501,17 +2704,24 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
                 actGlyphTex,
               );
 
-              // Randomized 3D Activation Camera Shots (Over-the-Shoulder, Low Hero, Tight Arc)
+              // Randomized 3D Activation Camera Shots (6 cinematic angles including true Over-The-Shoulder & overhead)
               if (isCinema) {
-                camDampLambda = 8.5;
+                camDampLambda = 9.0;
                 if (camPlan.activation === 'over-shoulder') {
+                  // True close Over-The-Shoulder right behind the caster's shoulder & hat brim looking straight down the arena!
+                  isOverShoulderShot = true;
                   _camGoalPos.set(
-                    casterX - dir * (3.0 + u * 0.25),
-                    ARENA_3D_CAST_Y + 1.42 - u * 0.14,
-                    2.45,
+                    casterX - dir * (1.85 + u * 0.22),
+                    ARENA_3D_CAST_Y + 0.68 - u * 0.06,
+                    1.38 + u * 0.12,
                   );
-                  _camGoalLook.set(fromX + dir * 4.8, ARENA_3D_CAST_Y - 0.05, 0);
-                  camGoalFov = 50 - u * 3;
+                  _camGoalLook.set(
+                    THREE.MathUtils.lerp(fromX + dir * 2.4, targetX, 0.34 + u * 0.24),
+                    ARENA_3D_CAST_Y - 0.04,
+                    -0.12,
+                  );
+                  camGoalFov = 54 - u * 3;
+                  camDampLambda = 13.5;
                 } else if (camPlan.activation === 'low-hero') {
                   _camGoalPos.set(
                     fromX + dir * (2.65 - u * 0.3),
@@ -2520,6 +2730,30 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
                   );
                   _camGoalLook.set(casterX + dir * 1.15, ARENA_3D_CAST_Y + 0.16, 0);
                   camGoalFov = 45 - u * 2;
+                } else if (camPlan.activation === 'overhead-summon') {
+                  _camGoalPos.set(
+                    casterX + dir * (1.2 + u * 0.5),
+                    ARENA_3D_CAST_Y + 6.9 - u * 0.85,
+                    2.45 + u * 0.25,
+                  );
+                  _camGoalLook.set(fromX + dir * 0.35, ARENA_3D_CAST_Y, 0);
+                  camGoalFov = 46 - u * 2.5;
+                } else if (camPlan.activation === 'portal-closeup') {
+                  _camGoalPos.set(
+                    fromX + dir * (2.35 - u * 0.4),
+                    ARENA_3D_CAST_Y + 0.55 - u * 0.12,
+                    3.25 - u * 0.35,
+                  );
+                  _camGoalLook.set(casterX + dir * 0.85, ARENA_3D_CAST_Y + 0.04, 0);
+                  camGoalFov = 43 - u * 3;
+                } else if (camPlan.activation === 'diagonal-crane') {
+                  _camGoalPos.set(
+                    casterX - dir * (1.85 - u * 0.65),
+                    ARENA_3D_CAST_Y + 3.6 - u * 0.55,
+                    5.85 - u * 0.45,
+                  );
+                  _camGoalLook.set(fromX + dir * 1.35, ARENA_3D_CAST_Y - 0.05, 0);
+                  camGoalFov = 46 - u * 2;
                 } else {
                   const arcAngle = (u - 0.5) * 0.72;
                   _camGoalPos.set(
@@ -2777,44 +3011,24 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
               act.phase === 'hover' || (act.phase === 'launching' && launchFrac >= 0.72);
             sideFocusX = inParryZoom ? parryLookX : tipX + dir * 0.85;
 
-            // Randomized 3D Camera Shots for Initial Launch / Mirror-Symmetric Parry Zoom / Final Impact Charge
+            // Unified continuous 3D Travel Camera (one unbroken shot from launch -> slow-mo countdown -> resume -> initial hit!)
             if (isCinema) {
-              if (inParryZoom) {
-                // Action-game Parry Zoom-In: Blur punch-in on entry + exact perpendicular symmetry!
-                const slowDrift = THREE.MathUtils.clamp((flightU - ARENA_SLOWMO_START_U) / 0.26, 0, 1);
-                const spanDist = Math.abs(targetX - tipX);
-                const baseParryZ = THREE.MathUtils.clamp(6.85 + spanDist * 0.34, 7.8, 10.3);
-                const punchPull = parryEntryPunch * 0.72;
-                _camGoalPos.set(
-                  parryLookX,
-                  Math.max(1.36, parryLookY + 0.56 - parryEntryPunch * 0.12),
-                  baseParryZ - slowDrift * 0.85 - punchPull,
-                );
-                _camGoalLook.set(parryLookX, parryLookY - 0.08, 0);
-                camGoalFov = 34.5 - slowDrift * 4.0 - parryEntryPunch * 2.2;
-                // Snappy settle damping so any randomized launch shot converges identically for P1 & P2
-                camDampLambda = parryEntryPunch > 0.08 ? 18.0 : 11.0;
-              } else if (act.phase === 'launching') {
-                camDampLambda = 8.5;
-                if (camPlan.launch === 'side-view') {
-                  _camGoalPos.set(tipX + dir * 0.8, by + 0.68, 10.6);
-                  _camGoalLook.set(tipX + dir * 0.6, by - 0.08, 0);
-                  camGoalFov = 42;
-                } else if (camPlan.launch === 'low-side-sweep') {
-                  _camGoalPos.set(tipX + dir * 1.4, ARENA_3D_GROUND_Y + 0.85, 7.2);
-                  _camGoalLook.set(tipX + dir * 0.4, by + 0.15, 0);
-                  camGoalFov = 48;
-                } else {
-                  // chase-follow behind the advancing projectile/beam
-                  _camGoalPos.set(tipX - dir * 4.2, by + 1.25, 3.4);
-                  _camGoalLook.set(tipX + dir * 4.8, by - 0.05, 0);
-                  camGoalFov = 52;
-                }
-              } else if (act.phase === 'resuming-impact') {
-                const shot = applyImpactCameraAngle(camPlan.impact, targetX, dir, 0.14, false);
-                camGoalFov = shot.fov;
-                camDampLambda = 11.5;
-              }
+              isOverShoulderShot =
+                camPlan.travel === 'attacker-over-shoulder' ||
+                camPlan.travel === 'defender-over-shoulder';
+              const travelShot = applyUnifiedTravelCameraAngle(
+                camPlan.travel,
+                casterX,
+                targetX,
+                tipX,
+                by,
+                dir,
+                flightU,
+                0,
+                inParryZoom ? parryEntryPunch : 0,
+              );
+              camGoalFov = travelShot.fov;
+              camDampLambda = travelShot.damp;
             }
 
             if (act.surged) {
@@ -2944,7 +3158,21 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
             }
 
             if (isCinema) {
-              const shot = applyImpactCameraAngle(camPlan.impact, targetX, dir, u, false);
+              // Stay on the exact same unified Travel camera through the initial hit impact (no jarring camera cut!)
+              isOverShoulderShot =
+                camPlan.travel === 'attacker-over-shoulder' ||
+                camPlan.travel === 'defender-over-shoulder';
+              const shot = applyUnifiedTravelCameraAngle(
+                camPlan.travel,
+                casterX,
+                targetX,
+                toX,
+                ARENA_3D_CAST_Y,
+                dir,
+                1,
+                u,
+                0,
+              );
               camGoalFov = shot.fov;
               camDampLambda = shot.damp;
             }
@@ -3000,9 +3228,12 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
 
             if (isCinema) {
               const sustainU = 0.5 + Math.sin(simTimeSec * 1.4) * 0.28;
-              const shot = applyImpactCameraAngle(camPlan.impact, targetX, dir, sustainU, false);
+              const shot = applyImpactCameraAngle(camPlan.sustain, targetX, dir, sustainU, false);
               camGoalFov = shot.fov;
-              camDampLambda = 7.5;
+              camDampLambda = 7.8;
+              isOverShoulderShot =
+                camPlan.sustain === 'over-attacker-shoulder' ||
+                camPlan.sustain === 'over-defender-shoulder';
             }
           } else if (act.phase === 'stage2-approach' && act.stage2Form) {
             // DOUBLE FORM FLOOR-BEAM ERUPTION:
@@ -3091,14 +3322,17 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
 
             if (isCinema) {
               const shot = applyImpactCameraAngle(
-                camPlan.stage2Impact,
+                camPlan.stage2Approach,
                 targetX,
                 dir,
-                eruptU * 0.65,
+                eruptU * 0.72,
                 true,
               );
               camGoalFov = shot.fov;
               camDampLambda = 9.5;
+              isOverShoulderShot =
+                camPlan.stage2Approach === 'over-attacker-shoulder' ||
+                camPlan.stage2Approach === 'over-defender-shoulder';
             }
           } else if (act.phase === 'stage2' && act.stage2Form) {
             // Stage 2's dedicated customized 3D damage model detonates around the target while the floor beam fades!
@@ -3144,6 +3378,9 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
               const shot = applyImpactCameraAngle(camPlan.stage2Impact, targetX, dir, u, true);
               camGoalFov = shot.fov + 1.5;
               camDampLambda = shot.damp;
+              isOverShoulderShot =
+                camPlan.stage2Impact === 'over-attacker-shoulder' ||
+                camPlan.stage2Impact === 'over-defender-shoulder';
             }
           }
         }
@@ -3169,34 +3406,45 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       const aspect = viewW / Math.max(1, viewH);
       let zoomOutMult = 1.0;
       if (aspect < 1.05) {
-        // Mobile portrait (e.g. 9:19, 9:16, 3:4) — also zooms out extra if viewport height is shorter than expected
+        // Mobile portrait (e.g. 9:20 fullscreen, 9:16, 3:4) — preserves generous horizontal framing
+        const clampedAspect = Math.max(0.38, aspect);
         const baseFovRad = THREE.MathUtils.degToRad(camGoalFov);
-        const targetHorizFovRad = 2 * Math.atan(Math.tan(baseFovRad * 0.5) * 1.34);
+        const targetHorizFovRad = 2 * Math.atan(Math.tan(baseFovRad * 0.5) * 1.38);
         const portraitVertFov = THREE.MathUtils.radToDeg(
-          2 * Math.atan(Math.tan(targetHorizFovRad * 0.5) / Math.max(0.42, aspect)),
+          2 * Math.atan(Math.tan(targetHorizFovRad * 0.5) / clampedAspect),
         );
         const shortPortraitBoost = viewH < 680 ? ((680 - Math.max(360, viewH)) / 320) * 0.30 : 0;
         camGoalFov = THREE.MathUtils.clamp(
           portraitVertFov + shortPortraitBoost * 16,
           camGoalFov + 10,
-          78,
+          79,
         );
-        zoomOutMult = 1.30 + (1.05 - Math.max(0.42, aspect)) * 0.66 + shortPortraitBoost;
+        zoomOutMult = 1.34 + (1.05 - clampedAspect) * 0.68 + shortPortraitBoost;
+      } else if (viewH <= 540) {
+        // Mobile landscape phones — extra zoom-out & wider framing so UI + duelists have breathing room
+        const shortH = (540 - Math.max(260, viewH)) / 280;
+        zoomOutMult = 1.42 + shortH * 0.46;
+        camGoalFov = Math.min(72, camGoalFov + 6 + shortH * 9);
       } else if (viewH < 600 || viewW < 960) {
-        // Mobile landscape & compact/short screens
+        // Compact landscape tablets & small desktop windows
         const shortH = viewH < 600 ? (600 - Math.max(260, viewH)) / 340 : 0;
         const narrowW = viewW < 960 ? (960 - Math.max(480, viewW)) / 480 : 0;
         zoomOutMult = 1.24 + Math.max(shortH * 0.48, narrowW * 0.34);
         camGoalFov = Math.min(68, camGoalFov + 3 + shortH * 9);
       }
 
-      if (zoomOutMult > 1.001) {
+      if (zoomOutMult > 1.001 && !isOverShoulderShot) {
         _camOffset.subVectors(_camGoalPos, _camGoalLook).multiplyScalar(zoomOutMult);
         _camGoalPos.copy(_camGoalLook).add(_camOffset);
-        // Never dip the camera below the stone ground plane when pulling back low-hero shots
+        // Never dip the camera below the stone ground plane or back through the enclosed castle walls
+        _camGoalPos.x = THREE.MathUtils.clamp(_camGoalPos.x, -16.8, 16.8);
+        _camGoalPos.z = THREE.MathUtils.clamp(_camGoalPos.z, -16.8, 23.4);
         if (_camGoalPos.y < ARENA_3D_GROUND_Y + 0.55) {
           _camGoalPos.y = ARENA_3D_GROUND_Y + 0.55;
         }
+      } else if (isOverShoulderShot && aspect < 1.05) {
+        // Keep OTS anchored tight behind the wizard's shoulder on narrow portrait screens; widen FOV moderately
+        camGoalFov = Math.min(72, camGoalFov + 10);
       }
 
       // Snap cleanly on first entry into Arena so there is no jump from stale camera coords
@@ -3213,9 +3461,20 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
         _camCurrentLook.y = THREE.MathUtils.damp(_camCurrentLook.y, _camGoalLook.y, camDampLambda, dt);
         _camCurrentLook.z = THREE.MathUtils.damp(_camCurrentLook.z, _camGoalLook.z, camDampLambda, dt);
         camCurrentFov = THREE.MathUtils.damp(camCurrentFov, camGoalFov, camDampLambda, dt);
+
+        // Lock exactly onto target once settled to prevent sub-pixel asymptotic creep on still cameras
+        if (_camCurrentPos.distanceToSquared(_camGoalPos) < 0.000025) {
+          _camCurrentPos.copy(_camGoalPos);
+        }
+        if (_camCurrentLook.distanceToSquared(_camGoalLook) < 0.000025) {
+          _camCurrentLook.copy(_camGoalLook);
+        }
+        if (Math.abs(camCurrentFov - camGoalFov) < 0.01) {
+          camCurrentFov = camGoalFov;
+        }
       }
 
-      if (Math.abs(camera.fov - camCurrentFov) > 0.05) {
+      if (Math.abs(camera.fov - camCurrentFov) > 0.02) {
         camera.fov = camCurrentFov;
         camera.updateProjectionMatrix();
       }
@@ -3363,9 +3622,12 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       disposed = true;
       cancelAnimationFrame(rafId);
       window.clearTimeout(rafId);
+      window.clearTimeout(fsSyncTimer);
       resizeObserver.disconnect();
       window.removeEventListener('resize', syncSize);
       window.visualViewport?.removeEventListener('resize', syncSize);
+      document.removeEventListener('fullscreenchange', handleFullscreenSync);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenSync);
       for (const s of allSlots) {
         if (s.rig) {
           scene.remove(s.rig.group);

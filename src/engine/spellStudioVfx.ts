@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ElementId, FormKey, Stroke } from './types';
 
-export type SpellArchetype = 'orb' | 'beam' | 'crescent' | 'vortex';
+export type SpellArchetype = 'orb' | 'beam' | 'crescent' | 'vortex' | 'bolt';
 export type SpellNoiseKind = 'flames' | 'voronoi' | 'swirl';
 
 export interface SpellEffectPreset {
@@ -25,25 +25,55 @@ export interface SpellModelRecipe {
   length: number;
   taper: number;
   twist: number;
-  motion: 'wave' | 'drill' | 'beam' | 'orb';
+  motion: 'wave' | 'drill' | 'beam' | 'orb' | 'bolt';
 }
 
-export type ActivationCameraPreset = 'over-shoulder' | 'low-hero' | 'tight-arc';
-export type LaunchCameraPreset = 'side-view' | 'low-side-sweep' | 'chase-follow';
+export type ActivationCameraPreset =
+  | 'over-shoulder'
+  | 'low-hero'
+  | 'tight-arc'
+  | 'overhead-summon'
+  | 'portal-closeup'
+  | 'diagonal-crane';
+
+export type TravelSlowMoCameraPreset =
+  | 'attacker-over-shoulder'
+  | 'defender-over-shoulder'
+  | 'parry-symmetric'
+  | 'overhead-tactical'
+  | 'low-ground-skimmer'
+  | 'aerial-diagonal'
+  | 'orbit-drift';
+
 export type ImpactCameraPreset =
   | 'target-front'
   | 'impact-close'
   | 'high-angle-crash'
   | 'low-worm-hero'
   | 'over-attacker-shoulder'
+  | 'over-defender-shoulder'
   | 'rear-flank-snap'
   | 'orbit-whip'
-  | 'wide-horizon-pan';
+  | 'wide-horizon-pan'
+  | 'overhead-birds-eye'
+  | 'dutch-ground-slam'
+  | 'sky-drop-zoom'
+  | 'reverse-whip-pan';
+
+export type ClashCameraPreset =
+  | 'center-orbit'
+  | 'overhead-clash'
+  | 'low-clash-sweep'
+  | 'diagonal-tension';
 
 export interface CastCameraPlan {
+  /** Shot 1: Activation / Summon around the caster & directional glyph portal. */
   activation: ActivationCameraPreset;
-  launch: LaunchCameraPreset;
-  impact: ImpactCameraPreset;
+  /** Shot 2: Unified continuous Travel camera spanning launch, slow-mo countdown, resume, and initial hit impact. */
+  travel: TravelSlowMoCameraPreset;
+  /** Shot 3+: Follow-up / multi-hit camera presets (Whirl wave-sustain, Stage 2 approach & impact). */
+  sustain: ImpactCameraPreset;
+  stage2Approach: ImpactCameraPreset;
   stage2Impact: ImpactCameraPreset;
 }
 
@@ -61,47 +91,91 @@ export const DEFAULT_SPELL_VFX_SETTINGS: SpellVfxRenderSettings = {
   cameraShotsEnabled: true,
 };
 
+// Give true over-the-shoulder presets strong presence in activation & travel pools so players clearly experience them
 const ACTIVATION_CAMERA_POOL: readonly ActivationCameraPreset[] = [
+  'over-shoulder',
   'over-shoulder',
   'low-hero',
   'tight-arc',
+  'overhead-summon',
+  'portal-closeup',
+  'diagonal-crane',
 ];
-const LAUNCH_CAMERA_POOL: readonly LaunchCameraPreset[] = [
-  'side-view',
-  'low-side-sweep',
-  'chase-follow',
+const TRAVEL_SLOWMO_CAMERA_POOL: readonly TravelSlowMoCameraPreset[] = [
+  'attacker-over-shoulder',
+  'defender-over-shoulder',
+  'parry-symmetric',
+  'overhead-tactical',
+  'low-ground-skimmer',
+  'aerial-diagonal',
+  'orbit-drift',
 ];
 const IMPACT_CAMERA_POOL: readonly ImpactCameraPreset[] = [
+  'over-defender-shoulder',
+  'over-attacker-shoulder',
   'target-front',
   'impact-close',
   'high-angle-crash',
   'low-worm-hero',
-  'over-attacker-shoulder',
   'rear-flank-snap',
   'orbit-whip',
   'wide-horizon-pan',
+  'overhead-birds-eye',
+  'dutch-ground-slam',
+  'sky-drop-zoom',
+  'reverse-whip-pan',
+];
+const CLASH_CAMERA_POOL: readonly ClashCameraPreset[] = [
+  'center-orbit',
+  'overhead-clash',
+  'low-clash-sweep',
+  'diagonal-tension',
 ];
 
+let _lastPickedActivation: ActivationCameraPreset | null = null;
+let _lastPickedTravel: TravelSlowMoCameraPreset | null = null;
 let _lastPickedImpactPreset: ImpactCameraPreset | null = null;
+let _lastPickedClashPreset: ClashCameraPreset | null = null;
 
-export function pickRandomImpactPreset(exclude?: ImpactCameraPreset | null): ImpactCameraPreset {
-  const candidates = IMPACT_CAMERA_POOL.filter(
-    (p) => p !== exclude && p !== _lastPickedImpactPreset,
-  );
-  const pool = candidates.length > 0 ? candidates : IMPACT_CAMERA_POOL;
-  const picked = pool[Math.floor(Math.random() * pool.length)];
+function pickDistinct<T>(pool: readonly T[], excludes: ReadonlyArray<T | null | undefined>): T {
+  const candidates = pool.filter((item) => !excludes.includes(item));
+  const activePool = candidates.length > 0 ? candidates : pool;
+  return activePool[Math.floor(Math.random() * activePool.length)];
+}
+
+export function pickRandomImpactPreset(
+  exclude?: ImpactCameraPreset | ReadonlyArray<ImpactCameraPreset | null> | null,
+): ImpactCameraPreset {
+  const exList: Array<ImpactCameraPreset | null> = Array.isArray(exclude)
+    ? [...exclude, _lastPickedImpactPreset]
+    : [exclude ?? null, _lastPickedImpactPreset];
+  const picked = pickDistinct(IMPACT_CAMERA_POOL, exList);
   _lastPickedImpactPreset = picked;
   return picked;
 }
 
+export function pickRandomClashPreset(exclude?: ClashCameraPreset | null): ClashCameraPreset {
+  const picked = pickDistinct(CLASH_CAMERA_POOL, [exclude, _lastPickedClashPreset]);
+  _lastPickedClashPreset = picked;
+  return picked;
+}
+
 export function pickRandomCastCameraPlan(): CastCameraPlan {
-  const impact = pickRandomImpactPreset();
-  const stage2Impact = pickRandomImpactPreset(impact);
+  const activation = pickDistinct(ACTIVATION_CAMERA_POOL, [_lastPickedActivation]);
+  _lastPickedActivation = activation;
+
+  const travel = pickDistinct(TRAVEL_SLOWMO_CAMERA_POOL, [_lastPickedTravel]);
+  _lastPickedTravel = travel;
+
+  const sustain = pickRandomImpactPreset();
+  const stage2Approach = pickRandomImpactPreset([sustain]);
+  const stage2Impact = pickRandomImpactPreset([sustain, stage2Approach]);
+
   return {
-    activation:
-      ACTIVATION_CAMERA_POOL[Math.floor(Math.random() * ACTIVATION_CAMERA_POOL.length)],
-    launch: LAUNCH_CAMERA_POOL[Math.floor(Math.random() * LAUNCH_CAMERA_POOL.length)],
-    impact,
+    activation,
+    travel,
+    sustain,
+    stage2Approach,
     stage2Impact,
   };
 }
@@ -171,12 +245,12 @@ export const SPELL_ELEMENT_PRESETS: Record<ElementId, SpellEffectPreset> = {
 
 export const FORM_MODEL_RECIPES: Record<FormKey | 'base', SpellModelRecipe> = {
   base: {
-    archetype: 'crescent',
-    radius: 0.94,
-    length: 1.62,
-    taper: 0.25,
-    twist: 0.38,
-    motion: 'wave',
+    archetype: 'bolt',
+    radius: 0.56,
+    length: 2.35,
+    taper: 0.14,
+    twist: 0.0,
+    motion: 'bolt',
   },
   dash: {
     archetype: 'crescent',
@@ -1190,6 +1264,25 @@ export function buildArchetypeGeometry(recipe: SpellModelRecipe, scale = 1): THR
     return new THREE.IcosahedronGeometry(r, 3);
   }
 
+  if (recipe.archetype === 'bolt') {
+    // Brand-new default spell model: sculpted 6-faceted crystalline Arcane Comet / Bolt
+    // anchored cleanly at z = 0 (tail wake) -> flared faceted diamond crown -> sharp piercing apex at z = +len
+    const boltPts: THREE.Vector2[] = [
+      new THREE.Vector2(0.02, 0),
+      new THREE.Vector2(r * 0.28, len * 0.14),
+      new THREE.Vector2(r * 0.52, len * 0.34),
+      new THREE.Vector2(r * 0.44, len * 0.46),
+      new THREE.Vector2(r * 1.04, len * 0.64),
+      new THREE.Vector2(r * 0.86, len * 0.76),
+      new THREE.Vector2(r * 0.42, len * 0.9),
+      new THREE.Vector2(0.02, len),
+    ];
+    const boltLathe = new THREE.LatheGeometry(boltPts, 6);
+    boltLathe.rotateX(Math.PI / 2);
+    boltLathe.computeVertexNormals();
+    return boltLathe;
+  }
+
   if (recipe.archetype === 'crescent') {
     const positions: number[] = [];
     const uvs: number[] = [];
@@ -1559,7 +1652,7 @@ export function createDualShellSpellRig(
   textures: SpellStudioTextureCache,
   isWall = false,
 ): DualShellSpellRig {
-  const recipe = FORM_MODEL_RECIPES[form] ?? FORM_MODEL_RECIPES.dash;
+  const recipe = FORM_MODEL_RECIPES[form] ?? FORM_MODEL_RECIPES.base;
   const preset = SPELL_ELEMENT_PRESETS[element];
   const noiseTex = textures.getNoise(preset.noise);
   const isOpenRibbon = recipe.archetype === 'crescent';
@@ -1567,7 +1660,9 @@ export function createDualShellSpellRig(
   const isSolidEarthWall = isEarth && isWall;
   const isSolidEarthBoulder = isEarth && !isWall && form === 'compress';
   const isSolidEarthLance = isEarth && !isWall && form === 'condense';
-  const isSolidEarthForm = isSolidEarthWall || isSolidEarthBoulder || isSolidEarthLance;
+  const isSolidEarthBolt = isEarth && !isWall && form === 'base';
+  const isSolidEarthForm =
+    isSolidEarthWall || isSolidEarthBoulder || isSolidEarthLance || isSolidEarthBolt;
 
   const group = new THREE.Group();
   const bodyPivot = new THREE.Group();
@@ -1719,6 +1814,56 @@ export function createDualShellSpellRig(
         }
         satMesh.instanceMatrix.needsUpdate = true;
       };
+    } else if (isSolidEarthBolt) {
+      // EARTH + BASE (DEFAULT BOLT): Sculpted chiseled crystal-flint warhead dart with 3 angled stone stabilizer fins & glowing amber core band
+      trueLength = recipe.length;
+      const dartGeo = buildArchetypeGeometry(recipe, 1.0);
+      extraGeos.push(dartGeo);
+      const dartMesh = new THREE.Mesh(dartGeo, primaryRockMat);
+      dartMesh.castShadow = true;
+      dartMesh.receiveShadow = true;
+      bodyPivot.add(dartMesh);
+
+      // 3 swept carved obsidian/stone chevron fins around the rear tail
+      const finShape = new THREE.Shape();
+      finShape.moveTo(0, 0);
+      finShape.lineTo(recipe.radius * 0.92, -recipe.length * 0.24);
+      finShape.lineTo(recipe.radius * 0.56, recipe.length * 0.14);
+      finShape.lineTo(0, recipe.length * 0.24);
+      finShape.closePath();
+      const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.08, bevelEnabled: false });
+      finGeo.translate(0, 0, -0.04);
+      finGeo.rotateX(Math.PI / 2);
+      extraGeos.push(finGeo);
+
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2;
+        const fin = new THREE.Mesh(finGeo, i === 0 ? warmRockMat : darkRockMat);
+        fin.position.z = recipe.length * 0.32;
+        fin.rotation.z = ang;
+        bodyPivot.add(fin);
+      }
+
+      // Glowing amber diamond collar right at the warhead shoulder
+      const crownRingGeo = new THREE.TorusGeometry(recipe.radius * 1.12, 0.055, 6, 6);
+      extraGeos.push(crownRingGeo);
+      const crownRing = new THREE.Mesh(crownRingGeo, runeCoreMat);
+      crownRing.position.z = recipe.length * 0.62;
+      crownRing.renderOrder = 13;
+      bodyPivot.add(crownRing);
+
+      accentRing.position.z = recipe.length * 0.24;
+      accentRing.scale.setScalar(0.84);
+      group.add(bodyPivot, accentRing);
+
+      onUpdateRocks = (elapsedSec, opacity, surged) => {
+        const pulse = (surged ? 1.85 : 0.92) + Math.sin(elapsedSec * 9.5) * 0.2;
+        for (let i = 0; i < rockMaterials.length; i++) {
+          rockMaterials[i].emissiveIntensity = pulse;
+        }
+        runeCoreMat.color.set(surged ? '#fef08a' : '#f59e0b');
+        runeCoreMat.opacity = Math.max(0, Math.min(0.95, opacity * 0.9));
+      };
     } else {
       // EARTH + CONDENSE: Solid faceted basalt spear-lance with chiseled stone collar rings & glowing mana veins
       trueLength = recipe.length;
@@ -1801,6 +1946,10 @@ export function createDualShellSpellRig(
   } else if (recipe.archetype === 'beam') {
     // Beam core spans full shaft & lance tip radially tucked cleanly inside the outer aura shell
     coreGeo.scale(0.72, 0.72, 0.985);
+  } else if (recipe.archetype === 'bolt') {
+    // Faceted Bolt core sits cleanly inside the outer energy crystal shell with a sharp glowing nose
+    coreGeo.scale(0.76, 0.76, 0.94);
+    coreGeo.translate(0, 0, recipe.length * 0.04);
   } else {
     // Vortex opaque core stretches to ~94% of aura length from the same z = 0 back anchor
     coreGeo.scale(1, 1, 1.15);
@@ -1832,6 +1981,41 @@ export function createDualShellSpellRig(
   } else if (recipe.archetype === 'orb') {
     bodyPivot.add(accentRing);
     group.add(bodyPivot);
+  } else if (recipe.archetype === 'bolt') {
+    // 3 swept aerodynamic arcane energy fins framing the faceted Bolt's tail wake
+    const finShape = new THREE.Shape();
+    finShape.moveTo(0, 0);
+    finShape.lineTo(recipe.radius * 0.98, -recipe.length * 0.22);
+    finShape.lineTo(recipe.radius * 0.46, recipe.length * 0.16);
+    finShape.lineTo(0, recipe.length * 0.24);
+    finShape.closePath();
+    const finGeo = new THREE.ShapeGeometry(finShape);
+    finGeo.rotateX(Math.PI / 2);
+    extraGeos.push(finGeo);
+
+    const finMat = createSpellShaderMaterial(preset, noiseTex, true, true);
+    extraMats.push(finMat);
+
+    for (let i = 0; i < 3; i++) {
+      const ang = (i / 3) * Math.PI * 2;
+      const fin = new THREE.Mesh(finGeo, finMat);
+      fin.position.z = recipe.length * 0.34;
+      fin.rotation.z = ang;
+      fin.renderOrder = 13;
+      bodyPivot.add(fin);
+    }
+
+    // Crisp hex-halo collar encircling the Bolt's faceted warhead crown
+    const hexRingGeo = new THREE.TorusGeometry(recipe.radius * 1.18, 0.052, 6, 6);
+    extraGeos.push(hexRingGeo);
+    const hexRing = new THREE.Mesh(hexRingGeo, accentMat);
+    hexRing.position.z = recipe.length * 0.62;
+    hexRing.renderOrder = 13;
+    bodyPivot.add(hexRing);
+
+    accentRing.position.z = recipe.length * 0.22;
+    accentRing.scale.setScalar(0.86);
+    group.add(bodyPivot, accentRing);
   } else {
     accentRing.position.z = 0.08;
     group.add(bodyPivot, accentRing);

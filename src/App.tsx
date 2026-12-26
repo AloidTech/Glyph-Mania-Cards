@@ -15,6 +15,7 @@ import { ErrorToastPopup } from './components/ErrorToastPopup';
 import { FloatingDrawToolbar } from './components/FloatingDrawToolbar';
 import { HealthBar } from './components/HealthBar';
 import { HomeScreen } from './components/HomeScreen';
+import { HudTimerBar } from './components/HudTimerBar';
 import { CardPlayScene } from './components/CardPlayScene';
 import { MatchIntroOverlay } from './components/MatchIntroOverlay';
 import {
@@ -28,7 +29,6 @@ import { PauseMenuModal } from './components/PauseMenuModal';
 import type { PhenoFlashData } from './components/PhenoFlashOverlay';
 import {
   ConcordanceBookIcon,
-  DurationPixelIcon,
   ElementPixelIcon,
   PausePixelIcon,
 } from './components/PixelIcons';
@@ -108,6 +108,7 @@ import {
   GAME_TICK_CONFIG,
 } from './engine/phenomenonEngine';
 import {
+  ALL_FORM_SPECS,
   CARDINAL_SLOTS,
   computeElementStunPenaltySec,
   ELEMENT_VISUALS,
@@ -547,7 +548,7 @@ export default function App() {
     incomingSpellName: '',
     incomingElement: 'FIRE',
     incomingMode: 'PROJECTILE',
-    incomingForm: 'dash',
+    incomingForm: 'base',
     incomingClashPower: 0,
   });
   const [winner, setWinner] = useState<ArenaFighterState | null>(null);
@@ -1841,8 +1842,7 @@ export default function App() {
       rivalGlyph,
       assembly,
     );
-    const stage1Form: FormKey =
-      primary.blueprint.shape.formKey === 'base' ? 'dash' : primary.blueprint.shape.formKey;
+    const stage1Form = primary.blueprint.shape.formKey;
     const previewBaseDur =
       primary.blueprint.statusPayloads[0]?.durationTicks ?? primary.blueprint.lifetimeTicks ?? 24;
     const previewStunSec = computeElementStunPenaltySec('FIRE', previewBaseDur, {
@@ -3344,8 +3344,7 @@ export default function App() {
     const assembly = attempt.assembly;
     const { phenomena, casterRecoilImpulse, blueprintSummary } = assembly;
     const primary = phenomena[0];
-    const stage1Form: FormKey =
-      primary.blueprint.shape.formKey === 'base' ? 'dash' : primary.blueprint.shape.formKey;
+    const stage1Form = primary.blueprint.shape.formKey;
     const stage2Form: FormKey | null =
       blueprintSummary.stage2 && blueprintSummary.stage2.shape.formKey !== 'base'
         ? blueprintSummary.stage2.shape.formKey
@@ -4333,11 +4332,11 @@ export default function App() {
           {/* Full-width Active Player Signature Color Bar (P1 Crimson / P2 Cobalt) */}
           <div
             aria-hidden="true"
-            className="w-full h-2 shrink-0 transition-colors duration-200"
+            className="w-full h-2 mland:h-1 shrink-0 transition-colors duration-200"
             style={{ backgroundColor: activePlayer === 0 ? '#d62828' : '#1d4ed8' }}
           />
           <header
-            className={`w-full border-b-[3px] transition-opacity duration-150 ${
+            className={`w-full border-b-[3px] mland:border-b-2 transition-opacity duration-150 ${
               phenoFlash ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
             }${
               activePlayer === 0
@@ -4345,17 +4344,17 @@ export default function App() {
                 : 'border-[#1d4ed8] bg-[#dbeafe]'
             }`}
           >
-            <div className="w-full max-w-6xl mx-auto px-2.5 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-2 sm:gap-3">
-              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="w-full max-w-6xl mx-auto px-2.5 sm:px-4 mland:px-2.5 py-1.5 sm:py-2 mland:py-1 flex items-center justify-between gap-2 sm:gap-3 mland:gap-2">
+              <div className="flex items-center gap-2 sm:gap-3 mland:gap-1.5 min-w-0">
                 <span
-                  className={`font-px text-[9.5px] sm:text-[12px] whitespace-nowrap shrink-0 ${
+                  className={`font-px text-[9.5px] sm:text-[12px] mland:text-[8.5px] whitespace-nowrap shrink-0 ${
                     activePlayer === 0 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
                   }`}
                 >
                   Glyph Mania
                 </span>
                 <span
-                  className={`inline-flex font-px text-[7.5px] sm:text-[8px] px-1.5 sm:px-2 py-1 text-white border-2 border-[#111] whitespace-nowrap shrink-0 ${
+                  className={`inline-flex font-px text-[7.5px] sm:text-[8px] mland:text-[6.5px] px-1.5 sm:px-2 mland:px-1.5 py-1 mland:py-0.5 text-white border-2 border-[#111] whitespace-nowrap shrink-0 ${
                     activePlayer === 0 ? 'bg-[#d62828]' : 'bg-[#1d4ed8]'
                   }`}
                 >
@@ -4363,15 +4362,16 @@ export default function App() {
                 </span>
               </div>
 
-              {/* Green Health Bars for both players (desktop) */}
-              <div className="hidden md:flex items-center gap-2.5 flex-1 justify-center max-w-[420px]">
+              {/* Health Bars for both players (desktop & synced mobile landscape) */}
+              <div className="hidden md:flex mland:flex items-center gap-2.5 mland:gap-1.5 flex-1 justify-center max-w-[420px] mland:max-w-[300px]">
                 <HealthBar
                   hp={fighters[0].hp}
                   maxHp={fighters[0].maxHp}
                   label="P1"
                   labelTone="p1"
                   size="sm"
-                  className={`flex-1 max-w-[185px] ${activePlayer === 0 ? '' : 'opacity-80'}`}
+                  showMax={false}
+                  className={`flex-1 max-w-[185px] mland:max-w-[140px] ${activePlayer === 0 ? '' : 'opacity-85'}`}
                 />
                 <HealthBar
                   hp={fighters[1].hp}
@@ -4379,12 +4379,13 @@ export default function App() {
                   label="P2"
                   labelTone="p2"
                   size="sm"
-                  className={`flex-1 max-w-[185px] ${activePlayer === 1 ? '' : 'opacity-80'}`}
+                  showMax={false}
+                  className={`flex-1 max-w-[185px] mland:max-w-[140px] ${activePlayer === 1 ? '' : 'opacity-85'}`}
                 />
               </div>
 
-              {/* Right Controls: Concordance right beside Pause Menu */}
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Right Controls: Dark Beveled Square Concordance & Pause Icon Buttons */}
+              <div className="flex items-center gap-2 mland:gap-1.5 shrink-0">
                 <button
                   type="button"
                   data-tutorial-target="concordance-btn"
@@ -4405,17 +4406,16 @@ export default function App() {
                   }}
                   aria-label="Open Sigil Concordance"
                   title="Sigil Concordance"
-                  className={`font-px text-[7.5px] sm:text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-2 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    activePlayer === 0
-                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
-                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
-                  }`}
+                  className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#161922] hover:bg-[#232837] active:translate-y-[1px] border-2 border-[#3f4656] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  style={{
+                    boxShadow:
+                      '0 0 0 2px #090a0f, inset 0 2px 0 rgba(255,255,255,0.09), inset 0 -2px 0 rgba(0,0,0,0.45)',
+                  }}
                 >
-                  <ConcordanceBookIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Concordance</span>
+                  <ConcordanceBookIcon monochrome className="w-5 h-5 mland:w-3.5 mland:h-3.5 shrink-0" />
                 </button>
                 {tutorialActive ? (
-                  <div aria-hidden="true" className="w-[116px] sm:w-[132px] shrink-0" />
+                  <div aria-hidden="true" className="w-[116px] sm:w-[132px] mland:w-[88px] shrink-0" />
                 ) : (
                   <button
                     type="button"
@@ -4425,14 +4425,13 @@ export default function App() {
                     }}
                     aria-label="Open Pause Menu"
                     title="Pause Menu (SFX, Fullscreen, Reset, Exit)"
-                    className={`font-px text-[7.5px] sm:text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-2 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                      activePlayer === 0
-                        ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
-                        : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
-                    }`}
+                    className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#161922] hover:bg-[#232837] active:translate-y-[1px] border-2 border-[#3f4656] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    style={{
+                      boxShadow:
+                        '0 0 0 2px #090a0f, inset 0 2px 0 rgba(255,255,255,0.09), inset 0 -2px 0 rgba(0,0,0,0.45)',
+                    }}
                   >
-                    <PausePixelIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden sm:inline">Pause</span>
+                    <PausePixelIcon className="w-4 h-4 mland:w-3 mland:h-3 shrink-0" />
                   </button>
                 )}
               </div>
@@ -4440,13 +4439,13 @@ export default function App() {
           </header>
 
           <main
-            className={`flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-3 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start transition-opacity duration-150 ${
+            className={`flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 mland:px-2.5 py-2 sm:py-3 mland:py-1.5 grid grid-cols-1 lg:grid-cols-12 mland:grid-cols-12 gap-4 sm:gap-5 mland:gap-2.5 items-start transition-opacity duration-150 ${
               phenoFlash ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
-            }${tutorialActive ? 'pb-60 sm:pb-52' : ''}`}
+            }${tutorialActive ? 'pb-60 sm:pb-52 mland:pb-36' : ''}`}
           >
-            <div className="lg:col-span-6 flex flex-col items-center gap-2 sm:gap-2.5">
-              {/* Mobile / Compact Green Health Bars for both players */}
-              <div className="w-full max-w-[316px] sm:max-w-[348px] flex md:hidden items-center gap-2">
+            <div className="lg:col-span-6 mland:col-span-5 flex flex-col items-center gap-2 sm:gap-2.5 mland:gap-1.5">
+              {/* Mobile Portrait Health Bars (hidden on desktop and mobile landscape since header shows them) */}
+              <div className="w-full max-w-[316px] sm:max-w-[348px] flex md:hidden mland:hidden items-center gap-2">
                 <HealthBar
                   hp={fighters[0].hp}
                   maxHp={fighters[0].maxHp}
@@ -4470,7 +4469,7 @@ export default function App() {
               {/* Counter Mode Intel Banner: shows incoming phenomenon stats while Defender drafts counter */}
               {counterContext && (
                 <div
-                  className={`w-full max-w-[316px] sm:max-w-[348px] border-[3px] px-3 py-2 ${
+                  className={`w-full max-w-[316px] sm:max-w-[348px] mland:max-w-[244px] border-[3px] mland:border-2 px-3 py-2 mland:px-2 mland:py-1 ${
                     activePlayer === 0
                       ? 'border-[#b91c1c] bg-[#fee2e2] pixel-shadow-red-sm'
                       : 'border-[#1d4ed8] bg-[#dbeafe] pixel-shadow-blue-sm'
@@ -4478,21 +4477,21 @@ export default function App() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className={`font-px text-[8.5px] whitespace-nowrap ${
+                      className={`font-px text-[8.5px] mland:text-[6.5px] whitespace-nowrap ${
                         activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
                       }`}
                     >
                       COUNTER MODE
                     </span>
-                    <span className="font-px text-[8px] text-[#111] tabular-nums whitespace-nowrap">
+                    <span className="font-px text-[8px] mland:text-[6.5px] text-[#111] tabular-nums whitespace-nowrap">
                       PWR {counterContext.incomingContender.baseClashPower}
                       {counterContext.incomingContender.mode === 'STATIONARY' ? ' ×1.35' : ''}
                     </span>
                   </div>
-                  <div className="mt-1 flex items-start gap-2 text-[17px] leading-snug text-[#111]">
+                  <div className="mt-1 mland:mt-0.5 flex items-start gap-2 text-[17px] mland:text-[13px] leading-snug text-[#111]">
                     <ElementPixelIcon
                       element={counterContext.incomingContender.element}
-                      className="w-4 h-4 shrink-0 mt-0.5"
+                      className="w-4 h-4 mland:w-3 mland:h-3 shrink-0 mt-0.5"
                     />
                     <div className="min-w-0 flex-1">
                       <ExpandableText
@@ -4501,9 +4500,9 @@ export default function App() {
                       />
                     </div>
                   </div>
-                  <div className="text-[15px] text-[#444] mt-0.5">
+                  <div className="text-[15px] mland:text-[11.5px] text-[#444] mt-0.5 leading-tight">
                     {ELEMENT_VISUALS[counterContext.incomingContender.element].name} ·{' '}
-                    {FORM_SPECS[counterContext.incomingContender.stage1Form].displayLabel} ·{' '}
+                    {ALL_FORM_SPECS[counterContext.incomingContender.stage1Form].displayLabel} ·{' '}
                     {counterContext.incomingContender.mode === 'STATIONARY'
                       ? 'Stationary Wall (breach with Projectile)'
                       : 'Incoming Projectile'}
@@ -4511,70 +4510,39 @@ export default function App() {
                 </div>
               )}
 
-              {/* Compact Single-Row Per-Turn / Counter Cast Timer (Grey bar -> Red when low, counter beside bar) */}
-              <div data-tutorial-target="cast-timer" className="w-full max-w-[316px] sm:max-w-[348px]">
-                <div
-                  className={`relative w-full border-[3px] px-2.5 py-1.5 transition-colors ${
-                    stunNotice
-                      ? 'border-[#d62828] bg-[#fef2f2] animate-stun-timer-hit pixel-shadow-red-sm'
-                      : timerUrgent
-                        ? 'border-[#d62828] bg-[#fff5f5] pixel-shadow-red-sm'
-                        : activePlayer === 0
-                          ? 'border-[#b91c1c] bg-[#fff5f5] pixel-shadow-red-sm'
-                          : 'border-[#1d4ed8] bg-[#eff6ff] pixel-shadow-blue-sm'
-                  }`}
+              {/* Dark Beveled Pixel Hourglass Cast Timer */}
+              <div data-tutorial-target="cast-timer" className="w-full max-w-[316px] sm:max-w-[348px] mland:max-w-[244px]">
+                <HudTimerBar
+                  pct={timerPct}
+                  label={tutorialActive ? 'FREE' : `${turnTimeLeftSec.toFixed(1)}s`}
+                  urgent={Boolean(stunNotice) || timerUrgent}
+                  positive={tutorialActive}
+                  className={stunNotice ? 'animate-stun-timer-hit' : ''}
                 >
                   {stunNotice && (
                     <div
                       key={stunNotice.id}
                       role="status"
-                      className="animate-stun-deduct-pop pointer-events-none absolute -top-4 right-2 z-20 font-px text-[11px] bg-[#fef2f2] text-[#d62828] border-2 border-[#d62828] px-2.5 py-1 pixel-shadow-sm whitespace-nowrap"
+                      className="animate-stun-deduct-pop pointer-events-none absolute -top-4 right-2 z-20 font-px text-[11px] mland:text-[8.5px] bg-[#fef2f2] text-[#d62828] border-2 border-[#d62828] px-2.5 py-1 pixel-shadow-sm whitespace-nowrap"
                     >
                       -{formatSecondsShort(stunNotice.amountSec)} STUN
                     </div>
                   )}
-
-                  <div className="flex items-center gap-2">
-                    <DurationPixelIcon className="w-3.5 h-3.5 shrink-0" />
-                    <div className="flex-1 h-3 border-2 border-[#27272a] bg-[#e4e4e7] overflow-hidden">
-                      <div
-                        className="h-full transition-[width,background-color] duration-100"
-                        style={{
-                          width: `${timerPct}%`,
-                          backgroundColor: timerUrgent ? '#d62828' : '#71717a',
-                        }}
-                      />
-                    </div>
-                    <div className="shrink-0 whitespace-nowrap tabular-nums">
-                      {tutorialActive ? (
-                        <span className="font-px text-[8.5px] text-[#15803d]">FREE</span>
-                      ) : (
-                        <span
-                          className={`font-px text-[10px] sm:text-[10.5px] ${
-                            timerUrgent ? 'text-[#d62828]' : 'text-[#3f3f46]'
-                          }`}
-                        >
-                          {turnTimeLeftSec.toFixed(1)}s
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
                   {timeUpNotice && (
                     <div
                       role="status"
-                      className="mt-1 font-px text-[8px] text-[#d62828] leading-snug"
+                      className="mt-1.5 font-px text-[8px] mland:text-[6.5px] text-[#fca5a5] leading-snug"
                     >
                       {timeUpNotice}
                     </div>
                   )}
-                </div>
+                </HudTimerBar>
               </div>
 
               {/* Drawing Pad Wrapper with Compact Single-Row Toolbar Docked Above the Pad */}
               <div
                 ref={drawPadWrapperRef}
-                className="relative w-full max-w-[316px] sm:max-w-[348px] flex flex-col items-center scroll-mt-3"
+                className="relative w-full max-w-[316px] sm:max-w-[348px] mland:max-w-[244px] flex flex-col items-center scroll-mt-3"
               >
                 <div
                   className={`relative w-full flex justify-center py-0.5 sm:py-1 ${
@@ -4673,7 +4641,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="lg:col-span-6 flex flex-col gap-4 pb-6">
+            <div className="lg:col-span-6 mland:col-span-7 flex flex-col gap-4 mland:gap-2 pb-6 mland:pb-3">
               <div data-tutorial-target="stability-panel">
                 <StabilityPreviewPanel
                   activePlayer={activePlayer}

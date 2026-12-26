@@ -6,7 +6,7 @@ export interface HealthBarProps {
   maxHp?: number;
   /** Optional short player tag shown on the left (e.g. "P1", "P2", "YOU", "FOE") */
   label?: string;
-  /** Optional accent color for the small player tag badge (bar fill is ALWAYS green) */
+  /** Optional accent color for the small player tag badge (bar fill is ALWAYS emerald green) */
   labelTone?: 'p1' | 'p2' | 'neutral';
   /** Visual density preset */
   size?: 'sm' | 'md' | 'overhead';
@@ -17,12 +17,12 @@ export interface HealthBarProps {
 }
 
 const HP_TEXT_SHADOW =
-  '-1px -1px 0 #052e16, 1px -1px 0 #052e16, -1px 1px 0 #052e16, 1px 1px 0 #052e16, 0 1.5px 0 #052e16';
+  '-1px -1px 0 #090a0f, 1px -1px 0 #090a0f, -1px 1px 0 #090a0f, 1px 1px 0 #090a0f, 0 1.5px 0 #090a0f';
 
 /**
- * Shared pixel-arcade Health Bar used across local drafting, online drafting,
- * opponent card-back views, and Arena / Spell scenes.
- * Always displays a health icon, green fill for both players, and the HP number centered inside the bar.
+ * Shared dark-framed pixel-beveled Health Bar matching the reference HUD design:
+ * - Crimson P1 / Cobalt P2 beveled tag plaque
+ * - Unified dark slate beveled housing with a glossy crimson pixel heart + emerald HP bar + centered outlined HP readout.
  */
 export const HealthBar: React.FC<HealthBarProps> = ({
   hp,
@@ -30,34 +30,58 @@ export const HealthBar: React.FC<HealthBarProps> = ({
   label,
   labelTone = 'neutral',
   size = 'md',
-  showMax = true,
+  showMax = false,
   className = '',
 }) => {
   const safeMax = Math.max(1, maxHp);
   const clampedHp = Math.max(0, Math.min(safeMax, Math.round(hp)));
   const pct = Math.max(0, Math.min(100, (clampedHp / safeMax) * 100));
 
-  const labelClass =
+  const tagStyle: React.CSSProperties =
     labelTone === 'p1'
-      ? 'bg-[#991b1b] text-white border-[#450a0a]'
+      ? {
+          background: 'linear-gradient(180deg, #991b1b 0%, #6e151f 100%)',
+          borderColor: '#c92a35',
+          boxShadow:
+            '0 0 0 1.5px #090a0f, inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -1.5px 0 rgba(0,0,0,0.45)',
+        }
       : labelTone === 'p2'
-        ? 'bg-[#1e3a8a] text-white border-[#172554]'
-        : 'bg-[#111] text-white border-[#111]';
+        ? {
+            background: 'linear-gradient(180deg, #1e40af 0%, #172554 100%)',
+            borderColor: '#3b82f6',
+            boxShadow:
+              '0 0 0 1.5px #090a0f, inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -1.5px 0 rgba(0,0,0,0.45)',
+          }
+        : {
+            background: 'linear-gradient(180deg, #272c3a 0%, #161922 100%)',
+            borderColor: '#475569',
+            boxShadow:
+              '0 0 0 1.5px #090a0f, inset 0 1px 0 rgba(255,255,255,0.14), inset 0 -1.5px 0 rgba(0,0,0,0.45)',
+          };
 
   if (size === 'overhead') {
     return (
-      <div className={`inline-flex items-center gap-1 select-none ${className}`}>
-        <HeartHealthIcon className="w-3.5 h-3.5 shrink-0 drop-shadow-[0_1px_0_rgba(0,0,0,0.9)]" />
-        <div className="relative h-[14px] w-[72px] bg-[#0f1f14] border-[1.5px] border-[#111] overflow-hidden shadow-[0_2px_0_rgba(0,0,0,0.65)]">
+      <div
+        className={`inline-flex items-center gap-1 select-none bg-[#161922] border border-[#3f4656] px-1 py-[2px] ${className}`}
+        style={{
+          boxShadow: '0 0 0 1.5px #090a0f, 0 2px 0 rgba(9,10,15,0.75)',
+        }}
+      >
+        <HeartHealthIcon className="w-3 h-3 shrink-0" />
+        <div className="relative h-[12px] w-[66px] bg-[#0b0e14] border border-[#090a0f] overflow-hidden">
           <div
-            className="h-full transition-[width] duration-200 ease-out"
+            className="h-full transition-[width] duration-200 ease-out relative"
             style={{
               width: `${pct}%`,
-              background: 'linear-gradient(180deg, #4ade80 0%, #22c55e 38%, #16a34a 100%)',
+              background: 'linear-gradient(180deg, #4ade80 0%, #22c55e 42%, #15803d 100%)',
             }}
-          />
+          >
+            {pct > 0 && (
+              <div className="absolute inset-x-0 top-0 h-[2px] bg-[#bbf7d0]/60 pointer-events-none" />
+            )}
+          </div>
           <div
-            className="absolute inset-0 flex items-center justify-center font-px text-[7px] text-white leading-none tracking-tight pointer-events-none"
+            className="absolute inset-0 flex items-center justify-center font-px text-[6.5px] text-white leading-none tracking-tight pointer-events-none tabular-nums"
             style={{ textShadow: HP_TEXT_SHADOW }}
           >
             {showMax ? `${clampedHp}/${safeMax}` : `${clampedHp}`}
@@ -70,29 +94,43 @@ export const HealthBar: React.FC<HealthBarProps> = ({
   const isSmall = size === 'sm';
 
   return (
-    <div className={`inline-flex items-center gap-1.5 select-none ${className}`}>
+    <div className={`inline-flex items-center gap-1.5 mland:gap-1 select-none ${className}`}>
       {label && (
         <span
-          className={`font-px border px-1.5 py-0.5 leading-none shrink-0 ${
-            isSmall ? 'text-[7px]' : 'text-[8px]'
-          } ${labelClass}`}
+          className={`font-px border-[1.5px] text-white leading-none shrink-0 flex items-center justify-center ${
+            isSmall
+              ? 'text-[7.5px] mland:text-[6px] px-1.5 mland:px-1 h-[22px] mland:h-[17px]'
+              : 'text-[8.5px] mland:text-[6.5px] px-2 mland:px-1.5 h-[26px] mland:h-[19px]'
+          }`}
+          style={tagStyle}
         >
           {label}
         </span>
       )}
 
-      <div className="flex items-center flex-1 min-w-0">
-        <div
-          className={`flex items-center justify-center bg-[#052e16] border-2 border-[#111] border-r-0 shrink-0 ${
-            isSmall ? 'h-[19px] w-[19px]' : 'h-[23px] w-[23px]'
-          }`}
-        >
-          <HeartHealthIcon className={isSmall ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
-        </div>
+      {/* Unified dark beveled housing with glossy red pixel heart + green HP bar */}
+      <div
+        className={`flex items-center gap-1.5 mland:gap-1 flex-1 min-w-0 bg-[#161922] border-[1.5px] border-[#3f4656] ${
+          isSmall
+            ? 'px-1.5 mland:px-1 h-[22px] mland:h-[17px]'
+            : 'px-2 mland:px-1.5 h-[26px] mland:h-[19px]'
+        }`}
+        style={{
+          boxShadow:
+            '0 0 0 1.5px #090a0f, inset 0 1px 0 rgba(255,255,255,0.09), inset 0 -1.5px 0 rgba(0,0,0,0.5)',
+        }}
+      >
+        <HeartHealthIcon
+          className={
+            isSmall
+              ? 'w-3.5 h-3.5 mland:w-2.5 mland:h-2.5 shrink-0'
+              : 'w-4 h-4 mland:w-3 mland:h-3 shrink-0'
+          }
+        />
 
         <div
-          className={`relative flex-1 min-w-[72px] bg-[#14291b] border-2 border-[#111] overflow-hidden ${
-            isSmall ? 'h-[19px]' : 'h-[23px]'
+          className={`relative flex-1 min-w-[64px] mland:min-w-[44px] bg-[#0b0e14] border border-[#090a0f] overflow-hidden ${
+            isSmall ? 'h-[13px] mland:h-[10px]' : 'h-[16px] mland:h-[11px]'
           }`}
           role="progressbar"
           aria-valuenow={clampedHp}
@@ -100,23 +138,23 @@ export const HealthBar: React.FC<HealthBarProps> = ({
           aria-valuemax={safeMax}
           aria-label={label ? `${label} health` : 'Health'}
         >
-          {/* Green fill with top pixel highlight strip */}
+          {/* Vibrant glossy emerald green fill with top highlight strip */}
           <div
             className="h-full transition-[width] duration-200 ease-out relative"
             style={{
               width: `${pct}%`,
-              background: 'linear-gradient(180deg, #4ade80 0%, #22c55e 32%, #16a34a 100%)',
+              background: 'linear-gradient(180deg, #4ade80 0%, #22c55e 38%, #16a34a 100%)',
             }}
           >
             {pct > 0 && (
-              <div className="absolute inset-x-0 top-0 h-[2px] bg-[#bbf7d0]/60 pointer-events-none" />
+              <div className="absolute inset-x-0 top-0 h-[2px] bg-[#bbf7d0]/65 pointer-events-none" />
             )}
           </div>
 
-          {/* HP Number centered directly inside the bar */}
+          {/* Centered white outlined HP readout */}
           <div
-            className={`absolute inset-0 flex items-center justify-center font-px text-white leading-none tracking-tight pointer-events-none ${
-              isSmall ? 'text-[8px]' : 'text-[9px]'
+            className={`absolute inset-0 flex items-center justify-center font-px text-white leading-none tracking-tight pointer-events-none tabular-nums ${
+              isSmall ? 'text-[8px] mland:text-[6.5px]' : 'text-[9px] mland:text-[7px]'
             }`}
             style={{ textShadow: HP_TEXT_SHADOW }}
           >

@@ -8,9 +8,8 @@ import {
   ConcordanceBookIcon,
   ElementPixelIcon,
   FullscreenPixelIcon,
-  WizardSprite,
 } from './PixelIcons';
-import { HomePixelBackdrop } from './PixelArenaBackdrop';
+import { HomeArena3DBackdrop } from './HomeArena3DBackdrop';
 
 interface HomeScreenProps {
   matchSettings: MatchSettings;
@@ -85,33 +84,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <div className="w-1/2 h-full bg-[#1d4ed8]" />
       </div>
 
-      {/* Full-Bleed Detailed Retro Pixel Arena Backdrop */}
-      <HomePixelBackdrop />
-
-      {/* Grounded P1 & P2 Wizards Standing on Left & Right Horizon */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
-        {/* Player 1 Wizard Standing on Left Horizon */}
-        <div className="absolute left-[18%] sm:left-[10%] lg:left-[15%] bottom-[5%] sm:bottom-[28%] flex flex-col items-center">
-          <div className="animate-mage-idle-bob">
-            <WizardSprite
-              playerIndex={0}
-              className="w-[54px] h-[76px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
-            />
-          </div>
-          <div className="-mt-1.5 w-[52px] sm:w-[82px] h-[7px] sm:h-[9px] bg-[#111]/20 border-2 border-[#d62828]/55" />
-        </div>
-
-        {/* Player 2 Wizard Standing on Right Horizon */}
-        <div className="absolute right-[18%] sm:right-[10%] lg:right-[15%] bottom-[5%] sm:bottom-[28%] flex flex-col items-center">
-          <div className="animate-mage-idle-bob" style={{ animationDelay: '320ms' }}>
-            <WizardSprite
-              playerIndex={1}
-              className="w-[54px] h-[76px] sm:w-[84px] sm:h-[120px] md:w-[96px] md:h-[136px]"
-            />
-          </div>
-          <div className="-mt-1.5 w-[52px] sm:w-[82px] h-[7px] sm:h-[9px] bg-[#111]/20 border-2 border-[#1d4ed8]/55" />
-        </div>
-      </div>
+      {/* Full-Bleed Live 3D Pixel-Art Arena & Standing 3D Wizards Backdrop */}
+      <HomeArena3DBackdrop />
 
       {/* Top Corner Controls: Player Identity (Left) + SFX & Fullscreen (Right) */}
       <div className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-3.5 sm:px-6 pt-3.5 sm:pt-4 shrink-0">
@@ -187,17 +161,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       </div>
 
       {/* Centered Game Title Emblem + Balanced Gap + Arcade Menu Stack */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 pt-4 sm:pt-0 pb-[112px] sm:pb-8 gap-10 sm:gap-6">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 pt-2 sm:pt-0 pb-6 sm:pb-8 mland:pt-0 mland:pb-2 gap-7 sm:gap-6 mland:gap-2.5">
         {/* Game Logo Lockup */}
-        <div className="flex flex-col items-center text-center gap-3.5 sm:gap-3">
+        <div className="flex flex-col items-center text-center gap-3 sm:gap-3 mland:gap-1.5">
           {/* 4 Elemental Sigil Crest Row */}
-          <div className="flex items-center justify-center gap-3.5 sm:gap-4">
+          <div className="flex items-center justify-center gap-3.5 sm:gap-4 mland:gap-2">
             {CREST_ELEMENTS.map(({ id, ml }) => {
               const vis = ELEMENT_VISUALS[id];
               return (
                 <div
                   key={id}
-                  className="w-10 h-10 sm:w-11 sm:h-11 border-[3px] border-[#111] bg-white p-1 flex items-center justify-center"
+                  className="w-10 h-10 sm:w-11 sm:h-11 mland:w-7 mland:h-7 border-[3px] mland:border-2 border-[#111] bg-white p-1 mland:p-0.5 flex items-center justify-center"
                   style={{ boxShadow: `3px 3px 0 ${vis.primaryColor}` }}
                 >
                   {!imgErrors[ml] ? (
@@ -209,7 +183,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       className="w-full h-full object-contain"
                     />
                   ) : (
-                    <ElementPixelIcon element={id} className="w-5 h-5" />
+                    <ElementPixelIcon element={id} className="w-5 h-5 mland:w-3.5 mland:h-3.5" />
                   )}
                 </div>
               );
@@ -217,7 +191,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           <h1
-            className="font-px text-[26px] sm:text-[38px] md:text-[46px] leading-tight text-[#111] tracking-tight"
+            className="font-px text-[26px] sm:text-[38px] md:text-[46px] mland:text-[22px] leading-tight text-[#111] tracking-tight"
             style={{
               textShadow: '4px 4px 0 #ffffff, 7px 7px 0 #d62828',
             }}
@@ -225,7 +199,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             GLYPH MANIA
           </h1>
 
-          <p className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[15px] sm:text-[19px] leading-snug text-[#333] bg-white/90 border-2 border-[#111] px-3 py-1 tabular-nums">
+          <p className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[15px] sm:text-[19px] mland:text-[13px] leading-snug text-[#333] bg-white/95 border-2 border-[#111] px-3 py-1 mland:px-2 mland:py-0.5 tabular-nums">
             <span className="whitespace-nowrap">2-Player Spell Duel</span>
             <span aria-hidden="true">·</span>
             <span className="whitespace-nowrap">
@@ -235,12 +209,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
 
         {/* Arcade Menu Button Stack */}
-        <div className="w-full max-w-[330px] sm:max-w-[360px] flex flex-col gap-2.5">
+        <div className="w-full max-w-[330px] sm:max-w-[360px] mland:max-w-[300px] flex flex-col gap-2.5 mland:gap-1.5">
           {hasActiveMatch && (
             <button
               type="button"
               onClick={onResumeMatch}
-              className="pixel-btn w-full bg-[#15803d] hover:bg-[#166534] text-white text-[10.5px] min-h-[48px] px-5 whitespace-nowrap cursor-pointer"
+              className="pixel-btn w-full bg-[#15803d] hover:bg-[#166534] text-white text-[10.5px] mland:text-[8.5px] min-h-[48px] mland:min-h-[34px] px-5 whitespace-nowrap cursor-pointer"
             >
               Resume Local Duel →
             </button>
@@ -249,17 +223,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <button
             type="button"
             onClick={onOpenOnlineHub}
-            className="pixel-btn w-full bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] sm:text-[12px] min-h-[54px] px-5 inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+            className="pixel-btn w-full bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] sm:text-[12px] mland:text-[9.5px] min-h-[54px] mland:min-h-[38px] px-5 inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
           >
-            <Globe className="w-4 h-4 shrink-0" />
+            <Globe className="w-4 h-4 mland:w-3.5 mland:h-3.5 shrink-0" />
             <span>Online Duel</span>
           </button>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2.5 mland:gap-1.5">
             <button
               type="button"
               onClick={onStartSetup}
-              className="pixel-btn w-full bg-[#d62828] hover:bg-[#b91c1c] text-white text-[9.5px] min-h-[48px] px-3 whitespace-nowrap cursor-pointer"
+              className="pixel-btn w-full bg-[#d62828] hover:bg-[#b91c1c] text-white text-[9.5px] mland:text-[8px] min-h-[48px] mland:min-h-[34px] px-3 whitespace-nowrap cursor-pointer"
             >
               Local Setup
             </button>
@@ -267,17 +241,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <button
               type="button"
               onClick={onQuickPlay}
-              className="pixel-btn w-full bg-[#111] hover:bg-[#27272a] text-white text-[9.5px] min-h-[48px] px-3 whitespace-nowrap cursor-pointer"
+              className="pixel-btn w-full bg-[#111] hover:bg-[#27272a] text-white text-[9.5px] mland:text-[8px] min-h-[48px] mland:min-h-[34px] px-3 whitespace-nowrap cursor-pointer"
             >
               Quick Local
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2.5 mland:gap-1.5">
             <button
               type="button"
               onClick={onStartTutorial}
-              className="pixel-btn w-full bg-[#fef3c7] hover:bg-[#fde68a] text-[#111] text-[9.5px] min-h-[46px] px-3 whitespace-nowrap cursor-pointer"
+              className="pixel-btn w-full bg-[#fef3c7] hover:bg-[#fde68a] text-[#111] text-[9.5px] mland:text-[8px] min-h-[46px] mland:min-h-[34px] px-3 whitespace-nowrap cursor-pointer"
             >
               Tutorial
             </button>
@@ -285,9 +259,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <button
               type="button"
               onClick={onOpenConcordance}
-              className="pixel-btn w-full bg-white hover:bg-[#f4f4f5] text-[#111] text-[9px] min-h-[46px] px-3 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="pixel-btn w-full bg-white hover:bg-[#f4f4f5] text-[#111] text-[9px] mland:text-[8px] min-h-[46px] mland:min-h-[34px] px-3 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
-              <ConcordanceBookIcon className="w-4 h-4 shrink-0" />
+              <ConcordanceBookIcon className="w-4 h-4 mland:w-3.5 mland:h-3.5 shrink-0" />
               <span>Concordance</span>
             </button>
           </div>

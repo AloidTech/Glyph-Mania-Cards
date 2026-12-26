@@ -143,7 +143,7 @@ export const NormalDraftCardFace: React.FC<{
   const vis = ELEMENT_VISUALS[data.element];
   const crackMeta = getStabilityCrackMeta(data.requiredStability);
   const stage1Label =
-    data.stage1Form === 'base' ? 'Dash' : FORM_SPECS[data.stage1Form].displayLabel;
+    data.stage1Form === 'base' ? 'Bolt' : FORM_SPECS[data.stage1Form].displayLabel;
   const stage2Label = data.stage2Form ? FORM_SPECS[data.stage2Form].displayLabel : null;
   const hasStrokes = Boolean(data.strokes && data.strokes.length > 0);
 
@@ -368,7 +368,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
   const vis = ELEMENT_VISUALS[data.element];
   const hasStrokes = Boolean(data.strokes && data.strokes.length > 0);
   const stage1Label =
-    data.stage1Form === 'base' ? 'Dash' : FORM_SPECS[data.stage1Form].displayLabel;
+    data.stage1Form === 'base' ? 'Bolt' : FORM_SPECS[data.stage1Form].displayLabel;
   const stage2Label = data.stage2Form ? FORM_SPECS[data.stage2Form].displayLabel : null;
   const crackMeta = getStabilityCrackMeta(data.requiredStability);
   const tierColor = isWall

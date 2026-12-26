@@ -11,6 +11,7 @@ import type {
   RoomSnapshot,
 } from '../engine/multiplayerTypes';
 import {
+  ALL_FORM_SPECS,
   ELEMENT_VISUALS,
   FORM_SPECS,
   formatSecondsShort,
@@ -43,13 +44,13 @@ import { ErrorToastPopup } from './ErrorToastPopup';
 import { ExpandableText } from './ExpandableText';
 import { FloatingDrawToolbar } from './FloatingDrawToolbar';
 import { HealthBar } from './HealthBar';
+import { HudTimerBar } from './HudTimerBar';
 import { MatchIntroOverlay } from './MatchIntroOverlay';
 import { OpponentCardBackScene } from './OpponentCardBackScene';
 import { PauseMenuModal } from './PauseMenuModal';
 import type { PhenoFlashData } from './PhenoFlashOverlay';
 import {
   ConcordanceBookIcon,
-  DurationPixelIcon,
   ElementPixelIcon,
   PausePixelIcon,
 } from './PixelIcons';
@@ -1525,7 +1526,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       incomingSpellName: inc?.spellName ?? '',
       incomingElement: inc?.element ?? 'FIRE',
       incomingMode: inc?.mode ?? 'PROJECTILE',
-      incomingForm: inc?.stage1Form ?? 'dash',
+      incomingForm: inc?.stage1Form ?? 'base',
       incomingClashPower: inc?.baseClashPower ?? 0,
     };
   }, [
@@ -1887,7 +1888,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
 
             {/* Online Match Header */}
             <header
-              className={`w-full border-b-[3px] px-2.5 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-2 shrink-0 transition-opacity duration-150 ${
+              className={`w-full border-b-[3px] mland:border-b-2 px-2.5 sm:px-4 mland:px-2.5 py-1.5 sm:py-2 mland:py-1 flex items-center justify-between gap-2 shrink-0 transition-opacity duration-150 ${
                 isCardPlayHolding ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
               }${
                 (match.drawingSeat ?? match.activePlayer) === 0
@@ -1895,33 +1896,34 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                   : 'border-[#1d4ed8] bg-[#dbeafe]'
               }`}
             >
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2 mland:gap-1.5 min-w-0">
                 <span
-                  className={`font-px text-[8px] px-1.5 py-1 border-2 border-[#111] text-white whitespace-nowrap shrink-0 ${
+                  className={`font-px text-[8px] mland:text-[6.5px] px-1.5 py-1 mland:py-0.5 border-2 border-[#111] text-white whitespace-nowrap shrink-0 ${
                     (match.drawingSeat ?? match.activePlayer) === 0
                       ? 'bg-[#991b1b]'
                       : 'bg-[#1e3a8a]'
                   }`}
                 >
-                  <span className="hidden sm:inline">ROOM </span>
+                  <span className="hidden sm:inline mland:hidden">ROOM </span>
                   {snapshot.code}
                 </span>
                 <span
-                  className={`hidden md:inline-block font-px text-[7.5px] px-2 py-1 border-2 border-[#111] whitespace-nowrap shrink-0 ${phaseBadge.cls}`}
+                  className={`hidden md:inline-block mland:inline-block font-px text-[7.5px] mland:text-[6.5px] px-2 mland:px-1.5 py-1 mland:py-0.5 border-2 border-[#111] whitespace-nowrap shrink-0 ${phaseBadge.cls}`}
                 >
                   {phaseBadge.label}
                 </span>
               </div>
 
-              {/* Green Health Bars for both players */}
-              <div className="hidden sm:flex items-center gap-2 flex-1 justify-center max-w-[400px]">
+              {/* Health Bars for both players (desktop & synced mobile landscape) */}
+              <div className="hidden sm:flex mland:flex items-center gap-2 mland:gap-1.5 flex-1 justify-center max-w-[400px] mland:max-w-[290px]">
                 <HealthBar
                   hp={match.fighters[0].hp}
                   maxHp={match.fighters[0].maxHp}
                   label="P1"
                   labelTone="p1"
                   size="sm"
-                  className={`flex-1 max-w-[180px] ${(match.drawingSeat ?? match.activePlayer) === 0 ? '' : 'opacity-80'}`}
+                  showMax={false}
+                  className={`flex-1 max-w-[180px] mland:max-w-[135px] ${(match.drawingSeat ?? match.activePlayer) === 0 ? '' : 'opacity-85'}`}
                 />
                 <HealthBar
                   hp={match.fighters[1].hp}
@@ -1929,25 +1931,25 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                   label="P2"
                   labelTone="p2"
                   size="sm"
-                  className={`flex-1 max-w-[180px] ${(match.drawingSeat ?? match.activePlayer) === 1 ? '' : 'opacity-80'}`}
+                  showMax={false}
+                  className={`flex-1 max-w-[180px] mland:max-w-[135px] ${(match.drawingSeat ?? match.activePlayer) === 1 ? '' : 'opacity-85'}`}
                 />
               </div>
 
-              {/* Right Controls: Concordance right beside Pause */}
-              <div className="flex items-center gap-1.5 shrink-0">
+              {/* Right Controls: Dark Beveled Square Concordance & Pause Icon Buttons */}
+              <div className="flex items-center gap-2 mland:gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={onOpenConcordance}
                   aria-label="Open Sigil Concordance"
                   title="Sigil Concordance"
-                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    (match.drawingSeat ?? match.activePlayer) === 0
-                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
-                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
-                  }`}
+                  className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#161922] hover:bg-[#232837] active:translate-y-[1px] border-2 border-[#3f4656] text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  style={{
+                    boxShadow:
+                      '0 0 0 2px #090a0f, inset 0 2px 0 rgba(255,255,255,0.09), inset 0 -2px 0 rgba(0,0,0,0.45)',
+                  }}
                 >
-                  <ConcordanceBookIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Concordance</span>
+                  <ConcordanceBookIcon monochrome className="w-5 h-5 mland:w-3.5 mland:h-3.5 shrink-0" />
                 </button>
                 <button
                   type="button"
@@ -1957,21 +1959,20 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                   }}
                   aria-label="Open Pause Menu"
                   title="Pause Menu (SFX, Fullscreen, Leave Match)"
-                  className={`font-px text-[7.5px] px-2 py-1.5 border-2 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    (match.drawingSeat ?? match.activePlayer) === 0
-                      ? 'border-[#7f1d1d] bg-[#fff5f5] hover:bg-[#fecaca] text-[#7f1d1d]'
-                      : 'border-[#1e3a8a] bg-[#eff6ff] hover:bg-[#bfdbfe] text-[#1e3a8a]'
-                  }`}
+                  className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#161922] hover:bg-[#232837] active:translate-y-[1px] border-2 border-[#3f4656] text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  style={{
+                    boxShadow:
+                      '0 0 0 2px #090a0f, inset 0 2px 0 rgba(255,255,255,0.09), inset 0 -2px 0 rgba(0,0,0,0.45)',
+                  }}
                 >
-                  <PausePixelIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Pause</span>
+                  <PausePixelIcon className="w-4 h-4 mland:w-3 mland:h-3 shrink-0" />
                 </button>
               </div>
             </header>
 
             {showOpponentCardScene ? (
               <main
-                className={`flex-1 flex items-center justify-center p-3 sm:p-5 transition-opacity duration-150 ${
+                className={`flex-1 flex items-center justify-center p-3 sm:p-5 mland:p-2 transition-opacity duration-150 ${
                   isCardPlayHolding ? 'opacity-0 pointer-events-none' : 'opacity-100'
                 }`}
               >
@@ -1990,15 +1991,15 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               </main>
             ) : (
               <main
-                className={`flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-3 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start transition-opacity duration-150 ${
+                className={`flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 mland:px-2.5 py-2 sm:py-3 mland:py-1.5 grid grid-cols-1 lg:grid-cols-12 mland:grid-cols-12 gap-4 sm:gap-5 mland:gap-2.5 items-start transition-opacity duration-150 ${
                   isCardPlayHolding ? 'opacity-0 pointer-events-none' : 'opacity-100'
                 }`}
               >
-                <div className="lg:col-span-6 flex flex-col items-center gap-2 sm:gap-3">
+                <div className="lg:col-span-6 mland:col-span-5 flex flex-col items-center gap-2 sm:gap-3 mland:gap-1.5">
                   {/* Counter Mode Intel */}
                   {isCounterDraft && match.pendingIncoming && (
                     <div
-                      className={`w-full max-w-[316px] sm:max-w-[348px] border-[3px] px-3 py-2 ${
+                      className={`w-full max-w-[316px] sm:max-w-[348px] mland:max-w-[244px] border-[3px] mland:border-2 px-3 py-2 mland:px-2 mland:py-1 ${
                         mySeat === 0
                           ? 'border-[#b91c1c] bg-[#fee2e2] pixel-shadow-red-sm'
                           : 'border-[#1d4ed8] bg-[#dbeafe] pixel-shadow-blue-sm'
@@ -2006,21 +2007,21 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`font-px text-[8.5px] ${
+                          className={`font-px text-[8.5px] mland:text-[6.5px] ${
                             mySeat === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
                           }`}
                         >
                           COUNTER MODE
                         </span>
-                        <span className="font-px text-[8px] text-[#111] tabular-nums">
+                        <span className="font-px text-[8px] mland:text-[6.5px] text-[#111] tabular-nums">
                           PWR {match.pendingIncoming.contender.baseClashPower}
                           {match.pendingIncoming.contender.mode === 'STATIONARY' ? ' ×1.35' : ''}
                         </span>
                       </div>
-                      <div className="mt-1 flex items-start gap-1.5 text-[17px] text-[#111] font-bold">
+                      <div className="mt-1 mland:mt-0.5 flex items-start gap-1.5 text-[17px] mland:text-[13px] text-[#111] font-bold">
                         <ElementPixelIcon
                           element={match.pendingIncoming.contender.element}
-                          className="w-4 h-4 shrink-0 mt-0.5"
+                          className="w-4 h-4 mland:w-3 mland:h-3 shrink-0 mt-0.5"
                         />
                         <div className="min-w-0 flex-1">
                           <ExpandableText
@@ -2029,9 +2030,9 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                           />
                         </div>
                       </div>
-                      <div className="text-[15px] text-[#444]">
+                      <div className="text-[15px] mland:text-[11.5px] text-[#444] leading-tight">
                         {ELEMENT_VISUALS[match.pendingIncoming.contender.element].name} ·{' '}
-                        {FORM_SPECS[match.pendingIncoming.contender.stage1Form].displayLabel} ·{' '}
+                        {ALL_FORM_SPECS[match.pendingIncoming.contender.stage1Form].displayLabel} ·{' '}
                         {match.pendingIncoming.contender.mode === 'STATIONARY'
                           ? 'Stationary Wall (breach with Projectile)'
                           : 'Incoming Projectile'}
@@ -2039,8 +2040,8 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     </div>
                   )}
 
-                  {/* Mobile Green Health Bars */}
-                  <div className="w-full max-w-[316px] sm:max-w-[348px] flex sm:hidden items-center gap-2">
+                  {/* Mobile Portrait Green Health Bars (hidden on sm+ and mobile landscape) */}
+                  <div className="w-full max-w-[316px] sm:max-w-[348px] flex sm:hidden mland:hidden items-center gap-2">
                     <HealthBar
                       hp={match.fighters[0].hp}
                       maxHp={match.fighters[0].maxHp}
@@ -2061,57 +2062,29 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     />
                   </div>
 
-                  {/* Compact Single-Row Authoritative Cast Timer (Grey bar -> Red when low, counter beside bar) */}
-                  <div
-                    className={`w-full max-w-[316px] sm:max-w-[348px] border-[3px] px-2.5 py-1.5 ${
-                      secLeft <= 6 && !match.timerPaused
-                        ? 'border-[#d62828] bg-[#fff5f5] pixel-shadow-red-sm'
-                        : mySeat === 0
-                          ? 'border-[#b91c1c] bg-[#fff5f5] pixel-shadow-red-sm'
-                          : 'border-[#1d4ed8] bg-[#eff6ff] pixel-shadow-blue-sm'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <DurationPixelIcon className="w-3.5 h-3.5 shrink-0" />
-                      <div className="flex-1 h-3 border-2 border-[#27272a] bg-[#e4e4e7] overflow-hidden">
-                        <div
-                          className="h-full transition-[width,background-color] duration-100"
-                          style={{
-                            width: `${timerPct}%`,
-                            backgroundColor:
-                              secLeft <= 6 && !match.timerPaused ? '#d62828' : '#71717a',
-                          }}
-                        />
-                      </div>
-                      <span
-                        className={`font-px text-[10px] sm:text-[10.5px] tabular-nums whitespace-nowrap shrink-0 ${
-                          match.timerPaused
-                            ? 'text-[#15803d]'
-                            : secLeft <= 6
-                              ? 'text-[#d62828]'
-                              : 'text-[#3f3f46]'
-                        }`}
-                      >
-                        {match.timerPaused ? `${secLeft}s` : `${secLeft}s`}
-                      </span>
-                    </div>
-                    {!isCounterDraft && match.lastStunAppliedSec > 0 && (
-                      <div className="mt-1 font-px text-[7.5px] text-[#d62828]">
-                        -{formatSecondsShort(match.lastStunAppliedSec)} STUN APPLIED
-                      </div>
-                    )}
-                    {castSubmitting && (
-                      <div
-                        className={`mt-1 font-px text-[7.5px] ${
-                          mySeat === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
-                        }`}
-                      >
-                        VERIFYING GLYPH &amp; ROLLING STABILITY…
-                      </div>
-                    )}
+                  {/* Dark Beveled Pixel Hourglass Authoritative Cast Timer */}
+                  <div className="w-full max-w-[316px] sm:max-w-[348px] mland:max-w-[244px]">
+                    <HudTimerBar
+                      pct={timerPct}
+                      label={`${secLeft}s`}
+                      urgent={secLeft <= 6 && !match.timerPaused}
+                      positive={Boolean(match.timerPaused)}
+                    >
+                      {!isCounterDraft && match.lastStunAppliedSec > 0 && (
+                        <div className="mt-1.5 font-px text-[7.5px] mland:text-[6.5px] text-[#fca5a5]">
+                          -{formatSecondsShort(match.lastStunAppliedSec)} STUN APPLIED
+                        </div>
+                      )}
+                      {castSubmitting && (
+                        <div className="mt-1.5 font-px text-[7.5px] mland:text-[6.5px] text-[#93c5fd]">
+                          VERIFYING GLYPH &amp; ROLLING STABILITY…
+                        </div>
+                      )}
+                    </HudTimerBar>
                   </div>
 
                   {/* Spell Card with Integrated Bottom Play Button & Swipe-to-Shuffle */}
+                  <div className="w-full max-w-[316px] sm:max-w-[348px] mland:max-w-[244px]">
                   <SpellCard
                     activePlayer={mySeat}
                     strokes={casterBreakEvent ? casterBreakEvent.strokes : strokes}
@@ -2180,9 +2153,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                       />
                     }
                   />
+                  </div>
                 </div>
 
-                <div className="lg:col-span-6 flex flex-col gap-4 pb-6">
+                <div className="lg:col-span-6 mland:col-span-7 flex flex-col gap-4 mland:gap-2 pb-6 mland:pb-3">
                   <StabilityPreviewPanel
                     activePlayer={mySeat}
                     glyph={glyph}

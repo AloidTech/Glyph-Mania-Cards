@@ -92,13 +92,14 @@ export interface AntiCheatCheckResult {
 
 /**
  * Skribbl.io-style server anti-cheat validation on raw submitted strokes:
- * - Strips any client-supplied stampLabel hints (never trusted online).
+ * - Strips any client-supplied stampLabel hints (server always runs its own ink recognition).
+ * - Enforces the room's Quick Stamp rule (rejects stamp payloads when stamps are disabled).
  * - Enforces payload caps (max strokes, max points, normalized [0,1] bounds).
  * - Rejects scripted/instantaneous multi-stroke macro dumps with impossible kinematics.
  */
 export function validateAndSanitizeStrokes(
   rawStrokes: unknown,
-  options?: { allowEmpty?: boolean; checkKinematics?: boolean },
+  options?: { allowEmpty?: boolean; checkKinematics?: boolean; allowStamps?: boolean },
 ): AntiCheatCheckResult {
   if (!Array.isArray(rawStrokes)) {
     return { ok: false, reason: 'Invalid stroke payload.', sanitizedStrokes: [] };
@@ -160,7 +161,7 @@ export function validateAndSanitizeStrokes(
       if (endedAt > maxEnd) maxEnd = endedAt;
     }
 
-    // Explicitly omit stampLabel so the server never trusts client hints
+    // Explicitly omit stampLabel so the server never blindly trusts client label hints
     sanitized.push({
       points: pts,
       ...(startedAt !== undefined ? { startedAt } : {}),
@@ -168,20 +169,20 @@ export function validateAndSanitizeStrokes(
     });
   }
 
+  if (sawStampedHint && !options?.allowStamps) {
+    return {
+      ok: false,
+      reason: 'Quick Stamps are disabled by this room’s rules.',
+      sanitizedStrokes: [],
+    };
+  }
+
   if (!options?.allowEmpty && sanitized.length === 0) {
     return { ok: true, reason: null, sanitizedStrokes: [] };
   }
 
   if (options?.checkKinematics) {
-    if (sawStampedHint) {
-      return {
-        ok: false,
-        reason: 'Auto-stamp payloads are disabled in online duels.',
-        sanitizedStrokes: [],
-      };
-    }
-
-    // Reject impossible instantaneous multi-stroke scripted dumps
+    // Reject impossible instantaneous multi-stroke scripted dumps (freehand timed strokes)
     if (sanitized.length >= 4 && timedStrokeCount >= 4) {
       const spanMs = maxEnd - minStart;
       if (spanMs >= 0 && spanMs < 120) {

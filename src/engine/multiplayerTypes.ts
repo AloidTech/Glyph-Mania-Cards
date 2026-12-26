@@ -5,6 +5,7 @@ import type {
   ElementId,
   FormKey,
   MovementMode,
+  SpellFormKey,
   StampAssistMode,
   Stroke,
 } from './types';
@@ -68,7 +69,7 @@ export interface PublicRoomListing {
 
 export interface OnlineStandingWall {
   element: ElementId;
-  form: FormKey;
+  form: SpellFormKey;
   spellName: string;
   hp: number;
   maxHp: number;
