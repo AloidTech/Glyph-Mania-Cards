@@ -1048,10 +1048,17 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const onShatterCompleteRef = useRef(onShatterComplete);
   onShatterCompleteRef.current = onShatterComplete;
 
+  const dragOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  dragOffsetRef.current = dragOffset;
+
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
+    lastX: number;
+    lastY: number;
+    velX: number;
+    velY: number;
     startT: number;
     lockedAtStart: boolean;
   } | null>(null);
@@ -1065,7 +1072,13 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       const nx = ux / mag;
       const ny = uy / mag;
       const throwDist = Math.max(520, Math.hypot(viewportSize.w, viewportSize.h) * 0.65);
-      setLaunchVec({ x: nx * throwDist, y: ny * throwDist, ux: nx, uy: ny });
+      const curOff = dragOffsetRef.current;
+      setLaunchVec({
+        x: curOff.x + nx * throwDist,
+        y: curOff.y + ny * throwDist,
+        ux: nx,
+        uy: ny,
+      });
       setIsDragging(false);
       setDragOffset({ x: 0, y: 0 });
       setLeaving(true);
@@ -1260,13 +1273,27 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     return () => window.clearInterval(intervalId);
   }, [data?.id, data?.shattered, stage, autoSkipTotalSec]);
 
-  // Auto-fling & dismiss as soon as the 10-second timer expires, even if the player is idle or holding the card
+  // Auto-fling & dismiss as soon as the 10-second timer expires, continuing along the active drag direction if mid-drag
   useEffect(() => {
     if (!data || data.shattered || stage !== 'preview-ready' || leaving || !canDismiss) return;
     if (autoSkipRemainingMs > 0) return;
     if (useExternalLock && (externalLockSecondsLeft ?? 0) > 0) return;
+    const activeDrag = dragRef.current;
     dragRef.current = null;
-    triggerSwipeDismiss(0, -1);
+    let flingX = 0;
+    let flingY = -1;
+    if (activeDrag) {
+      const totalDx = activeDrag.lastX - activeDrag.startX;
+      const totalDy = activeDrag.lastY - activeDrag.startY;
+      if (Math.hypot(activeDrag.velX, activeDrag.velY) >= 2) {
+        flingX = activeDrag.velX;
+        flingY = activeDrag.velY;
+      } else if (Math.hypot(totalDx, totalDy) >= 4) {
+        flingX = totalDx;
+        flingY = totalDy;
+      }
+    }
+    triggerSwipeDismiss(flingX, flingY);
   }, [
     data,
     stage,
@@ -1326,6 +1353,10 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      velX: 0,
+      velY: 0,
       startT: performance.now(),
       lockedAtStart: !isUnlocked,
     };
@@ -1335,6 +1366,14 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const st = dragRef.current;
     if (!st || st.pointerId !== e.pointerId) return;
+    const stepX = e.clientX - st.lastX;
+    const stepY = e.clientY - st.lastY;
+    st.lastX = e.clientX;
+    st.lastY = e.clientY;
+    if (Math.hypot(stepX, stepY) >= 1) {
+      st.velX = st.velX * 0.45 + stepX * 0.55;
+      st.velY = st.velY * 0.45 + stepY * 0.55;
+    }
     const rawDx = e.clientX - st.startX;
     const rawDy = e.clientY - st.startY;
     if (!isUnlocked) {

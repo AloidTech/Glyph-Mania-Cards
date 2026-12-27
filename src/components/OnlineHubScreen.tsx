@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Globe, Home, KeyRound, Lock, LogIn, LogOut, RefreshCw, Shield, Users } from 'lucide-react';
-import type { LobbySettings, PublicRoomListing, RoomPrivacy } from '../engine/multiplayerTypes';
+import type {
+  LobbySettings,
+  PublicRoomListing,
+  RoomMaxPlayers,
+  RoomPrivacy,
+} from '../engine/multiplayerTypes';
 import type { StampAssistMode } from '../engine/types';
 import { getTimeBracketStunMultiplier } from '../engine/sigilRegistry';
 import type { PlayerProfile } from '../services/firebase';
@@ -52,6 +57,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
   const [bracketFilter, setBracketFilter] = useState<'all' | 15 | 20 | 30 | 45 | 60>('all');
   const [codeInput, setCodeInput] = useState(initialJoinCode.toUpperCase());
   const [hostPrivacy, setHostPrivacy] = useState<RoomPrivacy>('public');
+  const [hostMaxPlayers, setHostMaxPlayers] = useState<RoomMaxPlayers>(4);
   const [hostCastTime, setHostCastTime] = useState<15 | 20 | 30 | 45 | 60>(30);
   const [hostHp, setHostHp] = useState<60 | 100 | 150>(100);
   const [hostStampMode, setHostStampMode] = useState<StampAssistMode>('stamp');
@@ -303,8 +309,28 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                 </button>
               </div>
 
-              {/* HP & Cast Time Quick Pickers */}
+              {/* Room Size, HP & Cast Time Quick Pickers */}
               <div className="space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+                  <span className="font-px text-[8px] text-[#444] whitespace-nowrap">ROOM SIZE</span>
+                  <div className="grid grid-cols-4 sm:flex gap-1">
+                    {([2, 4, 6, 8] as const).map((cap) => (
+                      <button
+                        key={cap}
+                        type="button"
+                        onClick={() => setHostMaxPlayers(cap)}
+                        className={`font-px text-[8px] px-2 py-1.5 sm:py-1 border-2 border-[#111] cursor-pointer whitespace-nowrap ${
+                          hostMaxPlayers === cap
+                            ? 'bg-[#111] text-white'
+                            : 'bg-white text-[#111]'
+                        }`}
+                      >
+                        {cap}P
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
                   <span className="font-px text-[8px] text-[#444] whitespace-nowrap">STARTING HP</span>
                   <div className="grid grid-cols-3 sm:flex gap-1">
@@ -379,6 +405,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                   commitNickname();
                   onCreateRoom({
                     privacy: hostPrivacy,
+                    maxPlayers: hostMaxPlayers,
                     maxHp: hostHp,
                     castTimeSec: hostCastTime,
                     stampMode: hostStampMode,
@@ -498,6 +525,12 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                         {room.maxHp} HP · {room.castTimeSec}s Cast (
                         {getTimeBracketStunMultiplier(room.castTimeSec)}× Stun) ·{' '}
                         {room.counterTimeSec}s Counter
+                        {room.activeMatchCount > 0 && (
+                          <span className="text-[#d62828] font-bold">
+                            {' '}
+                            · {room.activeMatchCount} {room.activeMatchCount === 1 ? 'Duel' : 'Duels'} Live
+                          </span>
+                        )}
                       </div>
                     </div>
 

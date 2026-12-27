@@ -866,6 +866,98 @@ summary.expandable-summary::-webkit-details-marker {
   animation: card-preview-slide-from-right 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* ───── Multi-Member Lobby Animated VS Pairing & Challenge Popup ───── */
+@keyframes pair-slide-from-left {
+  0% {
+    transform: translate3d(-44px, 0, 0) scale(0.92);
+    opacity: 0;
+  }
+  65% {
+    transform: translate3d(4px, 0, 0) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes pair-slide-from-right {
+  0% {
+    transform: translate3d(44px, 0, 0) scale(0.92);
+    opacity: 0;
+  }
+  65% {
+    transform: translate3d(-4px, 0, 0) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes pair-vs-slam {
+  0% {
+    transform: scale(0.25) rotate(-18deg);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.24) rotate(5deg);
+    opacity: 1;
+  }
+  80% {
+    transform: scale(0.94) rotate(-2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes pair-banner-enter {
+  0% {
+    transform: translate3d(0, -10px, 0) scale(0.96);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes pair-energy-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.animate-pair-slide-left {
+  animation: pair-slide-from-left 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-pair-slide-right {
+  animation: pair-slide-from-right 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-pair-vs-slam {
+  animation: pair-vs-slam 460ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
+.animate-pair-banner-enter {
+  animation: pair-banner-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-pair-energy-pulse {
+  animation: pair-energy-pulse 900ms ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .scene-pan {
     transition-duration: 1ms;
@@ -920,7 +1012,12 @@ summary.expandable-summary::-webkit-details-marker {
   .animate-clash-word-2,
   .animate-clash-sub-in,
   .animate-card-preview-slide-from-left,
-  .animate-card-preview-slide-from-right {
+  .animate-card-preview-slide-from-right,
+  .animate-pair-slide-left,
+  .animate-pair-slide-right,
+  .animate-pair-vs-slam,
+  .animate-pair-banner-enter,
+  .animate-pair-energy-pulse {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }

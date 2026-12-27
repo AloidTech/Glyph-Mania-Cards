@@ -81,6 +81,7 @@ interface OnlineDuelViewProps {
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
   onOpenConcordance: () => void;
+  onReturnToRoom: () => void;
   onLeaveMatch: () => void;
   onClearNotice: () => void;
 }
@@ -170,6 +171,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   onToggleMute,
   onToggleFullscreen,
   onOpenConcordance,
+  onReturnToRoom,
   onLeaveMatch,
   onClearNotice,
 }) => {
@@ -230,7 +232,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   const [deductionSubmitting, setDeductionSubmitting] = useState(false);
   const [reactionSubmitting, setReactionSubmitting] = useState(false);
   const [proceedSubmitting, setProceedSubmitting] = useState(false);
-  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  const [confirmExitMode, setConfirmExitMode] = useState<'return-room' | 'leave-room' | null>(null);
   const [pauseOpen, setPauseOpen] = useState(false);
   const [turnCallout, setTurnCallout] = useState<TurnCalloutData | null>(null);
   const lastForfeitCalloutSeqRef = useRef<number>(0);
@@ -1748,13 +1750,32 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       ? match.pendingIncoming.attackerId
       : match.activePlayer);
 
+  const requestReturnToRoom = () => {
+    if (match.phase === 'victory') {
+      onReturnToRoom();
+    } else {
+      setConfirmExitMode('return-room');
+    }
+  };
+
   const requestLeave = () => {
     if (match.phase === 'victory') {
       onLeaveMatch();
     } else {
-      setConfirmLeaveOpen(true);
+      setConfirmExitMode('leave-room');
     }
   };
+
+  const oppStatus = snapshot.opponentStatus;
+  const rematchDisabled = Boolean(oppStatus && oppStatus.presence !== 'connected');
+  const rematchLabel =
+    oppStatus?.presence === 'in-room'
+      ? 'Opp in Room'
+      : oppStatus?.presence === 'left-room'
+        ? 'Opp Left'
+        : oppStatus?.presence === 'reconnecting'
+          ? 'Reconnecting…'
+          : 'Play Again';
 
   return (
     <div className="h-full w-full overflow-clip bg-white text-[#111] flex flex-col">
@@ -1853,27 +1874,38 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         muted={muted}
         isFullscreen={isFullscreen}
         isOnline
+        roomCode={snapshot.code}
         onResume={() => {
           retroAudio.playToggle();
           setPauseOpen(false);
         }}
         onToggleMute={onToggleMute}
         onToggleFullscreen={onToggleFullscreen}
+        onReturnToRoom={requestReturnToRoom}
         onExit={requestLeave}
       />
 
       <TurnCalloutOverlay callout={turnCallout} />
 
       <ConfirmLeaveModal
-        open={confirmLeaveOpen}
-        title="FORFEIT ONLINE DUEL?"
-        description="Leaving an active online duel awards an immediate forfeit victory to your opponent."
-        confirmLabel="Forfeit & Leave"
+        open={confirmExitMode !== null}
+        title={confirmExitMode === 'return-room' ? 'RETURN TO ROOM LOBBY?' : 'LEAVE ROOM COMPLETELY?'}
+        description={
+          confirmExitMode === 'return-room'
+            ? `Returning to Room ${snapshot.code} mid-duel awards a forfeit victory to ${oppName}, while keeping you inside the room.`
+            : `Leaving Room ${snapshot.code} mid-duel awards a forfeit victory to ${oppName} and disconnects you from the room.`
+        }
+        confirmLabel={confirmExitMode === 'return-room' ? 'Forfeit & Back to Room' : 'Forfeit & Leave'}
         onConfirm={() => {
-          setConfirmLeaveOpen(false);
-          onLeaveMatch();
+          const mode = confirmExitMode;
+          setConfirmExitMode(null);
+          if (mode === 'return-room') {
+            onReturnToRoom();
+          } else {
+            onLeaveMatch();
+          }
         }}
-        onCancel={() => setConfirmLeaveOpen(false)}
+        onCancel={() => setConfirmExitMode(null)}
       />
 
       {/* ══════════════ PERSISTENT 2-PANEL TRACK (PRE-MOUNTED ARENA = ZERO FREEZE / ZERO SKIPPED CLASH) ══════════════ */}
@@ -1925,6 +1957,30 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 >
                   {phaseBadge.label}
                 </span>
+                {oppStatus && (
+                  <span
+                    title={`Opponent ${oppStatus.nickname}: ${oppStatus.activityLabel}`}
+                    className="inline-flex items-center gap-1.5 border-2 border-[#111] bg-white px-2 py-0.5 mland:px-1.5 mland:py-0.5 min-w-0 max-w-[165px] sm:max-w-[220px]"
+                  >
+                    <span
+                      className={`w-2 h-2 shrink-0 inline-block ${
+                        oppStatus.presence === 'connected'
+                          ? 'bg-[#16a34a]'
+                          : oppStatus.presence === 'reconnecting'
+                            ? 'bg-[#f59e0b] animate-pulse'
+                            : oppStatus.presence === 'in-room'
+                              ? 'bg-[#1d4ed8]'
+                              : 'bg-[#71717a]'
+                      }`}
+                    />
+                    <span className="font-px text-[6.5px] sm:text-[7px] text-[#111] truncate">
+                      {oppStatus.nickname}
+                    </span>
+                    <span className="hidden lg:inline text-[14px] text-[#555] whitespace-nowrap">
+                      · {oppStatus.activityLabel}
+                    </span>
+                  </span>
+                )}
               </div>
 
               {/* Health Bars for both players (desktop & synced mobile landscape) */}
@@ -2288,7 +2344,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               }}
               onProceedNextTurn={handleProceedNextTurn}
               onRestart={() => socket.send({ type: 'match:rematch' })}
+              onReturnToRoom={requestReturnToRoom}
               onGoHome={requestLeave}
+              rematchDisabled={rematchDisabled}
+              rematchLabel={rematchLabel}
+              opponentStatus={oppStatus}
               onOpenPause={() => {
                 retroAudio.playToggle();
                 setPauseOpen(true);

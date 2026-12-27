@@ -645,6 +645,14 @@ export default function App() {
             case 'room:state':
               applyRoomSnapshot(msg.snapshot);
               break;
+            case 'room:challenge-received':
+              retroAudio.playToggle();
+              applyRoomSnapshot(msg.snapshot);
+              break;
+            case 'room:match-starting':
+              retroAudio.playClashLock();
+              applyRoomSnapshot(msg.snapshot);
+              break;
             case 'room:draft-update':
               setRoomSnapshot((prev) =>
                 prev && prev.match
@@ -806,7 +814,7 @@ export default function App() {
     if (!signedInUser || !roomSnapshot || !roomSnapshot.match) return;
     const m = roomSnapshot.match;
     if (m.phase !== 'victory' || m.winnerSeat === null) return;
-    const matchKey = `${roomSnapshot.code}:${m.turnNumber}:${m.winnerSeat}:${m.winReason}`;
+    const matchKey = `${roomSnapshot.code}:${m.matchId}:${m.turnNumber}:${m.winnerSeat}:${m.winReason}`;
     if (recordedMatchKeyRef.current === matchKey) return;
     recordedMatchKeyRef.current = matchKey;
 
@@ -4310,8 +4318,21 @@ export default function App() {
             mpSocketRef.current?.send({ type: 'lobby:update-settings', settings: patch })
           }
           onToggleReady={(ready) => mpSocketRef.current?.send({ type: 'lobby:set-ready', ready })}
-          onStartMatch={() => mpSocketRef.current?.send({ type: 'lobby:start-match' })}
-          onKickGuest={() => mpSocketRef.current?.send({ type: 'lobby:kick-guest' })}
+          onChallengeMember={(targetMemberId) => {
+            retroAudio.playToggle();
+            mpSocketRef.current?.send({ type: 'lobby:challenge-member', targetMemberId });
+          }}
+          onRespondChallenge={(challengeId, accept) => {
+            retroAudio.playToggle();
+            mpSocketRef.current?.send({ type: 'lobby:respond-challenge', challengeId, accept });
+          }}
+          onCancelChallenge={(challengeId) => {
+            retroAudio.playToggle();
+            mpSocketRef.current?.send({ type: 'lobby:cancel-challenge', challengeId });
+          }}
+          onKickMember={(targetMemberId) =>
+            mpSocketRef.current?.send({ type: 'lobby:kick-member', targetMemberId })
+          }
           onLeaveLobby={handleLeaveOnlineRoom}
         />
       ) : screen === 'online-match' && roomSnapshot && roomSnapshot.match ? (
@@ -4335,6 +4356,10 @@ export default function App() {
             retroAudio.playToggle();
             setConcordanceInitialTab('all');
             setConcordanceOpen(true);
+          }}
+          onReturnToRoom={() => {
+            retroAudio.playToggle();
+            mpSocketRef.current?.send({ type: 'match:return-to-room' });
           }}
           onLeaveMatch={handleLeaveOnlineRoom}
           onClearNotice={() => setOnlineNotice(null)}

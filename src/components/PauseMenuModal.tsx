@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { DoorOpen } from 'lucide-react';
 import { FullscreenPixelIcon, HomePixelIcon, PausePixelIcon } from './PixelIcons';
 
 interface PauseMenuModalProps {
@@ -8,10 +9,12 @@ interface PauseMenuModalProps {
   muted: boolean;
   isFullscreen: boolean;
   isOnline?: boolean;
+  roomCode?: string;
   onResume: () => void;
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
   onReset?: () => void;
+  onReturnToRoom?: () => void;
   onExit: () => void;
 }
 
@@ -21,10 +24,12 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   muted,
   isFullscreen,
   isOnline = false,
+  roomCode,
   onResume,
   onToggleMute,
   onToggleFullscreen,
   onReset,
+  onReturnToRoom,
   onExit,
 }) => {
   useEffect(() => {
@@ -143,7 +148,25 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
             </button>
           )}
 
-          {/* Exit / Leave Match */}
+          {/* Return to Room (Online only) */}
+          {isOnline && onReturnToRoom && (
+            <button
+              type="button"
+              onClick={() => {
+                onResume();
+                onReturnToRoom();
+              }}
+              className="w-full py-2 px-3 bg-[#eff6ff] hover:bg-[#dbeafe] border-2 border-[#1e3a8a] font-px text-[9px] text-[#1e3a8a] pixel-btn flex items-center justify-between cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <DoorOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>BACK TO ROOM</span>
+              </span>
+              <span className="text-[8px]">{roomCode ?? 'LOBBY'}</span>
+            </button>
+          )}
+
+          {/* Exit / Leave Room */}
           <button
             type="button"
             onClick={() => {
@@ -154,7 +177,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
           >
             <span className="flex items-center gap-2">
               <HomePixelIcon className="w-3.5 h-3.5" />
-              <span>{isOnline ? 'LEAVE MATCH' : 'EXIT TO TITLE'}</span>
+              <span>{isOnline ? 'LEAVE ROOM (HOME)' : 'EXIT TO TITLE'}</span>
             </span>
             <span className="text-[8px]">EXIT</span>
           </button>

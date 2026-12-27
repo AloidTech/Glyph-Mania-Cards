@@ -183,7 +183,15 @@ interface ArenaSceneProps {
   onTakeHit: () => void;
   onProceedNextTurn: () => void;
   onRestart: () => void;
+  onReturnToRoom?: () => void;
   onGoHome?: () => void;
+  rematchDisabled?: boolean;
+  rematchLabel?: string;
+  opponentStatus?: {
+    nickname: string;
+    presence: 'connected' | 'reconnecting' | 'in-room' | 'left-room';
+    activityLabel: string;
+  } | null;
   onOpenPause?: () => void;
   /** Reserves top-right slot for the fixed Exit Tutorial button so HUD buttons never overlap it. */
   reserveTopRightSlot?: boolean;
@@ -314,7 +322,11 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   onTakeHit,
   onProceedNextTurn,
   onRestart,
+  onReturnToRoom,
   onGoHome,
+  rematchDisabled = false,
+  rematchLabel,
+  opponentStatus = null,
   onOpenPause,
   reserveTopRightSlot = false,
 }) => {
@@ -995,8 +1007,34 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
             <div />
           )}
 
-          {/* Arena Corner Controls: Camera Mode + Pause Menu (Fullscreen & Exit live inside Pause) */}
+          {/* Arena Corner Controls: Opponent Live Status + Camera Mode + Pause Menu */}
           <div className="pointer-events-auto shrink-0 flex items-center gap-1.5 sm:gap-2 mland:gap-1">
+            {opponentStatus && (
+              <div
+                title={`${opponentStatus.nickname}: ${opponentStatus.activityLabel}`}
+                className="border-[3px] mland:border-2 border-[#111] bg-white/95 px-2 py-1 sm:px-2.5 sm:py-1.5 mland:px-1.5 mland:py-0.5 flex items-center gap-1.5 max-w-[165px] sm:max-w-[230px]"
+              >
+                <span
+                  className={`w-2 h-2 shrink-0 inline-block ${
+                    opponentStatus.presence === 'connected'
+                      ? 'bg-[#16a34a]'
+                      : opponentStatus.presence === 'reconnecting'
+                        ? 'bg-[#f59e0b] animate-pulse'
+                        : opponentStatus.presence === 'in-room'
+                          ? 'bg-[#1d4ed8]'
+                          : 'bg-[#71717a]'
+                  }`}
+                />
+                <div className="min-w-0 leading-none">
+                  <div className="font-px text-[6.5px] sm:text-[7px] text-[#111] truncate">
+                    {opponentStatus.nickname}
+                  </div>
+                  <div className="text-[12px] sm:text-[13px] mland:text-[10.5px] text-[#555] truncate leading-tight">
+                    {opponentStatus.activityLabel}
+                  </div>
+                </div>
+              </div>
+            )}
             {threeVfxReady && (
               <button
                 type="button"
@@ -1519,10 +1557,27 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
               {winner.name} Wins!
             </div>
             <p className="text-[20px] mland:text-[15px] text-[#444]">
-              Remaining HP: {winner.hp}/{winner.maxHp}. Both spellbooks are ready for a rematch.
+              Remaining HP: {winner.hp}/{winner.maxHp}.{' '}
+              {opponentStatus && opponentStatus.presence === 'in-room'
+                ? `${opponentStatus.nickname} returned to the room lobby.`
+                : opponentStatus && opponentStatus.presence === 'left-room'
+                  ? `${opponentStatus.nickname} left the room.`
+                  : 'Both spellbooks are ready for a rematch.'}
             </p>
             <div className="flex items-center gap-2.5 mland:gap-2">
-              {onGoHome && (
+              {onReturnToRoom ? (
+                <button
+                  type="button"
+                  onClick={onReturnToRoom}
+                  className={`pixel-btn bg-white text-[9.5px] mland:text-[8px] min-h-[50px] mland:min-h-[34px] px-3.5 mland:px-2.5 whitespace-nowrap cursor-pointer ${
+                    winner.id === 0
+                      ? 'text-[#7f1d1d] border-[#991b1b] hover:bg-[#fee2e2]'
+                      : 'text-[#1e3a8a] border-[#1e40af] hover:bg-[#dbeafe]'
+                  }`}
+                >
+                  Back to Room
+                </button>
+              ) : onGoHome ? (
                 <button
                   type="button"
                   onClick={onGoHome}
@@ -1534,19 +1589,29 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 >
                   Home
                 </button>
-              )}
+              ) : null}
               <button
                 type="button"
+                disabled={rematchDisabled}
                 onClick={onRestart}
-                className={`pixel-btn flex-1 text-white text-[11px] mland:text-[8.5px] min-h-[50px] mland:min-h-[34px] px-4 mland:px-3 whitespace-nowrap cursor-pointer ${
+                className={`pixel-btn flex-1 text-white text-[10.5px] mland:text-[8.5px] min-h-[50px] mland:min-h-[34px] px-4 mland:px-3 whitespace-nowrap cursor-pointer disabled:opacity-55 ${
                   winner.id === 0
                     ? 'bg-[#d62828] hover:bg-[#b91c1c] border-[#7f1d1d]'
                     : 'bg-[#1d4ed8] hover:bg-[#1e40af] border-[#1e3a8a]'
                 }`}
               >
-                Play Again
+                {rematchLabel ?? 'Play Again'}
               </button>
             </div>
+            {onReturnToRoom && onGoHome && (
+              <button
+                type="button"
+                onClick={onGoHome}
+                className="font-px text-[8px] text-[#666] hover:text-[#111] underline underline-offset-4 cursor-pointer"
+              >
+                Leave Room (Home)
+              </button>
+            )}
           </div>
         </div>
       )}

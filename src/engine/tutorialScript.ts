@@ -79,12 +79,12 @@ export const TUTORIAL_BEATS: TutorialBeatSpec[] = [
       },
       {
         mood: 'pointing',
-        text: 'Above your card is the compact Cast Timer bar (set to FREE during training), and right above the white drawing pad sits your toolbar for Undo, Redo, Draw, Eraser, Clear, and Slot Guides.',
+        text: 'Above your card is the Timer bar (set to FREE during training), and right above the white drawing pad sits your toolbar for Undo, Redo, Draw, Eraser, Clear, and Slot Guides.',
         highlightTarget: 'cast-timer',
       },
       {
         mood: 'pointing',
-        text: 'You imbue a card with a spell by drawing symbols in specific slots on the pad. You can skip any section anytime with Skip Section!',
+        text: 'You imbue a card with a spell by drawing symbols in specific slots on the pad.',
         highlightTarget: 'spell-card',
       },
     ],

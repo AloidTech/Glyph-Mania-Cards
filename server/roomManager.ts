@@ -25,7 +25,13 @@ import {
   type OnlineRoundConcludedState,
   type OnlineTimeoutDeductionState,
   type OpponentDraftState,
+  type OpponentLiveStatus,
   type PublicRoomListing,
+  type RoomChallengeSummary,
+  type RoomMatchPairing,
+  type RoomMaxPlayers,
+  type RoomMemberStatus,
+  type RoomMemberSummary,
   type RoomSnapshot,
   type RoomStatus,
   type SeatSummary,
@@ -70,6 +76,8 @@ const PREVIEW_SAFETY_MS = PREVIEW_LOCK_MS + 6_000;
 const DEDUCTION_AUTO_RESOLVE_MS = 30_000;
 const MIN_STUNNED_TURN_SEC = 6;
 const MATCH_INTRO_DURATION_MS = 6_250;
+const CHALLENGE_TTL_MS = 25_000;
+const MATCH_START_SHOWCASE_MS = 2_400;
 
 const SESSION_SECRET =
   process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
@@ -78,8 +86,7 @@ const SESSION_SECRET =
 
 export interface SignedSessionPayload {
   roomCode: string;
-  seat: 0 | 1;
-  seatId: string;
+  memberId: string;
   nickname: string;
   uid: string | null;
   iat: number;
@@ -87,23 +94,48 @@ export interface SignedSessionPayload {
 
 interface WsTicket {
   roomCode: string;
-  seat: 0 | 1;
-  seatId: string;
+  memberId: string;
   expiresAt: number;
 }
 
-interface InternalSeat {
-  seat: 0 | 1;
-  seatId: string;
+interface InternalMember {
+  memberId: string;
   nickname: string;
   uid: string | null;
   isHost: boolean;
   ready: boolean;
   connected: boolean;
   socket: WebSocket | null;
+  activeMatchId: string | null;
+  startingPairingId: string | null;
+  lastPairedMemberId: string | null;
+  lastPairedNickname: string | null;
   lastPongAt: number;
   lastDraftEvalAt: number;
   lastActionAt: number;
+  lastChallengeAt: number;
+}
+
+interface InternalChallenge {
+  challengeId: string;
+  challengerId: string;
+  challengerName: string;
+  targetId: string;
+  targetName: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+interface InternalPairing {
+  pairingId: string;
+  matchId: string | null;
+  phase: 'starting' | 'active';
+  p0Id: string;
+  p0Name: string;
+  p1Id: string;
+  p1Name: string;
+  createdAt: number;
+  startsAt: number;
 }
 
 interface PhaseReadyGate {
@@ -154,6 +186,13 @@ interface InternalIntroState {
 }
 
 interface InternalMatch {
+  matchId: string;
+  pairingId: string;
+  participantIds: [string, string];
+  participantNames: [string, string];
+  status: 'in-match' | 'paused-disconnect' | 'finished';
+  settings: LobbySettings;
+  disconnectPause: DisconnectPauseState | null;
   phase: OnlineMatchSnapshot['phase'];
   turnNumber: number;
   activePlayer: 0 | 1;
@@ -179,6 +218,17 @@ interface InternalMatch {
   winReason: 'ko' | 'forfeit' | null;
   eventSeq: number;
   resolvingCast: boolean;
+}
+
+interface InternalRoom {
+  code: string;
+  settings: LobbySettings;
+  members: Map<string, InternalMember>;
+  challenges: Map<string, InternalChallenge>;
+  pairings: Map<string, InternalPairing>;
+  matches: Map<string, InternalMatch>;
+  createdAt: number;
+  lastActivityAt: number;
 }
 
 function removeStrokesInSlotServer(strokes: Stroke[], slot: SlotKey): Stroke[] {
@@ -219,17 +269,6 @@ function fingerprintStrokes(strokes: Stroke[]): string {
   return parts.join('|');
 }
 
-interface InternalRoom {
-  code: string;
-  status: RoomStatus;
-  settings: LobbySettings;
-  seats: [InternalSeat | null, InternalSeat | null];
-  match: InternalMatch | null;
-  disconnectPause: DisconnectPauseState | null;
-  createdAt: number;
-  lastActivityAt: number;
-}
-
 export function sanitizeNicknameServer(raw: unknown): string {
   const str = typeof raw === 'string' ? raw : '';
   const cleaned = str.replace(/[^a-zA-Z0-9 _-]/g, '').replace(/\s+/g, ' ').trim();
@@ -240,6 +279,11 @@ export function sanitizeNicknameServer(raw: unknown): string {
 export function sanitizeRoomCode(raw: unknown): string {
   const str = typeof raw === 'string' ? raw : '';
   return str.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+
+function sanitizeId(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
 }
 
 function signSession(payload: SignedSessionPayload): string {
@@ -270,8 +314,8 @@ export function verifySessionToken(token: string | undefined): SignedSessionPayl
     ) as SignedSessionPayload;
     if (
       typeof parsed.roomCode !== 'string' ||
-      (parsed.seat !== 0 && parsed.seat !== 1) ||
-      typeof parsed.seatId !== 'string'
+      typeof parsed.memberId !== 'string' ||
+      parsed.memberId.length === 0
     ) {
       return null;
     }
@@ -281,14 +325,27 @@ export function verifySessionToken(token: string | undefined): SignedSessionPayl
   }
 }
 
+const VALID_MAX_PLAYERS: RoomMaxPlayers[] = [2, 4, 6, 8];
+
 function normalizeSettings(
   current: LobbySettings,
   patch: Partial<LobbySettings> | undefined,
+  minPlayers = 2,
 ): LobbySettings {
   if (!patch) return { ...current };
   const next = { ...current };
   if (patch.privacy === 'public' || patch.privacy === 'private') {
     next.privacy = patch.privacy;
+  }
+  if (
+    patch.maxPlayers === 2 ||
+    patch.maxPlayers === 4 ||
+    patch.maxPlayers === 6 ||
+    patch.maxPlayers === 8
+  ) {
+    const clamped =
+      VALID_MAX_PLAYERS.find((cap) => cap >= Math.max(patch.maxPlayers!, minPlayers)) ?? 8;
+    next.maxPlayers = clamped;
   }
   if (patch.maxHp === 60 || patch.maxHp === 100 || patch.maxHp === 150) {
     next.maxHp = patch.maxHp;
@@ -383,12 +440,11 @@ export class MultiplayerRoomManager {
     return crypto.randomBytes(3).toString('hex').toUpperCase();
   }
 
-  private issueTicket(roomCode: string, seat: 0 | 1, seatId: string): string {
+  private issueTicket(roomCode: string, memberId: string): string {
     const token = crypto.randomBytes(24).toString('base64url');
     this.tickets.set(token, {
       roomCode,
-      seat,
-      seatId,
+      memberId,
       expiresAt: Date.now() + 45_000,
     });
     return token;
@@ -411,19 +467,131 @@ export class MultiplayerRoomManager {
     return true;
   }
 
+  private getHostMember(room: InternalRoom): InternalMember | null {
+    for (const m of room.members.values()) {
+      if (m.isHost) return m;
+    }
+    return room.members.values().next().value ?? null;
+  }
+
+  private getMemberStatus(member: InternalMember): RoomMemberStatus {
+    if (!member.connected) return 'disconnected';
+    if (member.startingPairingId) return 'matching';
+    if (member.activeMatchId) return 'in-battle';
+    return member.ready ? 'ready' : 'lobby';
+  }
+
+  private getMemberMatchSeat(match: InternalMatch, memberId: string): 0 | 1 | null {
+    if (match.participantIds[0] === memberId) return 0;
+    if (match.participantIds[1] === memberId) return 1;
+    return null;
+  }
+
+  private getMatchParticipants(
+    room: InternalRoom,
+    match: InternalMatch,
+  ): Array<{ seat: 0 | 1; member: InternalMember }> {
+    const out: Array<{ seat: 0 | 1; member: InternalMember }> = [];
+    for (const seat of [0, 1] as const) {
+      const m = room.members.get(match.participantIds[seat]);
+      if (m && m.activeMatchId === match.matchId) {
+        out.push({ seat, member: m });
+      }
+    }
+    return out;
+  }
+
+  private getMatchOpponentStatus(
+    room: InternalRoom,
+    match: InternalMatch,
+    mySeat: 0 | 1,
+  ): OpponentLiveStatus {
+    const oppSeat: 0 | 1 = mySeat === 0 ? 1 : 0;
+    const oppId = match.participantIds[oppSeat];
+    const oppFallbackName = match.participantNames[oppSeat];
+    const oppMember = room.members.get(oppId);
+
+    if (!oppMember) {
+      return {
+        memberId: oppId,
+        nickname: oppFallbackName,
+        presence: 'left-room',
+        activityLabel: 'Left Room',
+      };
+    }
+
+    if (oppMember.activeMatchId !== match.matchId) {
+      return {
+        memberId: oppId,
+        nickname: oppMember.nickname,
+        presence: 'in-room',
+        activityLabel: oppMember.activeMatchId ? 'In Another Duel' : 'Back in Room',
+      };
+    }
+
+    if (!oppMember.connected) {
+      return {
+        memberId: oppId,
+        nickname: oppMember.nickname,
+        presence: 'reconnecting',
+        activityLabel: 'Reconnecting…',
+      };
+    }
+
+    let activityLabel = 'In Duel';
+    if (match.phase === 'victory') {
+      activityLabel = 'Viewing Results';
+    } else if (match.phase === 'intro') {
+      activityLabel = match.introState?.skippedSeats.has(oppSeat) ? 'Ready to Draw' : 'Watching Intro';
+    } else if (match.activePreview) {
+      activityLabel =
+        match.activePreview.casterSeat === oppSeat
+          ? match.activePreview.unlockedBroadcasted
+            ? 'Unleashing Card'
+            : 'Viewing Card'
+          : 'Watching Preview';
+    } else if (match.phase === 'timeout-deduction') {
+      activityLabel =
+        match.pendingDeduction?.seat === oppSeat ? 'Choosing Salvage' : 'Waiting';
+    } else if (match.phase === 'draw') {
+      activityLabel = match.drawingSeat === oppSeat ? 'Drafting Spell' : 'Watching Table';
+    } else if (match.phase === 'counter-draw') {
+      activityLabel = match.drawingSeat === oppSeat ? 'Drafting Counter' : 'Watching Table';
+    } else if (match.phase === 'reaction-window') {
+      activityLabel = match.reactingSeat === oppSeat ? 'Choosing Reaction' : 'Awaiting Reaction';
+    } else if (match.phase === 'round-concluded') {
+      activityLabel =
+        match.roundConcluded?.nextPlayerSeat === oppSeat ? 'Ready to Proceed' : 'Watching Round';
+    }
+
+    return {
+      memberId: oppId,
+      nickname: oppMember.nickname,
+      presence: 'connected',
+      activityLabel,
+    };
+  }
+
   public listPublicRooms(): PublicRoomListing[] {
     const list: PublicRoomListing[] = [];
     for (const room of this.rooms.values()) {
-      if (room.status !== 'waiting' || room.settings.privacy !== 'public') continue;
-      const host = room.seats[0];
+      if (room.settings.privacy !== 'public') continue;
+      const host = this.getHostMember(room);
       if (!host) continue;
-      const count = (room.seats[0] ? 1 : 0) + (room.seats[1] ? 1 : 0);
-      if (count >= 2) continue;
+      const count = room.members.size;
+      if (count >= room.settings.maxPlayers) continue;
+      let activeMatchCount = 0;
+      for (const m of room.matches.values()) {
+        if (m.status === 'in-match' || m.status === 'paused-disconnect') {
+          activeMatchCount += 1;
+        }
+      }
       list.push({
         code: room.code,
         hostNickname: host.nickname,
         playerCount: count,
-        maxPlayers: 2,
+        maxPlayers: room.settings.maxPlayers,
+        activeMatchCount,
         maxHp: room.settings.maxHp,
         castTimeSec: room.settings.castTimeSec,
         counterTimeSec: room.settings.counterTimeSec,
@@ -451,30 +619,34 @@ export class MultiplayerRoomManager {
     const code = this.generateRoomCode();
     const nickname = sanitizeNicknameServer(params.nickname);
     const uid = typeof params.uid === 'string' && params.uid.length <= 128 ? params.uid : null;
-    const seatId = crypto.randomBytes(16).toString('hex');
+    const memberId = crypto.randomBytes(16).toString('hex');
     const now = Date.now();
 
-    const hostSeat: InternalSeat = {
-      seat: 0,
-      seatId,
+    const hostMember: InternalMember = {
+      memberId,
       nickname,
       uid,
       isHost: true,
       ready: true,
       connected: false,
       socket: null,
+      activeMatchId: null,
+      startingPairingId: null,
+      lastPairedMemberId: null,
+      lastPairedNickname: null,
       lastPongAt: now,
       lastDraftEvalAt: 0,
       lastActionAt: now,
+      lastChallengeAt: 0,
     };
 
     const room: InternalRoom = {
       code,
-      status: 'waiting',
-      settings: normalizeSettings(DEFAULT_LOBBY_SETTINGS, params.settings),
-      seats: [hostSeat, null],
-      match: null,
-      disconnectPause: null,
+      settings: normalizeSettings(DEFAULT_LOBBY_SETTINGS, params.settings, 2),
+      members: new Map([[memberId, hostMember]]),
+      challenges: new Map(),
+      pairings: new Map(),
+      matches: new Map(),
       createdAt: now,
       lastActivityAt: now,
     };
@@ -483,17 +655,16 @@ export class MultiplayerRoomManager {
 
     const sessionToken = signSession({
       roomCode: code,
-      seat: 0,
-      seatId,
+      memberId,
       nickname,
       uid,
       iat: now,
     });
-    const wsTicket = this.issueTicket(code, 0, seatId);
+    const wsTicket = this.issueTicket(code, memberId);
 
     return {
       ok: true,
-      snapshot: this.buildSnapshot(room, 0),
+      snapshot: this.buildSnapshot(room, memberId),
       sessionToken,
       wsTicket,
     };
@@ -516,72 +687,75 @@ export class MultiplayerRoomManager {
       return { ok: false, error: 'Room not found or already closed.', statusCode: 404 };
     }
 
-    // If caller already holds a valid seat session for this exact room, resume seamlessly!
+    // If caller already holds a valid member session for this exact room, resume seamlessly!
     if (params.existingSession && params.existingSession.roomCode === code) {
-      const existingSeat = room.seats[params.existingSession.seat];
-      if (existingSeat && existingSeat.seatId === params.existingSession.seatId) {
-        const wsTicket = this.issueTicket(code, existingSeat.seat, existingSeat.seatId);
+      const existingMember = room.members.get(params.existingSession.memberId);
+      if (existingMember) {
+        const wsTicket = this.issueTicket(code, existingMember.memberId);
         const refreshed = signSession({
           roomCode: code,
-          seat: existingSeat.seat,
-          seatId: existingSeat.seatId,
-          nickname: existingSeat.nickname,
-          uid: existingSeat.uid,
+          memberId: existingMember.memberId,
+          nickname: existingMember.nickname,
+          uid: existingMember.uid,
           iat: Date.now(),
         });
         return {
           ok: true,
-          snapshot: this.buildSnapshot(room, existingSeat.seat),
+          snapshot: this.buildSnapshot(room, existingMember.memberId),
           sessionToken: refreshed,
           wsTicket,
         };
       }
     }
 
-    if (room.status !== 'waiting') {
-      return { ok: false, error: 'This match is already underway.', statusCode: 409 };
-    }
-    if (room.seats[1]) {
-      return { ok: false, error: 'This room is full (2/2 players).', statusCode: 409 };
+    if (room.members.size >= room.settings.maxPlayers) {
+      return {
+        ok: false,
+        error: `This room is full (${room.members.size}/${room.settings.maxPlayers} players).`,
+        statusCode: 409,
+      };
     }
 
     const nickname = sanitizeNicknameServer(params.nickname);
     const uid = typeof params.uid === 'string' && params.uid.length <= 128 ? params.uid : null;
-    const seatId = crypto.randomBytes(16).toString('hex');
+    const memberId = crypto.randomBytes(16).toString('hex');
     const now = Date.now();
 
-    const guestSeat: InternalSeat = {
-      seat: 1,
-      seatId,
+    const guestMember: InternalMember = {
+      memberId,
       nickname,
       uid,
       isHost: false,
       ready: false,
       connected: false,
       socket: null,
+      activeMatchId: null,
+      startingPairingId: null,
+      lastPairedMemberId: null,
+      lastPairedNickname: null,
       lastPongAt: now,
       lastDraftEvalAt: 0,
       lastActionAt: now,
+      lastChallengeAt: 0,
     };
 
-    room.seats[1] = guestSeat;
+    room.members.set(memberId, guestMember);
     room.lastActivityAt = now;
 
     this.broadcastRoomState(room);
 
     const sessionToken = signSession({
       roomCode: code,
-      seat: 1,
-      seatId,
+      memberId,
       nickname,
       uid,
       iat: now,
     });
-    const wsTicket = this.issueTicket(code, 1, seatId);
+    const wsTicket = this.issueTicket(code, memberId);
 
     return {
       ok: true,
-      snapshot: this.buildSnapshot(room, 1),
+      snapshot: this.buildSnapshot(room, memberId),
       sessionToken,
       wsTicket,
     };
@@ -593,14 +767,14 @@ export class MultiplayerRoomManager {
     if (!session) return { ok: false, error: 'No active session.' };
     const room = this.rooms.get(session.roomCode);
     if (!room) return { ok: false, error: 'Room no longer exists.' };
-    const seat = room.seats[session.seat];
-    if (!seat || seat.seatId !== session.seatId) {
-      return { ok: false, error: 'Seat no longer belongs to this session.' };
+    const member = room.members.get(session.memberId);
+    if (!member) {
+      return { ok: false, error: 'Session no longer belongs to this room.' };
     }
-    const wsTicket = this.issueTicket(room.code, seat.seat, seat.seatId);
+    const wsTicket = this.issueTicket(room.code, member.memberId);
     return {
       ok: true,
-      snapshot: this.buildSnapshot(room, seat.seat),
+      snapshot: this.buildSnapshot(room, member.memberId),
       wsTicket,
     };
   }
@@ -609,33 +783,38 @@ export class MultiplayerRoomManager {
     if (!session) return;
     const room = this.rooms.get(session.roomCode);
     if (!room) return;
-    const seat = room.seats[session.seat];
-    if (!seat || seat.seatId !== session.seatId) return;
-    this.handlePlayerLeave(room, seat.seat);
+    const member = room.members.get(session.memberId);
+    if (!member) return;
+    this.handleMemberLeaveRoom(room, member.memberId);
   }
 
   public attachSocket(ticket: WsTicket, ws: WebSocket): boolean {
     const room = this.rooms.get(ticket.roomCode);
     if (!room) return false;
-    const seat = room.seats[ticket.seat];
-    if (!seat || seat.seatId !== ticket.seatId) return false;
+    const member = room.members.get(ticket.memberId);
+    if (!member) return false;
 
     // Close any stale socket from previous tab/refresh cleanly
-    if (seat.socket && seat.socket !== ws) {
+    if (member.socket && member.socket !== ws) {
       try {
-        seat.socket.terminate();
+        member.socket.terminate();
       } catch {
         // Ignore close errors
       }
     }
 
-    const wasDisconnectedInPause =
-      room.status === 'paused-disconnect' &&
-      room.disconnectPause?.disconnectedSeat === seat.seat;
+    const activeMatch = member.activeMatchId ? room.matches.get(member.activeMatchId) ?? null : null;
+    const myMatchSeat = activeMatch ? this.getMemberMatchSeat(activeMatch, member.memberId) : null;
+    const wasDisconnectedInPause = Boolean(
+      activeMatch &&
+        myMatchSeat !== null &&
+        activeMatch.status === 'paused-disconnect' &&
+        activeMatch.disconnectPause?.disconnectedSeat === myMatchSeat,
+    );
 
-    seat.socket = ws;
-    seat.connected = true;
-    seat.lastPongAt = Date.now();
+    member.socket = ws;
+    member.connected = true;
+    member.lastPongAt = Date.now();
     room.lastActivityAt = Date.now();
 
     ws.on('message', (raw) => {
@@ -643,37 +822,37 @@ export class MultiplayerRoomManager {
         const text = typeof raw === 'string' ? raw : raw.toString('utf8');
         if (text.length > 260_000) return;
         const msg = JSON.parse(text) as ClientWsMessage;
-        void this.handleWsMessage(room, seat, msg);
+        void this.handleWsMessage(room, member, msg);
       } catch {
         // Ignore malformed packets
       }
     });
 
     ws.on('close', () => {
-      if (seat.socket === ws) {
-        this.handleSocketDrop(room, seat);
+      if (member.socket === ws) {
+        this.handleSocketDrop(room, member);
       }
     });
 
-    if (wasDisconnectedInPause) {
-      room.status = 'in-match';
-      room.disconnectPause = null;
-      if (room.match) {
-        room.match.playbackHoldUntil = Date.now() + 900;
-        if (room.match.introState && room.match.introState.pausedElapsedMs !== null) {
-          room.match.introState.startedAt = Date.now() - room.match.introState.pausedElapsedMs;
-          room.match.introState.pausedElapsedMs = null;
-        }
+    if (wasDisconnectedInPause && activeMatch && myMatchSeat !== null) {
+      activeMatch.status = 'in-match';
+      activeMatch.disconnectPause = null;
+      activeMatch.playbackHoldUntil = Date.now() + 900;
+      if (activeMatch.introState && activeMatch.introState.pausedElapsedMs !== null) {
+        activeMatch.introState.startedAt = Date.now() - activeMatch.introState.pausedElapsedMs;
+        activeMatch.introState.pausedElapsedMs = null;
       }
-      for (const s of room.seats) {
-        if (!s || !s.socket) continue;
-        this.send(s.socket, {
+      for (const p of this.getMatchParticipants(room, activeMatch)) {
+        if (!p.member.socket) continue;
+        this.send(p.member.socket, {
           type: 'room:reconnected',
-          reconnectedSeat: seat.seat,
-          reconnectedName: seat.nickname,
-          snapshot: this.buildSnapshot(room, s.seat),
+          reconnectedSeat: myMatchSeat,
+          reconnectedName: member.nickname,
+          snapshot: this.buildSnapshot(room, p.member.memberId),
         });
       }
+      // Also inform lobby members that this member is back online
+      this.broadcastLobbyOnlyState(room, new Set(activeMatch.participantIds));
     } else {
       this.broadcastRoomState(room);
     }
@@ -691,43 +870,177 @@ export class MultiplayerRoomManager {
   }
 
   private broadcastRoomState(room: InternalRoom): void {
-    for (const s of room.seats) {
-      if (!s || !s.socket) continue;
-      this.send(s.socket, {
+    for (const m of room.members.values()) {
+      if (!m.socket) continue;
+      this.send(m.socket, {
         type: 'room:state',
-        snapshot: this.buildSnapshot(room, s.seat),
+        snapshot: this.buildSnapshot(room, m.memberId),
       });
     }
   }
 
-  private buildSnapshot(room: InternalRoom, mySeat: 0 | 1): RoomSnapshot {
-    const seats: [SeatSummary | null, SeatSummary | null] = [
-      room.seats[0]
-        ? {
-            seat: 0,
-            nickname: room.seats[0].nickname,
-            uid: room.seats[0].uid,
-            isHost: true,
-            ready: room.seats[0].ready,
-            connected: room.seats[0].connected,
-          }
-        : null,
-      room.seats[1]
-        ? {
-            seat: 1,
-            nickname: room.seats[1].nickname,
-            uid: room.seats[1].uid,
-            isHost: false,
-            ready: room.seats[1].ready,
-            connected: room.seats[1].connected,
-          }
-        : null,
-    ];
+  private broadcastLobbyOnlyState(room: InternalRoom, excludeIds?: Set<string>): void {
+    for (const m of room.members.values()) {
+      if (!m.socket) continue;
+      if (excludeIds?.has(m.memberId)) continue;
+      this.send(m.socket, {
+        type: 'room:state',
+        snapshot: this.buildSnapshot(room, m.memberId),
+      });
+    }
+  }
 
+  private broadcastMatchState(room: InternalRoom, match: InternalMatch): void {
+    for (const p of this.getMatchParticipants(room, match)) {
+      if (!p.member.socket) continue;
+      this.send(p.member.socket, {
+        type: 'room:state',
+        snapshot: this.buildSnapshot(room, p.member.memberId),
+      });
+    }
+  }
+
+  private clearChallengesInvolving(room: InternalRoom, memberIds: Set<string>): boolean {
+    let changed = false;
+    for (const [cid, ch] of room.challenges.entries()) {
+      if (memberIds.has(ch.challengerId) || memberIds.has(ch.targetId)) {
+        room.challenges.delete(cid);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  private cleanupFinishedMatchIfEmpty(room: InternalRoom, matchId: string): void {
+    const match = room.matches.get(matchId);
+    if (!match || match.status !== 'finished') return;
+    const stillInside = this.getMatchParticipants(room, match).length > 0;
+    if (!stillInside) {
+      room.matches.delete(matchId);
+      room.pairings.delete(match.pairingId);
+    }
+  }
+
+  private buildSnapshot(room: InternalRoom, viewerId: string): RoomSnapshot {
     const now = Date.now();
-    const activePreviewSnap: OnlineActivePreviewState | null = room.match?.activePreview
+    const viewer = room.members.get(viewerId);
+    const activeMatch =
+      viewer && viewer.activeMatchId ? room.matches.get(viewer.activeMatchId) ?? null : null;
+    const viewerMatchSeat =
+      activeMatch && viewer ? this.getMemberMatchSeat(activeMatch, viewer.memberId) : null;
+
+    // Build full room roster with live statuses & current battle partners
+    const members: RoomMemberSummary[] = [];
+    for (const m of room.members.values()) {
+      let activeOpponentId: string | null = null;
+      let activeOpponentName: string | null = null;
+      let matchSeat: 0 | 1 | null = null;
+
+      if (m.startingPairingId) {
+        const pair = room.pairings.get(m.startingPairingId);
+        if (pair) {
+          if (pair.p0Id === m.memberId) {
+            matchSeat = 0;
+            activeOpponentId = pair.p1Id;
+            activeOpponentName = pair.p1Name;
+          } else if (pair.p1Id === m.memberId) {
+            matchSeat = 1;
+            activeOpponentId = pair.p0Id;
+            activeOpponentName = pair.p0Name;
+          }
+        }
+      } else if (m.activeMatchId) {
+        const matchObj = room.matches.get(m.activeMatchId);
+        if (matchObj) {
+          const seat = this.getMemberMatchSeat(matchObj, m.memberId);
+          if (seat !== null) {
+            matchSeat = seat;
+            const oppSeat: 0 | 1 = seat === 0 ? 1 : 0;
+            activeOpponentId = matchObj.participantIds[oppSeat];
+            activeOpponentName =
+              room.members.get(activeOpponentId)?.nickname ?? matchObj.participantNames[oppSeat];
+          }
+        }
+      }
+
+      members.push({
+        memberId: m.memberId,
+        nickname: m.nickname,
+        uid: m.uid,
+        isHost: m.isHost,
+        ready: m.ready,
+        connected: m.connected,
+        status: this.getMemberStatus(m),
+        activeMatchId: m.activeMatchId,
+        activeOpponentId,
+        activeOpponentName,
+        matchSeat,
+      });
+    }
+
+    const activePairings: RoomMatchPairing[] = [];
+    for (const p of room.pairings.values()) {
+      activePairings.push({ ...p });
+    }
+
+    const incomingChallenges: RoomChallengeSummary[] = [];
+    let outgoingChallenge: RoomChallengeSummary | null = null;
+    for (const ch of room.challenges.values()) {
+      if (ch.targetId === viewerId) {
+        incomingChallenges.push({ ...ch });
+      }
+      if (ch.challengerId === viewerId) {
+        outgoingChallenge = { ...ch };
+      }
+    }
+
+    // Build legacy `seats` pair for compatibility with OnlineDuelView & lobby summaries
+    let seats: [SeatSummary | null, SeatSummary | null] = [null, null];
+    if (activeMatch) {
+      for (const s of [0, 1] as const) {
+        const pid = activeMatch.participantIds[s];
+        const pm = room.members.get(pid);
+        seats[s] = {
+          seat: s,
+          memberId: pid,
+          nickname: pm?.nickname ?? activeMatch.participantNames[s],
+          uid: pm?.uid ?? null,
+          isHost: pm?.isHost ?? false,
+          ready: pm?.ready ?? false,
+          connected: Boolean(pm?.connected && pm.activeMatchId === activeMatch.matchId),
+        };
+      }
+    } else if (viewer) {
+      const paired = viewer.lastPairedMemberId
+        ? room.members.get(viewer.lastPairedMemberId) ?? null
+        : null;
+      seats = [
+        {
+          seat: 0,
+          memberId: viewer.memberId,
+          nickname: viewer.nickname,
+          uid: viewer.uid,
+          isHost: viewer.isHost,
+          ready: viewer.ready,
+          connected: viewer.connected,
+        },
+        paired
+          ? {
+              seat: 1,
+              memberId: paired.memberId,
+              nickname: paired.nickname,
+              uid: paired.uid,
+              isHost: paired.isHost,
+              ready: paired.ready,
+              connected: paired.connected,
+            }
+          : null,
+      ];
+    }
+
+    const activePreviewSnap: OnlineActivePreviewState | null = activeMatch?.activePreview
       ? (() => {
-          const p = room.match.activePreview;
+          const p = activeMatch.activePreview;
           const remMs = Math.max(0, p.unlockAt - now);
           return {
             ...p.previewData,
@@ -738,9 +1051,9 @@ export class MultiplayerRoomManager {
         })()
       : null;
 
-    const pendingDeductionSnap: OnlineTimeoutDeductionState | null = room.match?.pendingDeduction
+    const pendingDeductionSnap: OnlineTimeoutDeductionState | null = activeMatch?.pendingDeduction
       ? (() => {
-          const d = room.match.pendingDeduction;
+          const d = activeMatch.pendingDeduction;
           return {
             seq: d.seq,
             seat: d.seat,
@@ -759,9 +1072,9 @@ export class MultiplayerRoomManager {
         })()
       : null;
 
-    const introSnap: OnlineIntroState | null = room.match?.introState
+    const introSnap: OnlineIntroState | null = activeMatch?.introState
       ? (() => {
-          const intro = room.match.introState;
+          const intro = activeMatch.introState;
           const rawElapsed =
             intro.pausedElapsedMs !== null ? intro.pausedElapsedMs : now - intro.startedAt;
           return {
@@ -772,94 +1085,207 @@ export class MultiplayerRoomManager {
         })()
       : null;
 
-    const matchSnap: OnlineMatchSnapshot | null = room.match
+    const matchSnap: OnlineMatchSnapshot | null = activeMatch
       ? {
-          phase: room.match.phase,
-          turnNumber: room.match.turnNumber,
-          activePlayer: room.match.activePlayer,
-          drawingSeat: room.match.drawingSeat,
-          reactingSeat: room.match.reactingSeat,
-          timerRemainingMs: Math.max(0, Math.round(room.match.timerRemainingMs)),
-          timerTotalMs: room.match.timerTotalMs,
+          matchId: activeMatch.matchId,
+          phase: activeMatch.phase,
+          turnNumber: activeMatch.turnNumber,
+          activePlayer: activeMatch.activePlayer,
+          drawingSeat: activeMatch.drawingSeat,
+          reactingSeat: activeMatch.reactingSeat,
+          timerRemainingMs: Math.max(0, Math.round(activeMatch.timerRemainingMs)),
+          timerTotalMs: activeMatch.timerTotalMs,
           timerPaused: Boolean(
-            room.match.resolvingCast ||
-              room.match.activePreview ||
-              room.match.phase === 'intro' ||
-              room.match.phase === 'timeout-deduction' ||
-              room.match.phase === 'round-concluded' ||
-              (room.match.phaseReadyGate && now < room.match.phaseReadyGate.safetyDeadline) ||
-              now < room.match.playbackHoldUntil,
+            activeMatch.resolvingCast ||
+              activeMatch.activePreview ||
+              activeMatch.phase === 'intro' ||
+              activeMatch.phase === 'timeout-deduction' ||
+              activeMatch.phase === 'round-concluded' ||
+              (activeMatch.phaseReadyGate && now < activeMatch.phaseReadyGate.safetyDeadline) ||
+              now < activeMatch.playbackHoldUntil,
           ),
-          eventSeq: room.match.eventSeq,
-          lastStunAppliedSec: room.match.lastStunAppliedSec,
-          fighters: [
-            { ...room.match.fighters[0] },
-            { ...room.match.fighters[1] },
-          ],
-          pendingIncoming: room.match.pendingIncoming,
-          opponentDraft: { ...room.match.opponentDraft },
+          eventSeq: activeMatch.eventSeq,
+          lastStunAppliedSec: activeMatch.lastStunAppliedSec,
+          fighters: [{ ...activeMatch.fighters[0] }, { ...activeMatch.fighters[1] }],
+          pendingIncoming: activeMatch.pendingIncoming,
+          opponentDraft: { ...activeMatch.opponentDraft },
           activePreview: activePreviewSnap,
           pendingDeduction: pendingDeductionSnap,
-          roundConcluded: room.match.roundConcluded ? { ...room.match.roundConcluded } : null,
+          roundConcluded: activeMatch.roundConcluded ? { ...activeMatch.roundConcluded } : null,
           intro: introSnap,
-          winnerSeat: room.match.winnerSeat,
-          winReason: room.match.winReason,
+          winnerSeat: activeMatch.winnerSeat,
+          winReason: activeMatch.winReason,
         }
       : null;
 
+    const viewStatus: RoomStatus = activeMatch ? activeMatch.status : 'waiting';
+    const opponentStatus: OpponentLiveStatus | null =
+      activeMatch && viewerMatchSeat !== null
+        ? this.getMatchOpponentStatus(room, activeMatch, viewerMatchSeat)
+        : null;
+
     return {
       code: room.code,
-      status: room.status,
-      settings: { ...room.settings },
+      status: viewStatus,
+      settings: activeMatch ? { ...activeMatch.settings } : { ...room.settings },
       seats,
-      mySeat,
+      mySeat: viewerMatchSeat ?? 0,
+      myMemberId: viewerId,
+      isHost: Boolean(viewer?.isHost),
+      lastPairedMemberId: viewer?.lastPairedMemberId ?? null,
+      lastPairedNickname: viewer?.lastPairedNickname ?? null,
+      members,
+      activePairings,
+      incomingChallenges,
+      outgoingChallenge,
+      opponentStatus,
       match: matchSnap,
-      disconnectPause: room.disconnectPause ? { ...room.disconnectPause } : null,
+      disconnectPause: activeMatch?.disconnectPause ? { ...activeMatch.disconnectPause } : null,
     };
   }
 
-  private handleSocketDrop(room: InternalRoom, seat: InternalSeat): void {
-    seat.connected = false;
-    seat.socket = null;
+  private handleSocketDrop(room: InternalRoom, member: InternalMember): void {
+    member.connected = false;
+    member.socket = null;
     room.lastActivityAt = Date.now();
 
-    if (room.status === 'in-match' && room.match && room.match.phase !== 'victory') {
-      const otherSeat = room.seats[seat.seat === 0 ? 1 : 0];
-      if (room.match.introState && room.match.introState.pausedElapsedMs === null) {
-        room.match.introState.pausedElapsedMs = Math.min(
-          room.match.introState.totalMs,
-          Math.max(0, Date.now() - room.match.introState.startedAt),
-        );
+    // Cancel any pending challenges sent by or addressed to a dropped lobby member
+    this.clearChallengesInvolving(room, new Set([member.memberId]));
+
+    // If they were in the 2.4s animated match-start countdown, cancel cleanly so partner isn't stuck
+    if (member.startingPairingId) {
+      const pairing = room.pairings.get(member.startingPairingId);
+      if (pairing) {
+        room.pairings.delete(pairing.pairingId);
+        const otherId = pairing.p0Id === member.memberId ? pairing.p1Id : pairing.p0Id;
+        const other = room.members.get(otherId);
+        if (other && other.startingPairingId === pairing.pairingId) {
+          other.startingPairingId = null;
+          if (other.socket) {
+            this.send(other.socket, {
+              type: 'room:notice',
+              notice: {
+                level: 'warning',
+                message: `${member.nickname} disconnected before the duel began.`,
+              },
+            });
+          }
+        }
       }
-      room.status = 'paused-disconnect';
-      room.disconnectPause = {
-        disconnectedSeat: seat.seat,
-        disconnectedName: seat.nickname,
-        pausedAt: Date.now(),
-        graceRemainingMs: DISCONNECT_GRACE_MS,
-        graceTotalMs: DISCONNECT_GRACE_MS,
-        canClaimForfeit: false,
-        waitingExtended: false,
-      };
-      if (otherSeat?.socket) {
-        this.send(otherSeat.socket, {
-          type: 'room:disconnect-pause',
-          pause: { ...room.disconnectPause },
-          snapshot: this.buildSnapshot(room, otherSeat.seat),
-        });
+      member.startingPairingId = null;
+    }
+
+    const activeMatch = member.activeMatchId ? room.matches.get(member.activeMatchId) ?? null : null;
+    if (activeMatch && activeMatch.status === 'in-match' && activeMatch.phase !== 'victory') {
+      const mySeat = this.getMemberMatchSeat(activeMatch, member.memberId);
+      if (mySeat !== null) {
+        const oppSeat: 0 | 1 = mySeat === 0 ? 1 : 0;
+        const oppMember = room.members.get(activeMatch.participantIds[oppSeat]);
+        if (activeMatch.introState && activeMatch.introState.pausedElapsedMs === null) {
+          activeMatch.introState.pausedElapsedMs = Math.min(
+            activeMatch.introState.totalMs,
+            Math.max(0, Date.now() - activeMatch.introState.startedAt),
+          );
+        }
+        activeMatch.status = 'paused-disconnect';
+        activeMatch.disconnectPause = {
+          disconnectedSeat: mySeat,
+          disconnectedName: member.nickname,
+          pausedAt: Date.now(),
+          graceRemainingMs: DISCONNECT_GRACE_MS,
+          graceTotalMs: DISCONNECT_GRACE_MS,
+          canClaimForfeit: false,
+          waitingExtended: false,
+        };
+        if (oppMember?.socket && oppMember.activeMatchId === activeMatch.matchId) {
+          this.send(oppMember.socket, {
+            type: 'room:disconnect-pause',
+            pause: { ...activeMatch.disconnectPause },
+            snapshot: this.buildSnapshot(room, oppMember.memberId),
+          });
+        }
+        this.broadcastLobbyOnlyState(room, new Set(activeMatch.participantIds));
+        return;
       }
-      return;
     }
 
     this.broadcastRoomState(room);
   }
 
-  private handlePlayerLeave(room: InternalRoom, leavingSeat: 0 | 1): void {
-    const leaving = room.seats[leavingSeat];
-    const otherSeatIdx: 0 | 1 = leavingSeat === 0 ? 1 : 0;
-    const other = room.seats[otherSeatIdx];
+  private forfeitMatchForMember(
+    room: InternalRoom,
+    match: InternalMatch,
+    leavingMember: InternalMember,
+    reasonMessage: string,
+  ): void {
+    const leavingSeat = this.getMemberMatchSeat(match, leavingMember.memberId);
+    if (leavingSeat === null) return;
+    const otherSeat: 0 | 1 = leavingSeat === 0 ? 1 : 0;
+    const otherMember = room.members.get(match.participantIds[otherSeat]);
 
-    if (leaving?.socket) {
+    if (
+      (match.status === 'in-match' || match.status === 'paused-disconnect') &&
+      match.phase !== 'victory'
+    ) {
+      match.phase = 'victory';
+      match.winnerSeat = otherSeat;
+      match.winReason = 'forfeit';
+      match.drawingSeat = null;
+      match.reactingSeat = null;
+      match.activePreview = null;
+      match.pendingDeduction = null;
+      match.roundConcluded = null;
+      match.introState = null;
+      match.status = 'finished';
+      match.disconnectPause = null;
+      room.pairings.delete(match.pairingId);
+
+      if (otherMember?.socket && otherMember.activeMatchId === match.matchId) {
+        this.send(otherMember.socket, {
+          type: 'room:notice',
+          notice: {
+            level: 'info',
+            message: reasonMessage,
+          },
+        });
+      }
+    }
+  }
+
+  private handleReturnToRoom(room: InternalRoom, member: InternalMember): void {
+    const matchId = member.activeMatchId;
+    if (!matchId) {
+      this.broadcastRoomState(room);
+      return;
+    }
+    const match = room.matches.get(matchId);
+    if (match) {
+      if (
+        (match.status === 'in-match' || match.status === 'paused-disconnect') &&
+        match.phase !== 'victory'
+      ) {
+        this.forfeitMatchForMember(
+          room,
+          match,
+          member,
+          `${member.nickname} returned to the room — you win by forfeit!`,
+        );
+      }
+    }
+
+    member.activeMatchId = null;
+    member.ready = false;
+    if (match) {
+      this.cleanupFinishedMatchIfEmpty(room, match.matchId);
+    }
+    this.broadcastRoomState(room);
+  }
+
+  private handleMemberLeaveRoom(room: InternalRoom, leavingMemberId: string): void {
+    const leaving = room.members.get(leavingMemberId);
+    if (!leaving) return;
+
+    if (leaving.socket) {
       try {
         leaving.socket.close(1000, 'Left room');
       } catch {
@@ -868,372 +1294,159 @@ export class MultiplayerRoomManager {
       leaving.socket = null;
     }
 
-    // Active match leave = immediate forfeit victory for the remaining player
-    if (
-      (room.status === 'in-match' || room.status === 'paused-disconnect') &&
-      room.match &&
-      room.match.phase !== 'victory'
-    ) {
-      room.match.phase = 'victory';
-      room.match.winnerSeat = otherSeatIdx;
-      room.match.winReason = 'forfeit';
-      room.match.drawingSeat = null;
-      room.match.reactingSeat = null;
-      room.match.activePreview = null;
-      room.match.pendingDeduction = null;
-      room.match.roundConcluded = null;
-      room.match.introState = null;
-      room.status = 'finished';
-      room.disconnectPause = null;
-      if (other?.socket) {
-        this.send(other.socket, {
-          type: 'room:notice',
-          notice: {
-            level: 'info',
-            message: `${leaving?.nickname ?? 'Opponent'} left the duel — you win by forfeit!`,
-          },
-        });
-        this.send(other.socket, {
-          type: 'room:state',
-          snapshot: this.buildSnapshot(room, other.seat),
-        });
+    // Cancel any challenges involving this member
+    this.clearChallengesInvolving(room, new Set([leavingMemberId]));
+
+    // Cancel any starting pairing involving this member
+    if (leaving.startingPairingId) {
+      const pair = room.pairings.get(leaving.startingPairingId);
+      if (pair) {
+        room.pairings.delete(pair.pairingId);
+        const otherId = pair.p0Id === leavingMemberId ? pair.p1Id : pair.p0Id;
+        const other = room.members.get(otherId);
+        if (other && other.startingPairingId === pair.pairingId) {
+          other.startingPairingId = null;
+          if (other.socket) {
+            this.send(other.socket, {
+              type: 'room:notice',
+              notice: {
+                level: 'warning',
+                message: `${leaving.nickname} left the room before the match started.`,
+              },
+            });
+          }
+        }
       }
-      room.seats[leavingSeat] = null;
-      return;
+      leaving.startingPairingId = null;
     }
 
-    if (leavingSeat === 0) {
-      // Host leaving waiting lobby closes the room cleanly
-      if (other?.socket) {
-        this.send(other.socket, {
-          type: 'room:closed',
-          reason: 'Host closed the lobby.',
-        });
+    // Handle active or finished match exit
+    if (leaving.activeMatchId) {
+      const match = room.matches.get(leaving.activeMatchId);
+      leaving.activeMatchId = null;
+      if (match) {
+        if (
+          (match.status === 'in-match' || match.status === 'paused-disconnect') &&
+          match.phase !== 'victory'
+        ) {
+          this.forfeitMatchForMember(
+            room,
+            match,
+            leaving,
+            `${leaving.nickname} left the room — you win by forfeit!`,
+          );
+        }
+        this.cleanupFinishedMatchIfEmpty(room, match.matchId);
       }
+    }
+
+    const wasHost = leaving.isHost;
+    room.members.delete(leavingMemberId);
+
+    // Close room if empty
+    if (room.members.size === 0) {
       this.rooms.delete(room.code);
       return;
     }
 
-    // Challenger left waiting lobby
-    room.seats[1] = null;
-    if (room.status === 'finished') {
-      if (!room.seats[0]) {
-        this.rooms.delete(room.code);
-        return;
+    // Transfer host to next connected (or earliest) member cleanly so multi-member rooms keep going!
+    if (wasHost) {
+      let nextHost: InternalMember | null = null;
+      for (const m of room.members.values()) {
+        if (m.connected) {
+          nextHost = m;
+          break;
+        }
+      }
+      if (!nextHost) {
+        nextHost = room.members.values().next().value ?? null;
+      }
+      if (nextHost) {
+        nextHost.isHost = true;
+        for (const m of room.members.values()) {
+          if (m.socket) {
+            this.send(m.socket, {
+              type: 'room:notice',
+              notice: {
+                level: 'info',
+                message: `${leaving.nickname} left — ${nextHost.nickname} is now the room host.`,
+              },
+            });
+          }
+        }
       }
     }
+
     this.broadcastRoomState(room);
   }
 
-  private async handleWsMessage(
+  private beginChallengePairing(
     room: InternalRoom,
-    seat: InternalSeat,
-    msg: ClientWsMessage,
-  ): Promise<void> {
+    p0: InternalMember,
+    p1: InternalMember,
+  ): void {
     const now = Date.now();
-    seat.lastPongAt = now;
-    room.lastActivityAt = now;
+    // Clear any challenges involving either participant
+    this.clearChallengesInvolving(room, new Set([p0.memberId, p1.memberId]));
 
-    if (msg.type === 'ping') {
-      this.send(seat.socket, { type: 'pong', serverTime: now });
-      return;
-    }
+    // Update each participant's reserved top-card opponent to whoever accepted/paired!
+    p0.lastPairedMemberId = p1.memberId;
+    p0.lastPairedNickname = p1.nickname;
+    p1.lastPairedMemberId = p0.memberId;
+    p1.lastPairedNickname = p0.nickname;
 
-    if (msg.type === 'lobby:leave') {
-      this.handlePlayerLeave(room, seat.seat);
-      return;
-    }
+    const pairingId = crypto.randomBytes(8).toString('hex');
+    const pairing: InternalPairing = {
+      pairingId,
+      matchId: null,
+      phase: 'starting',
+      p0Id: p0.memberId,
+      p0Name: p0.nickname,
+      p1Id: p1.memberId,
+      p1Name: p1.nickname,
+      createdAt: now,
+      startsAt: now + MATCH_START_SHOWCASE_MS,
+    };
 
-    if (msg.type === 'lobby:update-settings') {
-      if (!seat.isHost || room.status !== 'waiting') return;
-      if (now - seat.lastActionAt < 120) return;
-      seat.lastActionAt = now;
-      room.settings = normalizeSettings(room.settings, msg.settings);
-      // Unready guest if rules changed so they review before match starts
-      if (room.seats[1]) {
-        room.seats[1].ready = false;
-      }
-      this.broadcastRoomState(room);
-      return;
-    }
+    room.pairings.set(pairingId, pairing);
+    p0.startingPairingId = pairingId;
+    p1.startingPairingId = pairingId;
 
-    if (msg.type === 'lobby:set-ready') {
-      if (seat.isHost || room.status !== 'waiting') return;
-      seat.ready = Boolean(msg.ready);
-      this.broadcastRoomState(room);
-      return;
-    }
-
-    if (msg.type === 'lobby:kick-guest') {
-      if (!seat.isHost || room.status !== 'waiting') return;
-      const guest = room.seats[1];
-      if (!guest) return;
-      if (guest.socket) {
-        this.send(guest.socket, { type: 'room:kicked', reason: 'Removed by host.' });
-        try {
-          guest.socket.close(1000, 'Kicked');
-        } catch {
-          // Ignore
-        }
-      }
-      room.seats[1] = null;
-      this.broadcastRoomState(room);
-      return;
-    }
-
-    if (msg.type === 'lobby:start-match') {
-      if (!seat.isHost || room.status !== 'waiting') return;
-      const guest = room.seats[1];
-      if (!guest) {
-        this.send(seat.socket, {
-          type: 'room:notice',
-          notice: { level: 'warning', message: 'Waiting for a Challenger to join.' },
-        });
-        return;
-      }
-      if (!guest.ready) {
-        this.send(seat.socket, {
-          type: 'room:notice',
-          notice: { level: 'warning', message: `${guest.nickname} is not ready yet.` },
-        });
-        return;
-      }
-      this.startMatch(room);
-      return;
-    }
-
-    if (msg.type === 'match:rematch') {
-      if (room.status !== 'finished') return;
-      if (!room.seats[0] || !room.seats[1]) {
-        this.send(seat.socket, {
-          type: 'room:notice',
-          notice: { level: 'warning', message: 'Opponent has already left the room.' },
-        });
-        return;
-      }
-      room.status = 'waiting';
-      room.match = null;
-      room.disconnectPause = null;
-      room.seats[0].ready = true;
-      room.seats[1].ready = false;
-      this.broadcastRoomState(room);
-      return;
-    }
-
-    if (msg.type === 'match:keep-waiting') {
-      if (
-        room.status === 'paused-disconnect' &&
-        room.disconnectPause &&
-        room.disconnectPause.disconnectedSeat !== seat.seat
-      ) {
-        room.disconnectPause.waitingExtended = true;
-        this.broadcastRoomState(room);
-      }
-      return;
-    }
-
-    if (msg.type === 'match:forfeit-claim') {
-      if (
-        room.status === 'paused-disconnect' &&
-        room.disconnectPause &&
-        room.disconnectPause.disconnectedSeat !== seat.seat &&
-        room.disconnectPause.canClaimForfeit &&
-        room.match
-      ) {
-        room.match.phase = 'victory';
-        room.match.winnerSeat = seat.seat;
-        room.match.winReason = 'forfeit';
-        room.match.drawingSeat = null;
-        room.match.reactingSeat = null;
-        room.match.activePreview = null;
-        room.match.pendingDeduction = null;
-        room.match.roundConcluded = null;
-        room.match.introState = null;
-        room.status = 'finished';
-        room.disconnectPause = null;
-        this.broadcastRoomState(room);
-      }
-      return;
-    }
-
-    if (!room.match || room.status !== 'in-match') return;
-    const match = room.match;
-
-    if (msg.type === 'match:skip-intro') {
-      if (match.phase !== 'intro' || !match.introState) return;
-      match.introState.skippedSeats.add(seat.seat);
-      if (match.introState.skippedSeats.size >= 2) {
-        this.finishIntroAndBeginTurn1(room);
-      } else {
-        this.broadcastRoomState(room);
-      }
-      return;
-    }
-
-    if (msg.type === 'match:draft-progress') {
-      if (match.drawingSeat !== seat.seat) return;
-      if (match.phase !== 'draw' && match.phase !== 'counter-draw') return;
-
-      const check = validateAndSanitizeStrokes(msg.strokes, {
-        allowEmpty: true,
-        checkKinematics: false,
-        allowStamps: (room.settings.stampMode ?? 'stamp') === 'stamp',
+    // Broadcast animated match-starting showcase to EVERY member in the room!
+    for (const m of room.members.values()) {
+      if (!m.socket) continue;
+      this.send(m.socket, {
+        type: 'room:match-starting',
+        pairing: { ...pairing },
+        snapshot: this.buildSnapshot(room, m.memberId),
       });
-      if (!check.ok) return;
-
-      const mode: MovementMode =
-        msg.movementMode === 'STATIONARY' ? 'STATIONARY' : 'PROJECTILE';
-      match.privateDraftStrokes = check.sanitizedStrokes;
-      match.privateDraftMode = mode;
-
-      // Throttle server-side stability evaluation for opponent's live Card-Back cracks
-      if (now - seat.lastDraftEvalAt < DRAFT_THROTTLE_MS && check.sanitizedStrokes.length > 0) {
-        return;
-      }
-      seat.lastDraftEvalAt = now;
-
-      let stabilityPercent = 0;
-      if (check.sanitizedStrokes.length > 0) {
-        const fp = fingerprintStrokes(check.sanitizedStrokes);
-        const raw =
-          match.lastDraftRecognized && match.lastDraftRecognized.fingerprint === fp
-            ? match.lastDraftRecognized.raw
-            : await serverGlyphRecognizer.readStrokes(check.sanitizedStrokes);
-        match.lastDraftRecognized = { fingerprint: fp, raw };
-        const ingested = ingestReading(raw);
-        const glyph = resolveGlyph(ingested, mode);
-        stabilityPercent = glyph.stability.totalPercent;
-      } else {
-        match.lastDraftRecognized = null;
-      }
-
-      const draft: OpponentDraftState = {
-        seat: seat.seat,
-        stabilityPercent,
-        hasInk: check.sanitizedStrokes.length > 0,
-        movementMode: mode,
-        strokeCount: check.sanitizedStrokes.length,
-      };
-      match.opponentDraft = draft;
-
-      // Broadcast ONLY stability/crack metadata — NEVER the raw strokes!
-      const opp = room.seats[seat.seat === 0 ? 1 : 0];
-      if (opp?.socket) {
-        this.send(opp.socket, { type: 'room:draft-update', draft });
-      }
-      return;
-    }
-
-    if (msg.type === 'match:release-preview') {
-      const preview = match.activePreview;
-      if (!preview) return;
-      if (seat.seat !== preview.casterSeat || msg.seq !== preview.seq) return;
-      if (now >= preview.unlockAt) {
-        this.releaseActivePreview(room, now);
-      }
-      return;
-    }
-
-    if (msg.type === 'match:deduction-choice') {
-      const ded = match.pendingDeduction;
-      if (match.phase !== 'timeout-deduction' || !ded) return;
-      if (seat.seat !== ded.seat || msg.seq !== ded.seq) return;
-      if (match.resolvingCast) return;
-      const choice: 'cast' | 'pass' = msg.choice === 'cast' ? 'cast' : 'pass';
-      await this.resolveDeductionChoice(room, seat, choice);
-      return;
-    }
-
-    if (msg.type === 'match:proceed-next-turn') {
-      const rc = match.roundConcluded;
-      if (match.phase !== 'round-concluded' || !rc) return;
-      if (match.activePreview) return;
-      if (seat.seat !== rc.nextPlayerSeat || msg.seq !== rc.seq) return;
-      this.beginNextTurn(room, rc.nextPlayerSeat);
-      return;
-    }
-
-    if (msg.type === 'match:phase-ready') {
-      if (match.activePreview) return;
-      const gate = match.phaseReadyGate;
-      if (
-        gate &&
-        gate.seat === seat.seat &&
-        gate.phase === msg.phase &&
-        msg.seq >= gate.seq
-      ) {
-        match.phaseReadyGate = null;
-        match.playbackHoldUntil = 0;
-        for (const s of room.seats) {
-          if (!s?.socket) continue;
-          this.send(s.socket, {
-            type: 'room:timer-sync',
-            phase: match.phase,
-            timerRemainingMs: match.timerRemainingMs,
-            timerTotalMs: match.timerTotalMs,
-            timerPaused: false,
-          });
-        }
-      }
-      return;
-    }
-
-    if (msg.type === 'match:submit-cast') {
-      if (match.drawingSeat !== seat.seat) return;
-      if (match.phase !== 'draw' && match.phase !== 'counter-draw') return;
-      if (match.resolvingCast || match.activePreview) return;
-      match.phaseReadyGate = null;
-      match.playbackHoldUntil = 0;
-      const mode: MovementMode =
-        msg.movementMode === 'STATIONARY' ? 'STATIONARY' : 'PROJECTILE';
-      await this.resolveSubmittedCast(room, seat, msg.strokes, mode, false);
-      return;
-    }
-
-    if (msg.type === 'match:reaction-choice') {
-      if (match.phase !== 'reaction-window' || match.reactingSeat !== seat.seat) return;
-      if (!match.pendingIncoming || match.activePreview) return;
-      match.phaseReadyGate = null;
-      match.playbackHoldUntil = 0;
-      if (msg.choice === 'counter') {
-        match.eventSeq += 1;
-        const totalMs = Math.max(6_000, room.settings.counterTimeSec * 1000);
-        match.phase = 'counter-draw';
-        match.drawingSeat = seat.seat;
-        match.reactingSeat = null;
-        match.timerTotalMs = totalMs;
-        match.timerRemainingMs = totalMs;
-        match.phaseReadyGate = {
-          seat: seat.seat,
-          phase: 'counter-draw',
-          seq: match.eventSeq,
-          safetyDeadline: Date.now() + 8_000,
-        };
-        match.privateDraftStrokes = [];
-        match.privateDraftMode = 'PROJECTILE';
-        match.lastDraftRecognized = null;
-        match.opponentDraft = {
-          seat: seat.seat,
-          stabilityPercent: 0,
-          hasInk: false,
-          movementMode: 'PROJECTILE',
-          strokeCount: 0,
-        };
-        this.broadcastRoomState(room);
-      } else {
-        this.resolveTakeHit(room);
-      }
     }
   }
 
-  private startMatch(room: InternalRoom): void {
-    const p0 = room.seats[0]!;
-    const p1 = room.seats[1]!;
-    const totalMs = room.settings.castTimeSec * 1000;
+  private launchPairedMatch(room: InternalRoom, pairing: InternalPairing): void {
+    const p0 = room.members.get(pairing.p0Id);
+    const p1 = room.members.get(pairing.p1Id);
 
-    room.status = 'in-match';
-    room.disconnectPause = null;
-    room.match = {
+    if (!p0 || !p1 || !p0.connected || !p1.connected) {
+      room.pairings.delete(pairing.pairingId);
+      if (p0 && p0.startingPairingId === pairing.pairingId) p0.startingPairingId = null;
+      if (p1 && p1.startingPairingId === pairing.pairingId) p1.startingPairingId = null;
+      this.broadcastRoomState(room);
+      return;
+    }
+
+    const matchSettings: LobbySettings = { ...room.settings };
+    const totalMs = matchSettings.castTimeSec * 1000;
+    const matchId = crypto.randomBytes(10).toString('hex');
+
+    const match: InternalMatch = {
+      matchId,
+      pairingId: pairing.pairingId,
+      participantIds: [p0.memberId, p1.memberId],
+      participantNames: [p0.nickname, p1.nickname],
+      status: 'in-match',
+      settings: matchSettings,
+      disconnectPause: null,
       phase: 'intro',
       turnNumber: 1,
       activePlayer: 0,
@@ -1255,8 +1468,8 @@ export class MultiplayerRoomManager {
       consecutiveWallCasts: 0,
       lastStunAppliedSec: 0,
       fighters: [
-        makeFighter(0, p0.nickname, room.settings.maxHp),
-        makeFighter(1, p1.nickname, room.settings.maxHp),
+        makeFighter(0, p0.nickname, matchSettings.maxHp),
+        makeFighter(1, p1.nickname, matchSettings.maxHp),
       ],
       pendingIncoming: null,
       opponentDraft: {
@@ -1275,12 +1488,551 @@ export class MultiplayerRoomManager {
       resolvingCast: false,
     };
 
+    pairing.phase = 'active';
+    pairing.matchId = matchId;
+    p0.startingPairingId = null;
+    p1.startingPairingId = null;
+    p0.activeMatchId = matchId;
+    p1.activeMatchId = matchId;
+    p0.ready = false;
+    p1.ready = false;
+
+    room.matches.set(matchId, match);
     this.broadcastRoomState(room);
   }
 
-  private finishIntroAndBeginTurn1(room: InternalRoom): void {
-    const match = room.match;
-    if (!match || match.phase !== 'intro') return;
+  private async handleWsMessage(
+    room: InternalRoom,
+    member: InternalMember,
+    msg: ClientWsMessage,
+  ): Promise<void> {
+    const now = Date.now();
+    member.lastPongAt = now;
+    room.lastActivityAt = now;
+
+    if (msg.type === 'ping') {
+      this.send(member.socket, { type: 'pong', serverTime: now });
+      return;
+    }
+
+    if (msg.type === 'lobby:leave') {
+      this.handleMemberLeaveRoom(room, member.memberId);
+      return;
+    }
+
+    if (msg.type === 'match:return-to-room') {
+      this.handleReturnToRoom(room, member);
+      return;
+    }
+
+    // ── Lobby-level actions (only when not currently inside an active match) ──
+    if (msg.type === 'lobby:update-settings') {
+      if (!member.isHost) return;
+      if (now - member.lastActionAt < 120) return;
+      member.lastActionAt = now;
+      const prevRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}`;
+      room.settings = normalizeSettings(room.settings, msg.settings, room.members.size);
+      const nextRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}`;
+      // If battle rules changed, unready idle lobby non-hosts so they review rules before accepting challenges
+      if (prevRulesKey !== nextRulesKey) {
+        for (const m of room.members.values()) {
+          if (!m.isHost && !m.activeMatchId && !m.startingPairingId) {
+            m.ready = false;
+          }
+        }
+        room.challenges.clear();
+      }
+      this.broadcastRoomState(room);
+      return;
+    }
+
+    if (msg.type === 'lobby:set-ready') {
+      if (member.activeMatchId || member.startingPairingId) return;
+      const nextReady = Boolean(msg.ready);
+      member.ready = nextReady;
+      // If member unreadies, cancel any pending challenges targeting them
+      if (!nextReady) {
+        for (const [cid, ch] of room.challenges.entries()) {
+          if (ch.targetId === member.memberId) {
+            room.challenges.delete(cid);
+            const challenger = room.members.get(ch.challengerId);
+            if (challenger?.socket) {
+              this.send(challenger.socket, {
+                type: 'room:notice',
+                notice: {
+                  level: 'info',
+                  message: `${member.nickname} is no longer ready — challenge cancelled.`,
+                },
+              });
+            }
+          }
+        }
+      }
+      this.broadcastRoomState(room);
+      return;
+    }
+
+    if (msg.type === 'lobby:challenge-member') {
+      if (member.activeMatchId || member.startingPairingId) return;
+      if (now - member.lastChallengeAt < 500) return;
+      const targetId = sanitizeId(msg.targetMemberId);
+      if (!targetId || targetId === member.memberId) return;
+
+      const target = room.members.get(targetId);
+      if (!target) {
+        this.send(member.socket, {
+          type: 'room:notice',
+          notice: { level: 'warning', message: 'That player is no longer in the room.' },
+        });
+        return;
+      }
+      if (!target.connected) {
+        this.send(member.socket, {
+          type: 'room:notice',
+          notice: { level: 'warning', message: `${target.nickname} is currently disconnected.` },
+        });
+        return;
+      }
+      if (target.activeMatchId || target.startingPairingId) {
+        this.send(member.socket, {
+          type: 'room:notice',
+          notice: { level: 'warning', message: `${target.nickname} is already in a battle.` },
+        });
+        return;
+      }
+      if (!target.ready) {
+        this.send(member.socket, {
+          type: 'room:notice',
+          notice: { level: 'warning', message: `${target.nickname} is not ready yet.` },
+        });
+        return;
+      }
+
+      // Check if target already sent an incoming challenge to this member -> auto-accept!
+      for (const ch of room.challenges.values()) {
+        if (ch.challengerId === targetId && ch.targetId === member.memberId) {
+          member.ready = true;
+          this.beginChallengePairing(room, target, member);
+          return;
+        }
+      }
+
+      // Replace any previous outgoing challenge from this challenger
+      for (const [cid, ch] of room.challenges.entries()) {
+        if (ch.challengerId === member.memberId) {
+          room.challenges.delete(cid);
+        }
+      }
+
+      // Challenging someone automatically marks the challenger ready
+      member.ready = true;
+      member.lastChallengeAt = now;
+
+      const challengeId = crypto.randomBytes(8).toString('hex');
+      const challenge: InternalChallenge = {
+        challengeId,
+        challengerId: member.memberId,
+        challengerName: member.nickname,
+        targetId: target.memberId,
+        targetName: target.nickname,
+        createdAt: now,
+        expiresAt: now + CHALLENGE_TTL_MS,
+      };
+      room.challenges.set(challengeId, challenge);
+
+      if (target.socket) {
+        this.send(target.socket, {
+          type: 'room:challenge-received',
+          challenge: { ...challenge },
+          snapshot: this.buildSnapshot(room, target.memberId),
+        });
+      }
+      // Update challenger + everyone else
+      for (const m of room.members.values()) {
+        if (!m.socket || m.memberId === target.memberId) continue;
+        this.send(m.socket, {
+          type: 'room:state',
+          snapshot: this.buildSnapshot(room, m.memberId),
+        });
+      }
+      return;
+    }
+
+    if (msg.type === 'lobby:cancel-challenge') {
+      let removed = false;
+      for (const [cid, ch] of room.challenges.entries()) {
+        if (
+          ch.challengerId === member.memberId &&
+          (!msg.challengeId || ch.challengeId === msg.challengeId)
+        ) {
+          room.challenges.delete(cid);
+          removed = true;
+        }
+      }
+      if (removed) {
+        this.broadcastRoomState(room);
+      }
+      return;
+    }
+
+    if (msg.type === 'lobby:respond-challenge') {
+      const challengeId = sanitizeId(msg.challengeId);
+      const challenge = room.challenges.get(challengeId);
+      if (!challenge || challenge.targetId !== member.memberId) return;
+
+      room.challenges.delete(challengeId);
+      const challenger = room.members.get(challenge.challengerId);
+
+      if (!msg.accept) {
+        if (challenger?.socket) {
+          this.send(challenger.socket, {
+            type: 'room:notice',
+            notice: {
+              level: 'info',
+              message: `${member.nickname} declined your duel challenge.`,
+            },
+          });
+        }
+        this.broadcastRoomState(room);
+        return;
+      }
+
+      // Accept challenge: verify both players are still available in lobby
+      if (
+        !challenger ||
+        !challenger.connected ||
+        challenger.activeMatchId ||
+        challenger.startingPairingId ||
+        member.activeMatchId ||
+        member.startingPairingId
+      ) {
+        this.send(member.socket, {
+          type: 'room:notice',
+          notice: {
+            level: 'warning',
+            message: 'That challenge is no longer available.',
+          },
+        });
+        this.broadcastRoomState(room);
+        return;
+      }
+
+      this.beginChallengePairing(room, challenger, member);
+      return;
+    }
+
+    if (msg.type === 'lobby:kick-member' || msg.type === 'lobby:kick-guest') {
+      if (!member.isHost) return;
+      let target: InternalMember | undefined;
+      if (msg.type === 'lobby:kick-member') {
+        const targetId = sanitizeId(msg.targetMemberId);
+        if (!targetId || targetId === member.memberId) return;
+        target = room.members.get(targetId);
+      } else {
+        for (const m of room.members.values()) {
+          if (m.memberId !== member.memberId) {
+            target = m;
+            break;
+          }
+        }
+      }
+      if (!target || target.memberId === member.memberId) return;
+      if (target.socket) {
+        this.send(target.socket, { type: 'room:kicked', reason: 'Removed by room host.' });
+      }
+      this.handleMemberLeaveRoom(room, target.memberId);
+      return;
+    }
+
+    if (msg.type === 'lobby:start-match') {
+      // Convenience fallback: in a 2-player room, Start Match challenges/pairs with the ready guest
+      if (member.activeMatchId || member.startingPairingId) return;
+      let readyOther: InternalMember | null = null;
+      for (const m of room.members.values()) {
+        if (
+          m.memberId !== member.memberId &&
+          m.connected &&
+          m.ready &&
+          !m.activeMatchId &&
+          !m.startingPairingId
+        ) {
+          readyOther = m;
+          break;
+        }
+      }
+      if (!readyOther) {
+        this.send(member.socket, {
+          type: 'room:notice',
+          notice: { level: 'warning', message: 'No ready challenger available right now.' },
+        });
+        return;
+      }
+      if (room.settings.maxPlayers === 2 && member.isHost) {
+        this.beginChallengePairing(room, member, readyOther);
+      } else {
+        // Send formal challenge to ready member
+        await this.handleWsMessage(room, member, {
+          type: 'lobby:challenge-member',
+          targetMemberId: readyOther.memberId,
+        });
+      }
+      return;
+    }
+
+    // ── Match-level actions (scoped to this member's active match) ──
+    const match = member.activeMatchId ? room.matches.get(member.activeMatchId) ?? null : null;
+    if (!match) return;
+    const mySeat = this.getMemberMatchSeat(match, member.memberId);
+    if (mySeat === null) return;
+    const oppSeat: 0 | 1 = mySeat === 0 ? 1 : 0;
+    const oppMember = room.members.get(match.participantIds[oppSeat]) ?? null;
+
+    if (msg.type === 'match:rematch') {
+      if (match.status !== 'finished') return;
+      if (!oppMember || !oppMember.connected) {
+        this.send(member.socket, {
+          type: 'room:notice',
+          notice: { level: 'warning', message: 'Opponent is no longer connected.' },
+        });
+        return;
+      }
+      if (oppMember.activeMatchId !== match.matchId) {
+        this.send(member.socket, {
+          type: 'room:notice',
+          notice: {
+            level: 'info',
+            message: `${oppMember.nickname} already returned to the room — head back to the room to challenge them again!`,
+          },
+        });
+        return;
+      }
+      // Restart a fresh match directly for these two duelists
+      const oldPairingId = match.pairingId;
+      room.matches.delete(match.matchId);
+      room.pairings.delete(oldPairingId);
+      const p0 = room.members.get(match.participantIds[0])!;
+      const p1 = room.members.get(match.participantIds[1])!;
+      const newPairingId = crypto.randomBytes(8).toString('hex');
+      const newPairing: InternalPairing = {
+        pairingId: newPairingId,
+        matchId: null,
+        phase: 'active',
+        p0Id: p0.memberId,
+        p0Name: p0.nickname,
+        p1Id: p1.memberId,
+        p1Name: p1.nickname,
+        createdAt: now,
+        startsAt: now,
+      };
+      room.pairings.set(newPairingId, newPairing);
+      this.launchPairedMatch(room, newPairing);
+      return;
+    }
+
+    if (msg.type === 'match:keep-waiting') {
+      if (
+        match.status === 'paused-disconnect' &&
+        match.disconnectPause &&
+        match.disconnectPause.disconnectedSeat !== mySeat
+      ) {
+        match.disconnectPause.waitingExtended = true;
+        this.broadcastMatchState(room, match);
+      }
+      return;
+    }
+
+    if (msg.type === 'match:forfeit-claim') {
+      if (
+        match.status === 'paused-disconnect' &&
+        match.disconnectPause &&
+        match.disconnectPause.disconnectedSeat !== mySeat &&
+        match.disconnectPause.canClaimForfeit
+      ) {
+        match.phase = 'victory';
+        match.winnerSeat = mySeat;
+        match.winReason = 'forfeit';
+        match.drawingSeat = null;
+        match.reactingSeat = null;
+        match.activePreview = null;
+        match.pendingDeduction = null;
+        match.roundConcluded = null;
+        match.introState = null;
+        match.status = 'finished';
+        match.disconnectPause = null;
+        room.pairings.delete(match.pairingId);
+        this.broadcastRoomState(room);
+      }
+      return;
+    }
+
+    if (match.status !== 'in-match') return;
+
+    if (msg.type === 'match:skip-intro') {
+      if (match.phase !== 'intro' || !match.introState) return;
+      match.introState.skippedSeats.add(mySeat);
+      if (match.introState.skippedSeats.size >= 2) {
+        this.finishIntroAndBeginTurn1(room, match);
+      } else {
+        this.broadcastMatchState(room, match);
+      }
+      return;
+    }
+
+    if (msg.type === 'match:draft-progress') {
+      if (match.drawingSeat !== mySeat) return;
+      if (match.phase !== 'draw' && match.phase !== 'counter-draw') return;
+
+      const check = validateAndSanitizeStrokes(msg.strokes, {
+        allowEmpty: true,
+        checkKinematics: false,
+        allowStamps: (match.settings.stampMode ?? 'stamp') === 'stamp',
+      });
+      if (!check.ok) return;
+
+      const mode: MovementMode =
+        msg.movementMode === 'STATIONARY' ? 'STATIONARY' : 'PROJECTILE';
+      match.privateDraftStrokes = check.sanitizedStrokes;
+      match.privateDraftMode = mode;
+
+      if (now - member.lastDraftEvalAt < DRAFT_THROTTLE_MS && check.sanitizedStrokes.length > 0) {
+        return;
+      }
+      member.lastDraftEvalAt = now;
+
+      let stabilityPercent = 0;
+      if (check.sanitizedStrokes.length > 0) {
+        const fp = fingerprintStrokes(check.sanitizedStrokes);
+        const raw =
+          match.lastDraftRecognized && match.lastDraftRecognized.fingerprint === fp
+            ? match.lastDraftRecognized.raw
+            : await serverGlyphRecognizer.readStrokes(check.sanitizedStrokes);
+        match.lastDraftRecognized = { fingerprint: fp, raw };
+        const ingested = ingestReading(raw);
+        const glyph = resolveGlyph(ingested, mode);
+        stabilityPercent = glyph.stability.totalPercent;
+      } else {
+        match.lastDraftRecognized = null;
+      }
+
+      const draft: OpponentDraftState = {
+        seat: mySeat,
+        stabilityPercent,
+        hasInk: check.sanitizedStrokes.length > 0,
+        movementMode: mode,
+        strokeCount: check.sanitizedStrokes.length,
+      };
+      match.opponentDraft = draft;
+
+      if (oppMember?.socket && oppMember.activeMatchId === match.matchId) {
+        this.send(oppMember.socket, { type: 'room:draft-update', draft });
+      }
+      return;
+    }
+
+    if (msg.type === 'match:release-preview') {
+      const preview = match.activePreview;
+      if (!preview) return;
+      if (mySeat !== preview.casterSeat || msg.seq !== preview.seq) return;
+      if (now >= preview.unlockAt) {
+        this.releaseActivePreview(room, match, now);
+      }
+      return;
+    }
+
+    if (msg.type === 'match:deduction-choice') {
+      const ded = match.pendingDeduction;
+      if (match.phase !== 'timeout-deduction' || !ded) return;
+      if (mySeat !== ded.seat || msg.seq !== ded.seq) return;
+      if (match.resolvingCast) return;
+      const choice: 'cast' | 'pass' = msg.choice === 'cast' ? 'cast' : 'pass';
+      await this.resolveDeductionChoice(room, match, member, mySeat, choice);
+      return;
+    }
+
+    if (msg.type === 'match:proceed-next-turn') {
+      const rc = match.roundConcluded;
+      if (match.phase !== 'round-concluded' || !rc) return;
+      if (match.activePreview) return;
+      if (mySeat !== rc.nextPlayerSeat || msg.seq !== rc.seq) return;
+      this.beginNextTurn(room, match, rc.nextPlayerSeat);
+      return;
+    }
+
+    if (msg.type === 'match:phase-ready') {
+      if (match.activePreview) return;
+      const gate = match.phaseReadyGate;
+      if (
+        gate &&
+        gate.seat === mySeat &&
+        gate.phase === msg.phase &&
+        msg.seq >= gate.seq
+      ) {
+        match.phaseReadyGate = null;
+        match.playbackHoldUntil = 0;
+        for (const p of this.getMatchParticipants(room, match)) {
+          if (!p.member.socket) continue;
+          this.send(p.member.socket, {
+            type: 'room:timer-sync',
+            phase: match.phase,
+            timerRemainingMs: match.timerRemainingMs,
+            timerTotalMs: match.timerTotalMs,
+            timerPaused: false,
+          });
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'match:submit-cast') {
+      if (match.drawingSeat !== mySeat) return;
+      if (match.phase !== 'draw' && match.phase !== 'counter-draw') return;
+      if (match.resolvingCast || match.activePreview) return;
+      match.phaseReadyGate = null;
+      match.playbackHoldUntil = 0;
+      const mode: MovementMode =
+        msg.movementMode === 'STATIONARY' ? 'STATIONARY' : 'PROJECTILE';
+      await this.resolveSubmittedCast(room, match, member, mySeat, msg.strokes, mode, false);
+      return;
+    }
+
+    if (msg.type === 'match:reaction-choice') {
+      if (match.phase !== 'reaction-window' || match.reactingSeat !== mySeat) return;
+      if (!match.pendingIncoming || match.activePreview) return;
+      match.phaseReadyGate = null;
+      match.playbackHoldUntil = 0;
+      if (msg.choice === 'counter') {
+        match.eventSeq += 1;
+        const totalMs = Math.max(6_000, match.settings.counterTimeSec * 1000);
+        match.phase = 'counter-draw';
+        match.drawingSeat = mySeat;
+        match.reactingSeat = null;
+        match.timerTotalMs = totalMs;
+        match.timerRemainingMs = totalMs;
+        match.phaseReadyGate = {
+          seat: mySeat,
+          phase: 'counter-draw',
+          seq: match.eventSeq,
+          safetyDeadline: Date.now() + 8_000,
+        };
+        match.privateDraftStrokes = [];
+        match.privateDraftMode = 'PROJECTILE';
+        match.lastDraftRecognized = null;
+        match.opponentDraft = {
+          seat: mySeat,
+          stabilityPercent: 0,
+          hasInk: false,
+          movementMode: 'PROJECTILE',
+          strokeCount: 0,
+        };
+        this.broadcastMatchState(room, match);
+      } else {
+        this.resolveTakeHit(room, match);
+      }
+    }
+  }
+
+  private finishIntroAndBeginTurn1(room: InternalRoom, match: InternalMatch): void {
+    if (match.phase !== 'intro') return;
     match.introState = null;
     match.phase = 'draw';
     match.drawingSeat = 0;
@@ -1292,21 +2044,20 @@ export class MultiplayerRoomManager {
       seq: match.eventSeq,
       safetyDeadline: Date.now() + 8_000,
     };
-    this.broadcastRoomState(room);
+    this.broadcastMatchState(room, match);
   }
 
-  private releaseActivePreview(room: InternalRoom, now: number): void {
-    const match = room.match;
-    if (!match || !match.activePreview) return;
+  private releaseActivePreview(room: InternalRoom, match: InternalMatch, now: number): void {
+    if (!match.activePreview) return;
     const preview = match.activePreview;
     match.activePreview = null;
     if (match.phaseReadyGate) {
       match.phaseReadyGate.safetyDeadline = now + 20_000;
     }
-    for (const s of room.seats) {
-      if (!s?.socket) continue;
-      const snap = this.buildSnapshot(room, s.seat);
-      this.send(s.socket, {
+    for (const p of this.getMatchParticipants(room, match)) {
+      if (!p.member.socket) continue;
+      const snap = this.buildSnapshot(room, p.member.memberId);
+      this.send(p.member.socket, {
         type: 'match:preview-released',
         seq: preview.seq,
         event: {
@@ -1320,14 +2071,11 @@ export class MultiplayerRoomManager {
 
   private concludeRound(
     room: InternalRoom,
+    match: InternalMatch,
     nextActive: 0 | 1,
     summaryTitle: string,
     summaryDetail: string,
   ): void {
-    const match = room.match;
-    if (!match) return;
-
-    // Check KO victory first
     if (match.fighters[0].hp <= 0 || match.fighters[1].hp <= 0) {
       match.phase = 'victory';
       match.winnerSeat = match.fighters[0].hp <= 0 ? 1 : 0;
@@ -1338,7 +2086,8 @@ export class MultiplayerRoomManager {
       match.pendingDeduction = null;
       match.roundConcluded = null;
       match.phaseReadyGate = null;
-      room.status = 'finished';
+      match.status = 'finished';
+      room.pairings.delete(match.pairingId);
       return;
     }
 
@@ -1358,11 +2107,7 @@ export class MultiplayerRoomManager {
     };
   }
 
-  private beginNextTurn(room: InternalRoom, nextActive: 0 | 1): void {
-    const match = room.match;
-    if (!match) return;
-
-    // Tick down standing wall duration on the player whose turn is starting
+  private beginNextTurn(room: InternalRoom, match: InternalMatch, nextActive: 0 | 1): void {
     const nextFighter = match.fighters[nextActive];
     if (nextFighter.standingWall) {
       nextFighter.standingWall.turnsLeft -= 1;
@@ -1371,11 +2116,10 @@ export class MultiplayerRoomManager {
       }
     }
 
-    // Apply any accumulated stun penalty to next player's cast timer (min 6s online)
     const stunDeduction = nextFighter.stunSec;
     nextFighter.stunSec = 0;
-    const effectiveSec = Math.max(MIN_STUNNED_TURN_SEC, room.settings.castTimeSec - stunDeduction);
-    const actualStunApplied = Math.max(0, room.settings.castTimeSec - effectiveSec);
+    const effectiveSec = Math.max(MIN_STUNNED_TURN_SEC, match.settings.castTimeSec - stunDeduction);
+    const actualStunApplied = Math.max(0, match.settings.castTimeSec - effectiveSec);
     const totalMs = Math.round(effectiveSec * 1000);
 
     match.eventSeq += 1;
@@ -1408,16 +2152,17 @@ export class MultiplayerRoomManager {
       strokeCount: 0,
     };
 
-    this.broadcastRoomState(room);
+    this.broadcastMatchState(room, match);
   }
 
   private async resolveDeductionChoice(
     room: InternalRoom,
-    seat: InternalSeat,
+    match: InternalMatch,
+    member: InternalMember,
+    seatIdx: 0 | 1,
     choice: 'cast' | 'pass',
   ): Promise<void> {
-    const match = room.match;
-    if (!match || !match.pendingDeduction) return;
+    if (!match.pendingDeduction) return;
     const ded = match.pendingDeduction;
     match.pendingDeduction = null;
 
@@ -1431,7 +2176,9 @@ export class MultiplayerRoomManager {
       try {
         await this.executeSolidCast(
           room,
-          seat,
+          match,
+          member,
+          seatIdx,
           ded.salvagedGlyph,
           ded.prunedStrokes,
           ded.movementMode,
@@ -1440,19 +2187,19 @@ export class MultiplayerRoomManager {
           ded.salvageNote,
         );
       } finally {
-        if (room.match) room.match.resolvingCast = false;
+        match.resolvingCast = false;
       }
       return;
     }
 
-    // Player forfeited / yielded or no valid Effector sigil remained
-    const oppSeat: 0 | 1 = seat.seat === 0 ? 1 : 0;
+    const oppSeat: 0 | 1 = seatIdx === 0 ? 1 : 0;
     if (ded.isCounterMode && match.pendingIncoming) {
       this.resolveTakeHit(
         room,
+        match,
         ded.salvagedSolid
-          ? `${seat.nickname} yielded counter after time expired.`
-          : `${seat.nickname}'s counter timed out with no valid Effector sigil.`,
+          ? `${member.nickname} yielded counter after time expired.`
+          : `${member.nickname}'s counter timed out with no valid Effector sigil.`,
       );
       return;
     }
@@ -1460,51 +2207,49 @@ export class MultiplayerRoomManager {
     match.eventSeq += 1;
     const forfeitSeq = match.eventSeq;
     const detail = ded.salvagedSolid
-      ? `${seat.nickname} forfeited the turn after time expired.`
-      : `${seat.nickname} ran out of time without a valid Effector sigil — round forfeited.`;
-    this.concludeRound(room, oppSeat, 'ROUND FORFEITED', detail);
-    this.broadcastRoomState(room);
+      ? `${member.nickname} forfeited the turn after time expired.`
+      : `${member.nickname} ran out of time without a valid Effector sigil — round forfeited.`;
+    this.concludeRound(room, match, oppSeat, 'ROUND FORFEITED', detail);
+    this.broadcastMatchState(room, match);
     setTimeout(() => {
       if (
-        room.match &&
-        room.match.phase === 'round-concluded' &&
-        room.match.roundConcluded?.seq === forfeitSeq
+        room.matches.get(match.matchId) === match &&
+        match.phase === 'round-concluded' &&
+        match.roundConcluded?.seq === forfeitSeq
       ) {
-        this.beginNextTurn(room, oppSeat);
-        this.broadcastRoomState(room);
+        this.beginNextTurn(room, match, oppSeat);
       }
     }, 2450);
   }
 
   private async resolveSubmittedCast(
     room: InternalRoom,
-    seat: InternalSeat,
+    match: InternalMatch,
+    member: InternalMember,
+    casterSeat: 0 | 1,
     rawStrokes: unknown,
     movementMode: MovementMode,
     timedOut: boolean,
   ): Promise<void> {
-    const match = room.match;
-    if (!match) return;
     match.resolvingCast = true;
 
     try {
       const check = validateAndSanitizeStrokes(rawStrokes, {
         allowEmpty: true,
         checkKinematics: !timedOut,
-        allowStamps: (room.settings.stampMode ?? 'stamp') === 'stamp',
+        allowStamps: (match.settings.stampMode ?? 'stamp') === 'stamp',
       });
 
       const isCounter = match.phase === 'counter-draw';
-      const casterSeat = seat.seat;
       const oppSeat: 0 | 1 = casterSeat === 0 ? 1 : 0;
 
       if (!check.ok) {
         const errMsg = check.reason ?? 'Cast rejected by anti-cheat.';
-        this.send(seat.socket, {
+        this.send(member.socket, {
           type: 'match:cast-rejected',
           message: errMsg,
         });
-        this.send(seat.socket, {
+        this.send(member.socket, {
           type: 'room:notice',
           notice: { level: 'error', message: errMsg },
         });
@@ -1522,23 +2267,21 @@ export class MultiplayerRoomManager {
       const ingested = ingestReading(raw);
       const glyph = resolveGlyph(ingested, movementMode);
 
-      // If non-timeout manual cast is not solid, tell the caster without ending their turn
       if (!timedOut && (!glyph.solid || !glyph.element)) {
         const msg =
           glyph.blockingErrors[0]?.userMessage ??
           'Glyph is not solid yet — fix blocking errors before casting.';
-        this.send(seat.socket, {
+        this.send(member.socket, {
           type: 'match:cast-rejected',
           message: msg,
         });
-        this.send(seat.socket, {
+        this.send(member.socket, {
           type: 'room:notice',
           notice: { level: 'warning', message: msg },
         });
         return;
       }
 
-      // Timeout with non-solid glyph -> if salvageable, pause on deduction modal; if no valid glyph, immediately forfeit & trigger Clash-style forfeit->draw callout!
       if (timedOut && (!glyph.solid || !glyph.element)) {
         const salvage = salvageGlyphOnTimeout(ingested, movementMode);
         let prunedStrokes = strokes;
@@ -1551,23 +2294,23 @@ export class MultiplayerRoomManager {
           if (isCounter && match.pendingIncoming) {
             this.resolveTakeHit(
               room,
-              `${seat.nickname}'s counter timed out with no valid Effector sigil.`,
+              match,
+              `${member.nickname}'s counter timed out with no valid Effector sigil.`,
             );
             return;
           }
           match.eventSeq += 1;
           const forfeitSeq = match.eventSeq;
-          const detail = `${seat.nickname} ran out of time without a valid Effector sigil — turn forfeited.`;
-          this.concludeRound(room, oppSeat, 'ROUND FORFEITED', detail);
-          this.broadcastRoomState(room);
+          const detail = `${member.nickname} ran out of time without a valid Effector sigil — turn forfeited.`;
+          this.concludeRound(room, match, oppSeat, 'ROUND FORFEITED', detail);
+          this.broadcastMatchState(room, match);
           setTimeout(() => {
             if (
-              room.match &&
-              room.match.phase === 'round-concluded' &&
-              room.match.roundConcluded?.seq === forfeitSeq
+              room.matches.get(match.matchId) === match &&
+              match.phase === 'round-concluded' &&
+              match.roundConcluded?.seq === forfeitSeq
             ) {
-              this.beginNextTurn(room, oppSeat);
-              this.broadcastRoomState(room);
+              this.beginNextTurn(room, match, oppSeat);
             }
           }, 2450);
           return;
@@ -1589,7 +2332,7 @@ export class MultiplayerRoomManager {
         match.pendingDeduction = {
           seq,
           seat: casterSeat,
-          playerName: seat.nickname,
+          playerName: member.nickname,
           opponentName: match.fighters[oppSeat].name,
           isCounterMode: isCounter,
           incomingSpellName: isCounter ? match.pendingIncoming?.contender.spellName : undefined,
@@ -1606,13 +2349,15 @@ export class MultiplayerRoomManager {
           autoResolveTotalMs: DEDUCTION_AUTO_RESOLVE_MS,
           lastBroadcastSec: Math.ceil(DEDUCTION_AUTO_RESOLVE_MS / 1000),
         };
-        this.broadcastRoomState(room);
+        this.broadcastMatchState(room, match);
         return;
       }
 
       await this.executeSolidCast(
         room,
-        seat,
+        match,
+        member,
+        casterSeat,
         glyph,
         strokes,
         movementMode,
@@ -1621,15 +2366,15 @@ export class MultiplayerRoomManager {
         null,
       );
     } finally {
-      if (room.match) {
-        room.match.resolvingCast = false;
-      }
+      match.resolvingCast = false;
     }
   }
 
   private async executeSolidCast(
     room: InternalRoom,
-    seat: InternalSeat,
+    match: InternalMatch,
+    member: InternalMember,
+    casterSeat: 0 | 1,
     glyph: ResolvedGlyph,
     strokes: Stroke[],
     movementMode: MovementMode,
@@ -1637,17 +2382,14 @@ export class MultiplayerRoomManager {
     timedOut: boolean,
     salvageNote: string | null,
   ): Promise<void> {
-    const match = room.match;
-    if (!match || !glyph.solid || !glyph.element) return;
+    if (!glyph.solid || !glyph.element) return;
 
-    const casterSeat = seat.seat;
     const oppSeat: 0 | 1 = casterSeat === 0 ? 1 : 0;
 
     match.eventSeq += 1;
     const seq = match.eventSeq;
     const spellTitle = buildSpellTitle(glyph);
 
-    // Server-authoritative cryptographic stability roll (0.0 .. 100.0)
     const requiredStability = glyph.stability.totalPercent;
     const roll = crypto.randomInt(1001) / 10;
     const succeeded = roll <= requiredStability;
@@ -1671,15 +2413,12 @@ export class MultiplayerRoomManager {
             turnsLeft: 2,
             contender: inc,
           };
-          directDamageToSeat = null;
-          directDamageAmount = 0;
-          directElement = null;
-          directStunSec = 0;
           this.concludeRound(
             room,
+            match,
             casterSeat,
             'COUNTER SHATTERED · GUARD STOOD!',
-            `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), so ${inc.spellName} stood unopposed!`,
+            `${member.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), so ${inc.spellName} stood unopposed!`,
           );
         } else {
           const defender = match.fighters[casterSeat];
@@ -1699,7 +2438,7 @@ export class MultiplayerRoomManager {
               defender.hp = Math.max(0, defender.hp - dmg);
               stun = computeElementStunPenaltySec(inc.element, inc.stage1Blueprint.lifetimeTicks, {
                 boosted: clash.powerSurgeApplied,
-                castTimeSec: room.settings.castTimeSec,
+                castTimeSec: match.settings.castTimeSec,
               });
               if (stun > 0) defender.stunSec += stun;
             }
@@ -1707,7 +2446,7 @@ export class MultiplayerRoomManager {
             dmg = Math.max(1, Math.round(inc.hitDamage));
             defender.hp = Math.max(0, defender.hp - dmg);
             stun = computeElementStunPenaltySec(inc.element, inc.stage1Blueprint.lifetimeTicks, {
-              castTimeSec: room.settings.castTimeSec,
+              castTimeSec: match.settings.castTimeSec,
             });
             if (stun > 0) defender.stunSec += stun;
           }
@@ -1717,28 +2456,30 @@ export class MultiplayerRoomManager {
           directStunSec = stun;
           this.concludeRound(
             room,
+            match,
             casterSeat,
             blockedByWall ? 'COUNTER SHATTERED · WALL HELD!' : 'COUNTER SHATTERED!',
             blockedByWall
-              ? `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), but their standing wall blocked ${inc.spellName} and shattered.`
+              ? `${member.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), but their standing wall blocked ${inc.spellName} and shattered.`
               : clash
-                ? `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), ${inc.spellName} breached their standing wall and dealt ${dmg} DMG!`
-                : `${seat.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%) and ${inc.spellName} dealt ${dmg} DMG!`,
+                ? `${member.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%), ${inc.spellName} breached their standing wall and dealt ${dmg} DMG!`
+                : `${member.nickname}'s counter shattered (${roll.toFixed(1)}% > ${requiredStability}%) and ${inc.spellName} dealt ${dmg} DMG!`,
           );
         }
       } else {
         this.concludeRound(
           room,
+          match,
           oppSeat,
           'CARD SHATTERED!',
-          `${seat.nickname}'s ${spellTitle} shattered on cast (rolled ${roll.toFixed(1)}% > ${requiredStability}% stability).`,
+          `${member.nickname}'s ${spellTitle} shattered on cast (rolled ${roll.toFixed(1)}% > ${requiredStability}% stability).`,
         );
       }
 
-      this.broadcastCastReveal(room, {
+      this.broadcastCastReveal(room, match, {
         seq,
         casterSeat,
-        casterName: seat.nickname,
+        casterName: member.nickname,
         isCounter,
         strokes,
         movementMode,
@@ -1765,19 +2506,21 @@ export class MultiplayerRoomManager {
         backlashSeat: null,
         backlashAmount: 0,
         opensReactionWindow: false,
-        snapshot: this.buildSnapshot(room, casterSeat),
+        snapshot: this.buildSnapshot(room, member.memberId),
       });
+      if (match.status === 'finished') {
+        this.broadcastLobbyOnlyState(room, new Set(match.participantIds));
+      }
       return;
     }
 
-    // Cast succeeded — assemble authoritative Phenomenon & Contender
     const basis = createSideViewBasis(casterSeat === 0 ? 1 : -1);
     const casterOrigin = { x: casterSeat === 0 ? 180 : 720, y: 240, z: 0 };
     const targetOrigin = { x: casterSeat === 0 ? 720 : 180, y: 240, z: 0 };
     const assembly = assemblePhenomenon(glyph, casterOrigin, targetOrigin, basis);
     if (!assembly) return;
 
-    const contender = buildClashContender(casterSeat, seat.nickname, glyph, assembly);
+    const contender = buildClashContender(casterSeat, member.nickname, glyph, assembly);
     const casterFighter = match.fighters[casterSeat];
     const oppFighter = match.fighters[oppSeat];
     const nowMs = Date.now();
@@ -1788,7 +2531,7 @@ export class MultiplayerRoomManager {
     ): Omit<OnlineActivePreviewState, 'lockRemainingMs' | 'lockTotalMs' | 'unlocked'> => ({
       seq,
       casterSeat,
-      casterName: seat.nickname,
+      casterName: member.nickname,
       opponentName: oppFighter.name,
       isCounter: counterFlag,
       spellName: c.spellName,
@@ -1812,14 +2555,13 @@ export class MultiplayerRoomManager {
     if (isCounter && match.pendingIncoming) {
       const incoming = match.pendingIncoming.contender;
       const clash = resolvePhenomenonClash(incoming, contender);
-      const res = this.applyClashOutcome(room, incoming, contender, clash);
-      // After a counter exchange, the defender (casterSeat) gets the Proceed button for their turn
-      this.concludeRound(room, casterSeat, clash.headline, clash.detailLine);
+      const res = this.applyClashOutcome(match, incoming, contender, clash);
+      this.concludeRound(room, match, casterSeat, clash.headline, clash.detailLine);
 
       const revealBase: CastRevealEvent = {
         seq,
         casterSeat,
-        casterName: seat.nickname,
+        casterName: member.nickname,
         isCounter: true,
         strokes,
         movementMode,
@@ -1847,7 +2589,7 @@ export class MultiplayerRoomManager {
         backlashAmount: res.backlashAmount,
         opensReactionWindow: false,
         previewLockMs: PREVIEW_LOCK_MS,
-        snapshot: this.buildSnapshot(room, casterSeat),
+        snapshot: this.buildSnapshot(room, member.memberId),
       };
 
       match.activePreview = {
@@ -1862,7 +2604,10 @@ export class MultiplayerRoomManager {
         revealEventBase: revealBase,
       };
 
-      this.broadcastCastReveal(room, revealBase);
+      this.broadcastCastReveal(room, match, revealBase);
+      if (match.status === 'finished') {
+        this.broadcastLobbyOnlyState(room, new Set(match.participantIds));
+      }
       return;
     }
 
@@ -1873,11 +2618,10 @@ export class MultiplayerRoomManager {
         currentWallStreak: casterFighter.wallStreak,
         currentGlobalWallCasts: match.consecutiveWallCasts,
         contender,
-        castTimeSec: room.settings.castTimeSec,
+        castTimeSec: match.settings.castTimeSec,
       });
       match.consecutiveWallCasts = wallPolicy.nextGlobalWallCasts;
 
-      // Anti-Stall Overload Backlash: 3rd personal wall or 4th match-wide wall shatters ALL barriers & skips reaction window
       if (wallPolicy.wallOverloadTriggered) {
         match.fighters[0].standingWall = null;
         match.fighters[0].wallStreak = 0;
@@ -1888,15 +2632,16 @@ export class MultiplayerRoomManager {
 
         this.concludeRound(
           room,
+          match,
           oppSeat,
           'WALL OVERLOAD!',
-          `${seat.nickname}'s wall streak overloaded! All barriers shatter (-${wallPolicy.overloadDamage} HP · -${wallPolicy.overloadStunSec}s Stun).`,
+          `${member.nickname}'s wall streak overloaded! All barriers shatter (-${wallPolicy.overloadDamage} HP · -${wallPolicy.overloadStunSec}s Stun).`,
         );
 
-        this.broadcastCastReveal(room, {
+        this.broadcastCastReveal(room, match, {
           seq,
           casterSeat,
-          casterName: seat.nickname,
+          casterName: member.nickname,
           isCounter: false,
           strokes,
           movementMode,
@@ -1923,21 +2668,23 @@ export class MultiplayerRoomManager {
           backlashSeat: casterSeat,
           backlashAmount: wallPolicy.overloadDamage,
           opensReactionWindow: false,
-          snapshot: this.buildSnapshot(room, casterSeat),
+          snapshot: this.buildSnapshot(room, member.memberId),
         });
+        if (match.status === 'finished') {
+          this.broadcastLobbyOnlyState(room, new Set(match.participantIds));
+        }
         return;
       }
 
-      // Normal Stationary Wall: update streak & open Defender Reaction Window BEFORE erecting standing wall!
       casterFighter.wallStreak = wallPolicy.nextWallStreak;
       const wallContender = wallPolicy.adjustedContender;
 
       match.pendingIncoming = {
         attackerId: casterSeat,
         contender: wallContender,
-        castTimeSec: room.settings.castTimeSec,
+        castTimeSec: match.settings.castTimeSec,
       };
-      const reactMs = room.settings.reactionWindowSec * 1000;
+      const reactMs = match.settings.reactionWindowSec * 1000;
       match.phase = 'reaction-window';
       match.drawingSeat = null;
       match.reactingSeat = oppSeat;
@@ -1957,7 +2704,7 @@ export class MultiplayerRoomManager {
       const revealBase: CastRevealEvent = {
         seq,
         casterSeat,
-        casterName: seat.nickname,
+        casterName: member.nickname,
         isCounter: false,
         strokes,
         movementMode,
@@ -1985,7 +2732,7 @@ export class MultiplayerRoomManager {
         backlashAmount: 0,
         opensReactionWindow: true,
         previewLockMs: PREVIEW_LOCK_MS,
-        snapshot: this.buildSnapshot(room, casterSeat),
+        snapshot: this.buildSnapshot(room, member.memberId),
       };
 
       match.activePreview = {
@@ -2000,7 +2747,7 @@ export class MultiplayerRoomManager {
         revealEventBase: revealBase,
       };
 
-      this.broadcastCastReveal(room, revealBase);
+      this.broadcastCastReveal(room, match, revealBase);
       return;
     }
 
@@ -2008,13 +2755,12 @@ export class MultiplayerRoomManager {
     casterFighter.wallStreak = 0;
     match.consecutiveWallCasts = 0;
 
-    // Projectile ALWAYS opens the Defender Reaction Window after 3D card flip & synchronized 10s preview!
     match.pendingIncoming = {
       attackerId: casterSeat,
       contender,
-      castTimeSec: room.settings.castTimeSec,
+      castTimeSec: match.settings.castTimeSec,
     };
-    const reactMs = room.settings.reactionWindowSec * 1000;
+    const reactMs = match.settings.reactionWindowSec * 1000;
     match.phase = 'reaction-window';
     match.drawingSeat = null;
     match.reactingSeat = oppSeat;
@@ -2034,7 +2780,7 @@ export class MultiplayerRoomManager {
     const revealBase: CastRevealEvent = {
       seq,
       casterSeat,
-      casterName: seat.nickname,
+      casterName: member.nickname,
       isCounter: false,
       strokes,
       movementMode,
@@ -2062,7 +2808,7 @@ export class MultiplayerRoomManager {
       backlashAmount: 0,
       opensReactionWindow: true,
       previewLockMs: PREVIEW_LOCK_MS,
-      snapshot: this.buildSnapshot(room, casterSeat),
+      snapshot: this.buildSnapshot(room, member.memberId),
     };
 
     match.activePreview = {
@@ -2077,12 +2823,11 @@ export class MultiplayerRoomManager {
       revealEventBase: revealBase,
     };
 
-    this.broadcastCastReveal(room, revealBase);
+    this.broadcastCastReveal(room, match, revealBase);
   }
 
-  private resolveTakeHit(room: InternalRoom, reasonNote?: string): void {
-    const match = room.match;
-    if (!match || !match.pendingIncoming) return;
+  private resolveTakeHit(room: InternalRoom, match: InternalMatch, reasonNote?: string): void {
+    if (!match.pendingIncoming) return;
     const incoming = match.pendingIncoming.contender;
     const attackerSeat = match.pendingIncoming.attackerId;
     const defenderSeat: 0 | 1 = attackerSeat === 0 ? 1 : 0;
@@ -2091,7 +2836,6 @@ export class MultiplayerRoomManager {
     match.eventSeq += 1;
     const seq = match.eventSeq;
 
-    // Stationary Wall unopposed ("Let Guard Stand" or reaction timer expired) -> erect standing wall!
     if (incoming.mode === 'STATIONARY') {
       match.fighters[attackerSeat].standingWall = {
         element: incoming.element,
@@ -2106,12 +2850,13 @@ export class MultiplayerRoomManager {
       const baseDetail = `${match.fighters[attackerSeat].name} raised a standing Stationary Guard (PWR ${incoming.baseClashPower} ×1.35).`;
       this.concludeRound(
         room,
+        match,
         defenderSeat,
         summaryTitle,
         reasonNote ? `${reasonNote} ${baseDetail}` : baseDetail,
       );
-      for (const s of room.seats) {
-        if (!s?.socket) continue;
+      for (const p of this.getMatchParticipants(room, match)) {
+        if (!p.member.socket) continue;
         const ev: DirectHitEvent = {
           seq,
           attackerSeat,
@@ -2122,9 +2867,9 @@ export class MultiplayerRoomManager {
           blockedByWall: false,
           clash: null,
           wallContender: null,
-          snapshot: this.buildSnapshot(room, s.seat),
+          snapshot: this.buildSnapshot(room, p.member.memberId),
         };
-        this.send(s.socket, { type: 'match:direct-hit', event: ev });
+        this.send(p.member.socket, { type: 'match:direct-hit', event: ev });
       }
       return;
     }
@@ -2150,7 +2895,7 @@ export class MultiplayerRoomManager {
         stunSec = computeElementStunPenaltySec(
           incoming.element,
           incoming.stage1Blueprint.lifetimeTicks,
-          { boosted: clash.powerSurgeApplied, castTimeSec: room.settings.castTimeSec },
+          { boosted: clash.powerSurgeApplied, castTimeSec: match.settings.castTimeSec },
         );
         if (stunSec > 0) defender.stunSec += stunSec;
       }
@@ -2160,7 +2905,7 @@ export class MultiplayerRoomManager {
       stunSec = computeElementStunPenaltySec(
         incoming.element,
         incoming.stage1Blueprint.lifetimeTicks,
-        { castTimeSec: room.settings.castTimeSec },
+        { castTimeSec: match.settings.castTimeSec },
       );
       if (stunSec > 0) defender.stunSec += stunSec;
     }
@@ -2171,13 +2916,14 @@ export class MultiplayerRoomManager {
       : `${defender.name} took ${damage} DMG${stunSec > 0 ? ` (-${stunSec}s Stun)` : ''}.`;
     this.concludeRound(
       room,
+      match,
       defenderSeat,
       summaryTitle,
       reasonNote ? `${reasonNote} ${baseDetail}` : baseDetail,
     );
 
-    for (const s of room.seats) {
-      if (!s?.socket) continue;
+    for (const p of this.getMatchParticipants(room, match)) {
+      if (!p.member.socket) continue;
       const ev: DirectHitEvent = {
         seq,
         attackerSeat,
@@ -2188,14 +2934,17 @@ export class MultiplayerRoomManager {
         blockedByWall,
         clash,
         wallContender,
-        snapshot: this.buildSnapshot(room, s.seat),
+        snapshot: this.buildSnapshot(room, p.member.memberId),
       };
-      this.send(s.socket, { type: 'match:direct-hit', event: ev });
+      this.send(p.member.socket, { type: 'match:direct-hit', event: ev });
+    }
+    if (match.status === 'finished') {
+      this.broadcastLobbyOnlyState(room, new Set(match.participantIds));
     }
   }
 
   private applyClashOutcome(
-    room: InternalRoom,
+    match: InternalMatch,
     incoming: ClashContender,
     counter: ClashContender,
     clash: ClashResolution,
@@ -2208,7 +2957,6 @@ export class MultiplayerRoomManager {
     backlashSeat: 0 | 1 | 'both' | null;
     backlashAmount: number;
   } {
-    const match = room.match!;
     const incSeat = incoming.casterId;
     const ctrSeat = counter.casterId;
 
@@ -2227,7 +2975,7 @@ export class MultiplayerRoomManager {
       const stun = computeElementStunPenaltySec(
         incoming.element,
         incoming.stage1Blueprint.lifetimeTicks,
-        { boosted: clash.powerSurgeApplied, castTimeSec: room.settings.castTimeSec },
+        { boosted: clash.powerSurgeApplied, castTimeSec: match.settings.castTimeSec },
       );
       if (stun > 0) match.fighters[ctrSeat].stunSec += stun;
       directDamageToSeat = ctrSeat;
@@ -2244,7 +2992,7 @@ export class MultiplayerRoomManager {
       const stun = computeElementStunPenaltySec(
         counter.element,
         counter.stage1Blueprint.lifetimeTicks,
-        { boosted: clash.powerSurgeApplied, castTimeSec: room.settings.castTimeSec },
+        { boosted: clash.powerSurgeApplied, castTimeSec: match.settings.castTimeSec },
       );
       if (stun > 0) match.fighters[incSeat].stunSec += stun;
       directDamageToSeat = incSeat;
@@ -2290,14 +3038,18 @@ export class MultiplayerRoomManager {
     };
   }
 
-  private broadcastCastReveal(room: InternalRoom, baseEvent: CastRevealEvent): void {
-    for (const s of room.seats) {
-      if (!s?.socket) continue;
-      this.send(s.socket, {
+  private broadcastCastReveal(
+    room: InternalRoom,
+    match: InternalMatch,
+    baseEvent: CastRevealEvent,
+  ): void {
+    for (const p of this.getMatchParticipants(room, match)) {
+      if (!p.member.socket) continue;
+      this.send(p.member.socket, {
         type: 'match:cast-reveal',
         event: {
           ...baseEvent,
-          snapshot: this.buildSnapshot(room, s.seat),
+          snapshot: this.buildSnapshot(room, p.member.memberId),
         },
       });
     }
@@ -2306,71 +3058,97 @@ export class MultiplayerRoomManager {
   private tickRooms(): void {
     const now = Date.now();
 
-    // Clean expired WS tickets
     for (const [k, t] of this.tickets.entries()) {
       if (now > t.expiresAt) this.tickets.delete(k);
     }
 
     for (const [code, room] of this.rooms.entries()) {
-      // Garbage collect stale/abandoned rooms
-      const anyConnected = Boolean(room.seats[0]?.connected || room.seats[1]?.connected);
+      let anyConnected = false;
+      for (const m of room.members.values()) {
+        if (m.connected) {
+          anyConnected = true;
+          if (m.socket && now - m.lastPongAt > HEARTBEAT_TIMEOUT_MS) {
+            try {
+              m.socket.terminate();
+            } catch {
+              // Ignore
+            }
+            this.handleSocketDrop(room, m);
+          }
+        }
+      }
+
       if (!anyConnected && now - room.lastActivityAt > ROOM_IDLE_TTL_MS) {
         this.rooms.delete(code);
         continue;
       }
 
-      // Check heartbeat timeouts on active sockets
-      for (const s of room.seats) {
-        if (s && s.connected && s.socket && now - s.lastPongAt > HEARTBEAT_TIMEOUT_MS) {
-          try {
-            s.socket.terminate();
-          } catch {
-            // Ignore
-          }
-          this.handleSocketDrop(room, s);
-        }
-      }
-
-      // Tick 20s disconnect grace countdown
-      if (room.status === 'paused-disconnect' && room.disconnectPause) {
-        const prevSec = Math.ceil(room.disconnectPause.graceRemainingMs / 1000);
-        room.disconnectPause.graceRemainingMs = Math.max(
-          0,
-          room.disconnectPause.graceRemainingMs - 100,
-        );
-        const nextSec = Math.ceil(room.disconnectPause.graceRemainingMs / 1000);
-        const justUnlocked =
-          room.disconnectPause.graceRemainingMs === 0 && !room.disconnectPause.canClaimForfeit;
-        if (justUnlocked) {
-          room.disconnectPause.canClaimForfeit = true;
-        }
-        if (nextSec !== prevSec || justUnlocked) {
-          for (const s of room.seats) {
-            if (!s?.socket) continue;
-            this.send(s.socket, {
-              type: 'room:disconnect-pause',
-              pause: { ...room.disconnectPause },
-              snapshot: this.buildSnapshot(room, s.seat),
+      // Expire stale pending challenges
+      let challengesExpired = false;
+      for (const [cid, ch] of room.challenges.entries()) {
+        if (now >= ch.expiresAt) {
+          room.challenges.delete(cid);
+          challengesExpired = true;
+          const challenger = room.members.get(ch.challengerId);
+          if (challenger?.socket) {
+            this.send(challenger.socket, {
+              type: 'room:notice',
+              notice: {
+                level: 'info',
+                message: `Challenge to ${ch.targetName} expired.`,
+              },
             });
           }
         }
-        continue;
+      }
+      if (challengesExpired) {
+        this.broadcastRoomState(room);
       }
 
-      // Tick live match turn/reaction/counter timers
-      if (room.status === 'in-match' && room.match && room.match.phase !== 'victory') {
-        const match = room.match;
-        if (match.resolvingCast) continue;
+      // Transition animated 'starting' pairings into live matches once showcase finishes!
+      for (const pairing of Array.from(room.pairings.values())) {
+        if (pairing.phase === 'starting' && now >= pairing.startsAt) {
+          this.launchPairedMatch(room, pairing);
+        }
+      }
 
-        // 0) Synchronized Pre-Duel Match Intro (Duelist showcase + 3-2-1-DRAW countdown)
-        if (match.phase === 'intro' && match.introState) {
-          if (now - match.introState.startedAt >= match.introState.totalMs) {
-            this.finishIntroAndBeginTurn1(room);
+      // Tick each active match inside this room independently
+      for (const match of Array.from(room.matches.values())) {
+        if (match.status === 'paused-disconnect' && match.disconnectPause) {
+          const prevSec = Math.ceil(match.disconnectPause.graceRemainingMs / 1000);
+          match.disconnectPause.graceRemainingMs = Math.max(
+            0,
+            match.disconnectPause.graceRemainingMs - 100,
+          );
+          const nextSec = Math.ceil(match.disconnectPause.graceRemainingMs / 1000);
+          const justUnlocked =
+            match.disconnectPause.graceRemainingMs === 0 && !match.disconnectPause.canClaimForfeit;
+          if (justUnlocked) {
+            match.disconnectPause.canClaimForfeit = true;
+          }
+          if (nextSec !== prevSec || justUnlocked) {
+            for (const p of this.getMatchParticipants(room, match)) {
+              if (!p.member.socket) continue;
+              this.send(p.member.socket, {
+                type: 'room:disconnect-pause',
+                pause: { ...match.disconnectPause },
+                snapshot: this.buildSnapshot(room, p.member.memberId),
+              });
+            }
           }
           continue;
         }
 
-        // 1) Synchronized Spell Card Preview lock countdown -> caster swipes to release (safety timeout fallback)
+        if (match.status !== 'in-match' || match.phase === 'victory') continue;
+        if (match.resolvingCast) continue;
+
+        if (match.phase === 'intro' && match.introState) {
+          if (now - match.introState.startedAt >= match.introState.totalMs) {
+            this.finishIntroAndBeginTurn1(room, match);
+          }
+          continue;
+        }
+
         if (match.activePreview) {
           const preview = match.activePreview;
           const remMs = Math.max(0, preview.unlockAt - now);
@@ -2379,9 +3157,9 @@ export class MultiplayerRoomManager {
           if (remSec !== preview.lastBroadcastSec || (unlocked && !preview.unlockedBroadcasted)) {
             preview.lastBroadcastSec = remSec;
             if (unlocked) preview.unlockedBroadcasted = true;
-            for (const s of room.seats) {
-              if (!s?.socket) continue;
-              this.send(s.socket, {
+            for (const p of this.getMatchParticipants(room, match)) {
+              if (!p.member.socket) continue;
+              this.send(p.member.socket, {
                 type: 'match:preview-tick',
                 seq: preview.seq,
                 lockRemainingMs: remMs,
@@ -2391,21 +3169,20 @@ export class MultiplayerRoomManager {
             }
           }
           if (now >= preview.safetyDeadline) {
-            this.releaseActivePreview(room, now);
+            this.releaseActivePreview(room, match, now);
           }
           continue;
         }
 
-        // 2) Time's Up Invalid/Non-Solid Glyph Deduction pause (generous 30s auto-forfeit fallback)
         if (match.phase === 'timeout-deduction' && match.pendingDeduction) {
           const ded = match.pendingDeduction;
           const remMs = Math.max(0, ded.autoResolveAt - now);
           const remSec = Math.ceil(remMs / 1000);
           if (remSec !== ded.lastBroadcastSec) {
             ded.lastBroadcastSec = remSec;
-            for (const s of room.seats) {
-              if (!s?.socket) continue;
-              this.send(s.socket, {
+            for (const p of this.getMatchParticipants(room, match)) {
+              if (!p.member.socket) continue;
+              this.send(p.member.socket, {
                 type: 'match:deduction-tick',
                 seq: ded.seq,
                 autoResolveRemainingMs: remMs,
@@ -2414,22 +3191,20 @@ export class MultiplayerRoomManager {
             }
           }
           if (remMs === 0) {
-            const seatObj = room.seats[ded.seat];
-            if (seatObj) {
-              void this.resolveDeductionChoice(room, seatObj, 'pass');
+            const seatMember = room.members.get(match.participantIds[ded.seat]);
+            if (seatMember) {
+              void this.resolveDeductionChoice(room, match, seatMember, ded.seat, 'pass');
             }
           }
           continue;
         }
 
-        // 3) Post-Round Concluded pause — waits for the next player's Proceed button press!
         if (match.phase === 'round-concluded') {
           continue;
         }
 
         if (match.phaseReadyGate) {
           if (now < match.phaseReadyGate.safetyDeadline) continue;
-          // Anti-stall fallback elapsed — release gate and start timer
           match.phaseReadyGate = null;
         }
         if (now < match.playbackHoldUntil) continue;
@@ -2439,9 +3214,9 @@ export class MultiplayerRoomManager {
         const nextSec = Math.ceil(match.timerRemainingMs / 1000);
 
         if (nextSec !== prevSec && match.timerRemainingMs > 0) {
-          for (const s of room.seats) {
-            if (!s?.socket) continue;
-            this.send(s.socket, {
+          for (const p of this.getMatchParticipants(room, match)) {
+            if (!p.member.socket) continue;
+            this.send(p.member.socket, {
               type: 'room:timer-sync',
               phase: match.phase,
               timerRemainingMs: match.timerRemainingMs,
@@ -2453,16 +3228,18 @@ export class MultiplayerRoomManager {
 
         if (match.timerRemainingMs === 0) {
           if (match.phase === 'reaction-window') {
-            this.resolveTakeHit(room);
+            this.resolveTakeHit(room, match);
           } else if (
             (match.phase === 'draw' || match.phase === 'counter-draw') &&
             match.drawingSeat !== null
           ) {
-            const drawer = room.seats[match.drawingSeat];
-            if (drawer) {
+            const drawerMember = room.members.get(match.participantIds[match.drawingSeat]);
+            if (drawerMember) {
               void this.resolveSubmittedCast(
                 room,
-                drawer,
+                match,
+                drawerMember,
+                match.drawingSeat,
                 match.privateDraftStrokes,
                 match.privateDraftMode,
                 true,

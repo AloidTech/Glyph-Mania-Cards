@@ -1,4 +1,3 @@
-import type { DeductedSigilInfo } from './glyphResolver';
 import type {
   ClashContender,
   ClashResolution,
@@ -6,31 +5,20 @@ import type {
   FormKey,
   MovementMode,
   SpellFormKey,
-  StampAssistMode,
   Stroke,
 } from './types';
+import type { DeductedSigilInfo } from './glyphResolver';
+import type { StampAssistMode } from './types';
 
 export type RoomPrivacy = 'public' | 'private';
 
 export type RoomStatus = 'waiting' | 'in-match' | 'paused-disconnect' | 'finished';
 
-export type OnlineMatchPhase =
-  | 'intro'
-  | 'draw'
-  | 'reaction-window'
-  | 'counter-draw'
-  | 'timeout-deduction'
-  | 'round-concluded'
-  | 'victory';
-
-export interface OnlineIntroState {
-  elapsedMs: number;
-  totalMs: number;
-  skippedSeats: Array<0 | 1>;
-}
+export type RoomMaxPlayers = 2 | 4 | 6 | 8;
 
 export interface LobbySettings {
   privacy: RoomPrivacy;
+  maxPlayers: RoomMaxPlayers;
   maxHp: 60 | 100 | 150;
   castTimeSec: 15 | 20 | 30 | 45 | 60;
   counterTimeSec: 10 | 15 | 20 | 30;
@@ -40,15 +28,19 @@ export interface LobbySettings {
 
 export const DEFAULT_LOBBY_SETTINGS: LobbySettings = {
   privacy: 'public',
+  maxPlayers: 4,
   maxHp: 100,
   castTimeSec: 30,
   counterTimeSec: 15,
-  reactionWindowSec: 10,
+  reactionWindowSec: 15,
   stampMode: 'stamp',
 };
 
+export type RoomMemberStatus = 'lobby' | 'ready' | 'matching' | 'in-battle' | 'disconnected';
+
 export interface SeatSummary {
   seat: 0 | 1;
+  memberId?: string;
   nickname: string;
   uid: string | null;
   isHost: boolean;
@@ -56,18 +48,68 @@ export interface SeatSummary {
   connected: boolean;
 }
 
+export interface RoomMemberSummary {
+  memberId: string;
+  nickname: string;
+  uid: string | null;
+  isHost: boolean;
+  ready: boolean;
+  connected: boolean;
+  status: RoomMemberStatus;
+  activeMatchId: string | null;
+  activeOpponentId: string | null;
+  activeOpponentName: string | null;
+  matchSeat: 0 | 1 | null;
+}
+
+export interface RoomChallengeSummary {
+  challengeId: string;
+  challengerId: string;
+  challengerName: string;
+  targetId: string;
+  targetName: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface RoomMatchPairing {
+  pairingId: string;
+  matchId: string | null;
+  phase: 'starting' | 'active';
+  p0Id: string;
+  p0Name: string;
+  p1Id: string;
+  p1Name: string;
+  createdAt: number;
+  startsAt: number;
+}
+
+export type OpponentMatchPresence =
+  | 'connected'
+  | 'reconnecting'
+  | 'in-room'
+  | 'left-room';
+
+export interface OpponentLiveStatus {
+  memberId: string;
+  nickname: string;
+  presence: OpponentMatchPresence;
+  activityLabel: string;
+}
+
 export interface PublicRoomListing {
   code: string;
   hostNickname: string;
   playerCount: number;
-  maxPlayers: 2;
+  maxPlayers: RoomMaxPlayers;
+  activeMatchCount: number;
   maxHp: number;
   castTimeSec: number;
   counterTimeSec: number;
   createdAt: number;
 }
 
-export interface OnlineStandingWall {
+export interface StandingWallSnapshot {
   element: ElementId;
   form: SpellFormKey;
   spellName: string;
@@ -77,10 +119,14 @@ export interface OnlineStandingWall {
   contender: ClashContender;
 }
 
-export interface OnlinePendingIncoming {
-  attackerId: 0 | 1;
-  contender: ClashContender;
-  castTimeSec: number;
+export interface OnlineFighterSnapshot {
+  seat: 0 | 1;
+  name: string;
+  hp: number;
+  maxHp: number;
+  stunSec: number;
+  wallStreak: number;
+  standingWall: StandingWallSnapshot | null;
 }
 
 export interface OpponentDraftState {
@@ -91,24 +137,10 @@ export interface OpponentDraftState {
   strokeCount: number;
 }
 
-export interface OnlineFighterSnapshot {
-  seat: 0 | 1;
-  name: string;
-  hp: number;
-  maxHp: number;
-  stunSec: number;
-  wallStreak: number;
-  standingWall: OnlineStandingWall | null;
-}
-
-export interface DisconnectPauseState {
-  disconnectedSeat: 0 | 1;
-  disconnectedName: string;
-  pausedAt: number;
-  graceRemainingMs: number;
-  graceTotalMs: number;
-  canClaimForfeit: boolean;
-  waitingExtended: boolean;
+export interface OnlinePendingIncoming {
+  attackerId: 0 | 1;
+  contender: ClashContender;
+  castTimeSec: number;
 }
 
 export interface OnlineActivePreviewState {
@@ -117,16 +149,13 @@ export interface OnlineActivePreviewState {
   casterName: string;
   opponentName: string;
   isCounter: boolean;
-  lockRemainingMs: number;
-  lockTotalMs: number;
-  unlocked: boolean;
   spellName: string;
   element: ElementId;
   mode: MovementMode;
   isWall: boolean;
   wallStrength: number;
   clashPower: number;
-  stage1Form: FormKey | 'base';
+  stage1Form: SpellFormKey;
   stage2Form: FormKey | null;
   totalDamage: number;
   statusLabel: string;
@@ -134,7 +163,10 @@ export interface OnlineActivePreviewState {
   durationSec: number;
   roll: number;
   requiredStability: number;
-  strokes?: Stroke[];
+  strokes: Stroke[];
+  lockRemainingMs: number;
+  lockTotalMs: number;
+  unlocked: boolean;
 }
 
 export interface OnlineTimeoutDeductionState {
@@ -161,51 +193,82 @@ export interface OnlineRoundConcludedState {
   summaryDetail: string;
 }
 
+export interface OnlineIntroState {
+  elapsedMs: number;
+  totalMs: number;
+  skippedSeats: Array<0 | 1>;
+}
+
+export type OnlineMatchPhase =
+  | 'intro'
+  | 'draw'
+  | 'timeout-deduction'
+  | 'reaction-window'
+  | 'counter-draw'
+  | 'round-concluded'
+  | 'victory';
+
 export interface OnlineMatchSnapshot {
+  matchId: string;
   phase: OnlineMatchPhase;
   turnNumber: number;
   activePlayer: 0 | 1;
-  /** Who is currently drawing (activePlayer in 'draw', defender in 'counter-draw'). */
   drawingSeat: 0 | 1 | null;
-  /** Who is deciding Take Hit vs Counter during 'reaction-window'. */
   reactingSeat: 0 | 1 | null;
   timerRemainingMs: number;
   timerTotalMs: number;
-  /** True while the server holds the active countdown until the acting player finishes viewing previews and loads their interactive screen. */
-  timerPaused: boolean;
-  /** Monotonic server event sequence number for synchronizing phase-ready handshakes. */
+  timerPaused?: boolean;
   eventSeq: number;
-  /** Stun penalty (seconds) deducted at the start of the current turn, if any. */
   lastStunAppliedSec: number;
   fighters: [OnlineFighterSnapshot, OnlineFighterSnapshot];
   pendingIncoming: OnlinePendingIncoming | null;
   opponentDraft: OpponentDraftState;
-  /** Server-authoritative synchronized Spell Card Preview state (10s lock, caster-only swipe). */
   activePreview: OnlineActivePreviewState | null;
-  /** Server-authoritative Time's Up Invalid/Non-Solid Glyph Deduction popup state. */
   pendingDeduction: OnlineTimeoutDeductionState | null;
-  /** Server-authoritative post-round pause waiting for the next player's button press. */
   roundConcluded: OnlineRoundConcludedState | null;
-  /** Server-authoritative pre-duel Duelist Showcase & 3-2-1-DRAW intro state. */
   intro: OnlineIntroState | null;
   winnerSeat: 0 | 1 | null;
   winReason: 'ko' | 'forfeit' | null;
 }
 
+export interface DisconnectPauseState {
+  disconnectedSeat: 0 | 1;
+  disconnectedName: string;
+  pausedAt: number;
+  graceRemainingMs: number;
+  graceTotalMs: number;
+  canClaimForfeit: boolean;
+  waitingExtended: boolean;
+}
+
 export interface RoomSnapshot {
   code: string;
+  /** Per-viewer status: 'waiting' while viewer is in the room lobby, or their active match status while dueling. */
   status: RoomStatus;
   settings: LobbySettings;
+  /** Legacy 2-slot summary representing [You/Match P1, Paired Opponent/Match P2]. */
   seats: [SeatSummary | null, SeatSummary | null];
   mySeat: 0 | 1;
+  myMemberId: string;
+  isHost: boolean;
+  /** Member ID of whoever last accepted your challenge (or whose challenge you accepted). */
+  lastPairedMemberId: string | null;
+  /** Fallback name when the last paired member has already left the room. */
+  lastPairedNickname: string | null;
+  /** Full room roster with live statuses. */
+  members: RoomMemberSummary[];
+  /** Active or starting 1v1 pairings inside this room (visible to everyone in the lobby). */
+  activePairings: RoomMatchPairing[];
+  /** Pending challenges addressed to you. */
+  incomingChallenges: RoomChallengeSummary[];
+  /** Your active outgoing challenge, if any. */
+  outgoingChallenge: RoomChallengeSummary | null;
+  /** Live status of the opponent currently dueling with you (when in a match). */
+  opponentStatus: OpponentLiveStatus | null;
   match: OnlineMatchSnapshot | null;
   disconnectPause: DisconnectPauseState | null;
 }
 
-/**
- * Broadcast on cast (primary or counter) so the opponent's Card Back 3D-flips to reveal
- * the exact drawn strokes, followed by Attack Preview Banner + Arena playback.
- */
 export interface CastRevealEvent {
   seq: number;
   casterSeat: 0 | 1;
@@ -225,26 +288,18 @@ export interface CastRevealEvent {
   timedOut: boolean;
   salvageNote: string | null;
   rejectReason: string | null;
-  /** Populated when a solid spell succeeded on its stability roll. */
   contender: ClashContender | null;
-  /** Populated when this cast triggered an immediate clash (counter vs incoming, or vs standing wall). */
   clash: ClashResolution | null;
-  /** Incoming contender for clash animation pairing. */
   incomingContender: ClashContender | null;
-  /** Direct resolution outcome if no reaction window is needed (wall cast, misfire, clash, or auto-wall). */
   directDamageToSeat: 0 | 1 | null;
   directDamageAmount: number;
   directElement: ElementId | null;
   directBoosted: boolean;
   directStunSec: number;
-  /** Backlash damage (e.g. Wall Overload or Dual Wall Overload recoil). */
   backlashSeat: 0 | 1 | 'both' | null;
   backlashAmount: number;
-  /** Opens defender's reaction window after card flip & preview finish. */
   opensReactionWindow: boolean;
-  /** Mandatory wait (ms) before the caster can swipe to unleash the spell preview (e.g. 10000ms). */
   previewLockMs?: number;
-  /** Authoritative post-event snapshot synced to both clients. */
   snapshot: RoomSnapshot;
 }
 
@@ -257,17 +312,44 @@ export interface DirectHitEvent {
   stunSec: number;
   blockedByWall: boolean;
   clash: ClashResolution | null;
-  wallContender?: ClashContender | null;
+  wallContender: ClashContender | null;
   snapshot: RoomSnapshot;
 }
 
-export interface RoomActionNotice {
+export interface RoomNotice {
   level: 'info' | 'warning' | 'error';
   message: string;
 }
 
+export type ClientWsMessage =
+  | { type: 'ping'; clientTime: number }
+  | { type: 'lobby:update-settings'; settings: Partial<LobbySettings> }
+  | { type: 'lobby:set-ready'; ready: boolean }
+  | { type: 'lobby:challenge-member'; targetMemberId: string }
+  | { type: 'lobby:respond-challenge'; challengeId: string; accept: boolean }
+  | { type: 'lobby:cancel-challenge'; challengeId?: string }
+  | { type: 'lobby:kick-member'; targetMemberId: string }
+  | { type: 'lobby:kick-guest' }
+  | { type: 'lobby:start-match' }
+  | { type: 'lobby:leave' }
+  | { type: 'match:skip-intro' }
+  | { type: 'match:draft-progress'; strokes: Stroke[]; movementMode: MovementMode }
+  | { type: 'match:submit-cast'; strokes: Stroke[]; movementMode: MovementMode }
+  | { type: 'match:deduction-choice'; seq: number; choice: 'cast' | 'pass' }
+  | { type: 'match:release-preview'; seq: number }
+  | { type: 'match:proceed-next-turn'; seq: number }
+  | { type: 'match:reaction-choice'; choice: 'counter' | 'take-hit' }
+  | { type: 'match:phase-ready'; phase: OnlineMatchPhase; seq: number }
+  | { type: 'match:keep-waiting' }
+  | { type: 'match:forfeit-claim' }
+  | { type: 'match:rematch' }
+  | { type: 'match:return-to-room' };
+
 export type ServerWsMessage =
+  | { type: 'pong'; serverTime: number }
   | { type: 'room:state'; snapshot: RoomSnapshot }
+  | { type: 'room:challenge-received'; challenge: RoomChallengeSummary; snapshot: RoomSnapshot }
+  | { type: 'room:match-starting'; pairing: RoomMatchPairing; snapshot: RoomSnapshot }
   | { type: 'room:draft-update'; draft: OpponentDraftState }
   | {
       type: 'room:timer-sync';
@@ -285,7 +367,7 @@ export type ServerWsMessage =
       lockTotalMs: number;
       unlocked: boolean;
     }
-  | { type: 'match:preview-released'; seq: number; event?: CastRevealEvent; snapshot: RoomSnapshot }
+  | { type: 'match:preview-released'; seq: number; event?: CastRevealEvent; snapshot?: RoomSnapshot }
   | {
       type: 'match:deduction-tick';
       seq: number;
@@ -294,27 +376,12 @@ export type ServerWsMessage =
     }
   | { type: 'match:direct-hit'; event: DirectHitEvent }
   | { type: 'room:disconnect-pause'; pause: DisconnectPauseState; snapshot: RoomSnapshot }
-  | { type: 'room:reconnected'; reconnectedSeat: 0 | 1; reconnectedName: string; snapshot: RoomSnapshot }
-  | { type: 'room:notice'; notice: RoomActionNotice }
+  | {
+      type: 'room:reconnected';
+      reconnectedSeat: 0 | 1;
+      reconnectedName: string;
+      snapshot: RoomSnapshot;
+    }
+  | { type: 'room:notice'; notice: RoomNotice }
   | { type: 'room:kicked'; reason: string }
-  | { type: 'room:closed'; reason: string }
-  | { type: 'pong'; serverTime: number };
-
-export type ClientWsMessage =
-  | { type: 'ping'; clientTime: number }
-  | { type: 'lobby:update-settings'; settings: Partial<LobbySettings> }
-  | { type: 'lobby:set-ready'; ready: boolean }
-  | { type: 'lobby:start-match' }
-  | { type: 'lobby:kick-guest' }
-  | { type: 'lobby:leave' }
-  | { type: 'match:draft-progress'; strokes: Stroke[]; movementMode: MovementMode }
-  | { type: 'match:submit-cast'; strokes: Stroke[]; movementMode: MovementMode }
-  | { type: 'match:release-preview'; seq: number }
-  | { type: 'match:deduction-choice'; seq: number; choice: 'cast' | 'pass' }
-  | { type: 'match:proceed-next-turn'; seq: number }
-  | { type: 'match:reaction-choice'; choice: 'take-hit' | 'counter' }
-  | { type: 'match:phase-ready'; phase: OnlineMatchPhase; seq: number }
-  | { type: 'match:skip-intro' }
-  | { type: 'match:keep-waiting' }
-  | { type: 'match:forfeit-claim' }
-  | { type: 'match:rematch' };
+  | { type: 'room:closed'; reason: string };
