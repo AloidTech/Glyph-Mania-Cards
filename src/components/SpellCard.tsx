@@ -762,7 +762,11 @@ export const SpellCard: React.FC<SpellCardProps> = ({
       >
         {/* Progressive Stability Fracture Tells (hidden before stability is introduced in tutorial) */}
         {!disableCracks && (strokes.length > 0 || glyph.element) && (
-          <StabilityCrackOverlay stabilityPercent={glyph.stability.totalPercent} variant="card" />
+          <StabilityCrackOverlay
+            stabilityPercent={glyph.stability.totalPercent}
+            variant="card"
+            protectDrawingArea
+          />
         )}
         {/* Card Header (swipeable left/right to shuffle mode) */}
         <div

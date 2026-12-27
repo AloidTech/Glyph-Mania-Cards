@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { retroAudio } from '../engine/audio';
 import { ELEMENT_VISUALS } from '../engine/sigilRegistry';
 import type { ElementId } from '../engine/types';
+import { CardShatterBurst } from './CardShatterBurst';
 import {
   NormalDraftCardFace,
   PhenoPreviewCard,
@@ -957,11 +958,6 @@ const SWIPE_FLING_MS = 280;
 const TABLETOP_SCALE = 0.91;
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
-
-const LEFT_HALF_CLIP =
-  'polygon(0% 0%, 52% 0%, 46% 18%, 55% 34%, 44% 52%, 56% 70%, 47% 86%, 52% 100%, 0% 100%)';
-const RIGHT_HALF_CLIP =
-  'polygon(52% 0%, 100% 0%, 100% 100%, 52% 100%, 47% 86%, 56% 70%, 44% 52%, 55% 34%, 46% 18%)';
 
 const BURST_RAYS = Array.from({ length: 24 }, (_, idx) => {
   const angle = (idx / 24) * Math.PI * 2;
@@ -2042,68 +2038,8 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
               </div>
             )}
 
-            {/* Tabletop Shatter Halves (when roll fails) */}
-            {stage === 'shattered' && (
-              <div className="pointer-events-none absolute inset-0 z-30">
-                <div
-                  className="animate-card-split-left absolute inset-0"
-                  style={{ clipPath: LEFT_HALF_CLIP }}
-                >
-                  <PhenoPreviewCard
-                    data={data}
-                    tabletopMode
-                    showFooter={false}
-                    showProgressBar={false}
-                  />
-                </div>
-                <div
-                  className="animate-card-split-right absolute inset-0"
-                  style={{ clipPath: RIGHT_HALF_CLIP }}
-                >
-                  <PhenoPreviewCard
-                    data={data}
-                    tabletopMode
-                    showFooter={false}
-                    showProgressBar={false}
-                  />
-                </div>
-
-                {/* Slim, Branched 2D Fracture Split + Micro-Splinters */}
-                <svg
-                  viewBox="0 0 100 130"
-                  preserveAspectRatio="none"
-                  className="animate-crack-flash absolute inset-0 h-full w-full"
-                  aria-hidden="true"
-                >
-                  <polygon
-                    points="50.5,0 53.2,0 47.6,23 56.2,44 45.8,68 56.8,91 48.6,112 52.8,130 50.0,130 45.6,112 53.6,91 42.8,68 53.2,44 44.8,23"
-                    fill="#111111"
-                  />
-                  <polygon
-                    points="51.2,0 52.4,0 46.8,23 55.0,44 44.8,68 55.6,91 47.6,112 51.8,130 50.6,130 46.4,112 54.4,91 43.6,68 54.0,44 45.6,23"
-                    fill="#ef4444"
-                  />
-                  <polygon points="46.2,23 36.4,31 32.2,30 36.8,32.5 46.8,24.4" fill="#111111" />
-                  <polygon points="55.2,44 65.8,38 71.2,40 65.2,39.6 54.6,45.6" fill="#111111" />
-                  <polygon points="44.2,68 33.6,75 29.0,79 34.6,76.2 44.8,69.5" fill="#ef4444" />
-                  <polygon points="55.6,91 66.8,97 72.0,95 66.4,98.6 55.0,92.6" fill="#ef4444" />
-                  <polygon points="38,34 41.2,36 39,39" fill="#111111" stroke="#ffffff" strokeWidth="0.7" />
-                  <polygon points="62,58 65.4,60 62.6,63" fill="#ef4444" stroke="#111111" strokeWidth="0.7" />
-                  <polygon points="38,87 41.4,89 39.2,92" fill="#ef4444" stroke="#111111" strokeWidth="0.7" />
-                </svg>
-
-                {/* Shattered Roll Notice */}
-                <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 border-[3px] border-white bg-[#111]/95 text-white px-3.5 py-3 text-center pixel-shadow-red">
-                  <div className="font-px text-[11px] sm:text-[12px] text-[#fca5a5]">
-                    CARD SHATTERED!
-                  </div>
-                  <div className="mt-1.5 text-[16px] text-white/90 tabular-nums leading-snug">
-                    {data.breakReason ??
-                      `Rolled ${data.roll.toFixed(1)}% > ${data.requiredStability}% Stability`}
-                  </div>
-                </div>
-              </div>
-            )}
+            {/* Tabletop Radial Stepped Multi-Shard Shatter Burst (when stability roll fails) */}
+            {stage === 'shattered' && <CardShatterBurst data={data} isStatic={isStatic} />}
           </div>
         </div>
       </div>

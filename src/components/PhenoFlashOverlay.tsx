@@ -211,7 +211,12 @@ export const NormalDraftCardFace: React.FC<{
         ...style,
       }}
     >
-      <StabilityCrackOverlay stabilityPercent={data.requiredStability} variant="card" inverted={false} />
+      <StabilityCrackOverlay
+        stabilityPercent={data.requiredStability}
+        variant="card"
+        inverted={false}
+        protectDrawingArea
+      />
 
       {/* Normal Drafting Card Header */}
       <div

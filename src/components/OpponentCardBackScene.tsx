@@ -185,7 +185,11 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
           <div className="card-flip-face w-full border-[4px] border-[#111] bg-[#18181b] text-white pixel-shadow overflow-hidden">
             {/* Live Stability Cracks directly on the Opponent's Card Back! */}
             {showCracks && (
-              <StabilityCrackOverlay stabilityPercent={activeStability} variant="card" />
+              <StabilityCrackOverlay
+                stabilityPercent={activeStability}
+                variant="card"
+                inverted
+              />
             )}
 
             {/* Top Card-Back Header */}
@@ -266,7 +270,11 @@ export const OpponentCardBackScene: React.FC<OpponentCardBackSceneProps> = ({
             }`}
           >
             {revealEvent && showCracks && (
-              <StabilityCrackOverlay stabilityPercent={revealEvent.stabilityPercent} variant="card" />
+              <StabilityCrackOverlay
+                stabilityPercent={revealEvent.stabilityPercent}
+                variant="card"
+                protectDrawingArea
+              />
             )}
 
             {/* Revealed Header */}
