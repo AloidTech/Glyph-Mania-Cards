@@ -250,7 +250,8 @@ export function computeBaseClashPower(
   }
 
   // Whirl trades initial hit damage (0.45x) for sustained current mass; credit its wave & status energy fairly
-  const waveMassBonus = stage1Form === 'whirl' ? 10 : 0;
+  const stage2Form: SpellFormKey | null = blueprintSummary.stage2?.shape.formKey ?? null;
+  const waveMassBonus = (stage1Form === 'whirl' ? 10 : 0) + (stage2Form === 'whirl' ? 6 : 0);
   const statusEnergy = Math.round(blueprintSummary.totalStatusTickDamage * 0.28);
   const earthMassBonus = glyph.element === 'EARTH' ? 4 : 0;
 

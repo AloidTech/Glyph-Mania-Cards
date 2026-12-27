@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { retroAudio } from '../engine/audio';
 import { ELEMENT_VISUALS } from '../engine/sigilRegistry';
 import type { ElementId } from '../engine/types';
-import { HudTimerBar } from './HudTimerBar';
 import {
   NormalDraftCardFace,
   PhenoPreviewCard,
@@ -933,6 +932,8 @@ export interface CardPlaySceneProps {
   maxDurationSec?: number;
   canDismiss?: boolean;
   unlockDelaySec?: number;
+  /** Unconditional auto-skip duration (seconds) once the preview card is displayed, regardless of user input. Defaults to 10. */
+  autoSkipSec?: number;
   externalLockSecondsLeft?: number;
   externalLockTotalSec?: number;
   deferHideUntilCleared?: boolean;
@@ -951,6 +952,7 @@ type SceneStage =
   | 'preview-ready';
 
 const DEFAULT_UNLOCK_DELAY_SEC = 4;
+const DEFAULT_AUTO_SKIP_SEC = 10;
 const SWIPE_FLING_MS = 280;
 const TABLETOP_SCALE = 0.91;
 
@@ -983,6 +985,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   maxDurationSec,
   canDismiss = true,
   unlockDelaySec,
+  autoSkipSec = DEFAULT_AUTO_SKIP_SEC,
   externalLockSecondsLeft,
   externalLockTotalSec,
   deferHideUntilCleared = false,
@@ -994,6 +997,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const lockTotalSec = useExternalLock
     ? Math.max(1, externalLockTotalSec ?? DEFAULT_UNLOCK_DELAY_SEC)
     : Math.max(0, unlockDelaySec ?? maxDurationSec ?? DEFAULT_UNLOCK_DELAY_SEC);
+  const autoSkipTotalSec = Math.max(lockTotalSec, autoSkipSec);
 
   const [stage, setStage] = useState<SceneStage>('entry');
   const [impactShakeKey, setImpactShakeKey] = useState(0);
@@ -1009,6 +1013,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [localRemainingMs, setLocalRemainingMs] = useState(lockTotalSec * 1000);
+  const [autoSkipRemainingMs, setAutoSkipRemainingMs] = useState(autoSkipTotalSec * 1000);
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => {
     if (typeof window === 'undefined') return { w: 960, h: 720 };
     const vv = window.visualViewport;
@@ -1113,6 +1118,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     setShowImpactBurst(false);
     setMorphStarted(Boolean(data.skipToPreview || data.originFace === 'sealed-back'));
     setLocalRemainingMs(lockTotalSec * 1000);
+    setAutoSkipRemainingMs(autoSkipTotalSec * 1000);
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
@@ -1236,6 +1242,42 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     }
   }, [data?.id, data?.shattered, useExternalLock, externalLockSecondsLeft, lockTotalSec, stage]);
 
+  // Unconditional 10-second auto-skip timer once preview-ready — never pauses or resets on user input
+  useEffect(() => {
+    if (!data || data.shattered || stage !== 'preview-ready') return;
+    const totalMs = autoSkipTotalSec * 1000;
+    const startMs = performance.now();
+    setAutoSkipRemainingMs(totalMs);
+
+    const intervalId = window.setInterval(() => {
+      const rem = Math.max(0, totalMs - (performance.now() - startMs));
+      setAutoSkipRemainingMs(rem);
+      if (rem <= 0) {
+        window.clearInterval(intervalId);
+      }
+    }, 50);
+
+    return () => window.clearInterval(intervalId);
+  }, [data?.id, data?.shattered, stage, autoSkipTotalSec]);
+
+  // Auto-fling & dismiss as soon as the 10-second timer expires, even if the player is idle or holding the card
+  useEffect(() => {
+    if (!data || data.shattered || stage !== 'preview-ready' || leaving || !canDismiss) return;
+    if (autoSkipRemainingMs > 0) return;
+    if (useExternalLock && (externalLockSecondsLeft ?? 0) > 0) return;
+    dragRef.current = null;
+    triggerSwipeDismiss(0, -1);
+  }, [
+    data,
+    stage,
+    leaving,
+    canDismiss,
+    autoSkipRemainingMs,
+    useExternalLock,
+    externalLockSecondsLeft,
+    triggerSwipeDismiss,
+  ]);
+
   if (!data) return null;
 
   const vis = ELEMENT_VISUALS[data.element];
@@ -1267,6 +1309,9 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     0,
     100,
   );
+  const autoSkipSecLeft = Math.max(0, Math.ceil(autoSkipRemainingMs / 1000));
+  const postUnlockWindowMs = Math.max(1000, (autoSkipTotalSec - lockTotalSec) * 1000);
+  const autoSkipProgressPct = clamp((autoSkipRemainingMs / postUnlockWindowMs) * 100, 0, 100);
 
   // Free 360-degree pointer swipe handlers
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1334,17 +1379,16 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     setDragOffset({ x: 0, y: 0 });
   };
 
-  // Auto-fit the tabletop card stand + card cleanly below the top HudTimerBar
-  // Slightly zoom out in mobile landscape so the border elemental VFX and stand breathe cleanly
+  // Auto-fit the tabletop card stand + tall portrait card cleanly across desktop, portrait, and mobile landscape
   const isMobileLandscape = viewportSize.w > viewportSize.h && viewportSize.h <= 540;
-  const topReserve = isMobileLandscape ? 54 : 76;
+  const topReserve = isMobileLandscape ? 16 : 38;
   const rawFitScale = clamp(
-    Math.min((viewportSize.h - topReserve) / 648, (viewportSize.w - 16) / 416),
-    0.38,
-    1,
+    Math.min((viewportSize.h - topReserve) / 628, (viewportSize.w - 20) / 412),
+    0.44,
+    1.02,
   );
-  const sceneFitScale = isMobileLandscape ? rawFitScale * 0.9 : rawFitScale;
-  const effectiveTabletopScale = TABLETOP_SCALE * sceneFitScale;
+  const sceneFitScale = rawFitScale;
+  const effectiveTabletopScale = (isMobileLandscape ? 0.985 : TABLETOP_SCALE) * sceneFitScale;
 
   // Border-to-center elemental backdrop progress: awakens at slam-impact and sweeps inward as lock timer counts down
   const elementFillProgress = leaving
@@ -1381,7 +1425,9 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     ).toFixed(3)})`;
     cameraTransition = 'transform 440ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'shattered' || stage === 'zoom-in' || stage === 'preview-ready') {
-    cameraTransform = `rotateX(19deg) rotateY(-2.5deg) rotateZ(1deg) translate3d(0, 22px, 0px) scale(${effectiveTabletopScale.toFixed(
+    const restRotX = isMobileLandscape ? 10 : 16;
+    const restY = isMobileLandscape ? 6 : 14;
+    cameraTransform = `rotateX(${restRotX}deg) rotateY(-2deg) rotateZ(0.8deg) translate3d(0, ${restY}px, 0px) scale(${effectiveTabletopScale.toFixed(
       3,
     )})`;
     cameraTransition =
@@ -1490,8 +1536,8 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     : !isUnlocked
       ? `LOCKED · ${displaySecondsLeft}S`
       : canDismiss
-        ? 'SWIPE ANY DIRECTION TO UNLEASH'
-        : `WAITING FOR ${casterWaitLabel} TO SWIPE…`;
+        ? `SWIPE ANY DIRECTION · ${autoSkipSecLeft}S`
+        : `WAITING FOR ${casterWaitLabel} · ${autoSkipSecLeft}S`;
 
   return (
     <div
@@ -1536,17 +1582,56 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
         />
       )}
 
-      {/* Proper Pixel-Hourglass Lock Timer Bar above the Card Stand */}
+      {/* Subtle Hairline Lock Timer & Quiet Readout */}
       {showTableStatusTrack && !leaving && (
-        <div className="pointer-events-none fixed top-2.5 sm:top-4 mland:top-1.5 inset-x-0 z-30 flex justify-center px-3">
-          <div className="w-full max-w-[360px] mland:max-w-[260px]">
-            <HudTimerBar
-              pct={isUnlocked ? 100 : timeProgressPct}
-              label={isUnlocked ? 'READY' : `${(localRemainingMs / 1000).toFixed(1)}s`}
-              urgent={!isUnlocked && localRemainingMs <= 1200 && localRemainingMs > 0}
-              positive={isUnlocked}
-              compact={isMobileLandscape}
+        <div
+          aria-live="off"
+          className="pointer-events-none fixed top-0 inset-x-0 z-30 flex flex-col items-center"
+        >
+          {/* Ultra-thin top-edge progress filament */}
+          <div
+            className={`w-full h-[2.5px] transition-opacity duration-500 ${
+              isStatic ? 'bg-[#0f172a]/10' : 'bg-white/10'
+            }`}
+            style={{ opacity: isUnlocked ? 0.55 : 0.85 }}
+          >
+            <div
+              className="h-full mx-auto transition-[width] duration-75 ease-linear"
+              style={{
+                width: `${isUnlocked ? autoSkipProgressPct : timeProgressPct}%`,
+                background: isUnlocked
+                  ? isStatic
+                    ? vis.primaryColor
+                    : '#86efac'
+                  : `linear-gradient(90deg, ${vis.primaryColor}, ${vis.secondaryColor})`,
+                boxShadow: `0 0 8px ${isUnlocked ? '#86efac' : vis.secondaryColor}`,
+              }}
             />
+          </div>
+
+          {/* Whisper-quiet minimal timer readout */}
+          <div
+            className={`mt-1.5 mland:mt-1 flex items-center gap-1.5 transition-opacity duration-300 ${
+              isStatic ? 'text-[#111]/55' : 'text-white/55'
+            }`}
+            style={{
+              opacity: isUnlocked ? 0.62 : 0.72,
+              textShadow: isStatic ? '0 1px 2px rgba(255,255,255,0.85)' : '0 1px 4px rgba(0,0,0,0.8)',
+            }}
+          >
+            <span
+              className={`inline-block w-1.5 h-1.5 ${isUnlocked ? 'animate-pulse' : ''}`}
+              style={{
+                backgroundColor: isUnlocked
+                  ? isStatic
+                    ? '#15803d'
+                    : '#86efac'
+                  : vis.secondaryColor,
+              }}
+            />
+            <span className="font-px text-[6.5px] mland:text-[6px] tracking-widest tabular-nums">
+              {isUnlocked ? `READY · ${autoSkipSecLeft}s` : `${(localRemainingMs / 1000).toFixed(1)}s`}
+            </span>
           </div>
         </div>
       )}
@@ -1569,9 +1654,9 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             willChange: 'transform',
           }}
         >
-          {/* Opaque Card Stand / Duel Playmat (stays cleanly untouched while the elemental timer engulfs the background!) */}
+          {/* Opaque Card Stand / Duel Playmat (fixed intrinsic tall-card aspect ratio scaled uniformly by sceneFitScale) */}
           <div
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(92vw,394px)] h-[min(138vw,620px)] rounded-[22px] border-[4px]"
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[392px] h-[618px] rounded-[22px] border-[4px]"
             style={{
               transform: 'translateZ(-16px)',
               borderColor: isStatic

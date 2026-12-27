@@ -65,7 +65,8 @@ const MAX_ACTIVE_ROOMS = 200;
 const PREVIEW_INTRO_MS = 2_800;
 const PREVIEW_HOLD_SEC = 4;
 const PREVIEW_LOCK_MS = PREVIEW_INTRO_MS + PREVIEW_HOLD_SEC * 1_000;
-const PREVIEW_SAFETY_MS = PREVIEW_LOCK_MS + 35_000;
+// Auto-skip preview after 10 seconds (4s lock + 6s open window) regardless of caster input
+const PREVIEW_SAFETY_MS = PREVIEW_LOCK_MS + 6_000;
 const DEDUCTION_AUTO_RESOLVE_MS = 30_000;
 const MIN_STUNNED_TURN_SEC = 6;
 const MATCH_INTRO_DURATION_MS = 6_250;

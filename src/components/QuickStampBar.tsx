@@ -216,7 +216,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
   return (
     <div
       data-tutorial-target="quick-stamp-bar"
-      className={`border-[3px] transition-colors ${
+      className={`w-full min-w-0 max-w-full overflow-x-clip border-[3px] transition-colors ${
         highlighted
           ? 'border-[#f59e0b] bg-white pixel-shadow-sm'
           : isP1
@@ -227,7 +227,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className={`w-full flex items-center justify-between px-3 py-2 mland:px-2 mland:py-1 text-left cursor-pointer transition-colors ${
+        className={`w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2 mland:px-2 mland:py-1 text-left cursor-pointer transition-colors ${
           highlighted
             ? 'bg-[#fef3c7] hover:bg-[#fde68a]'
             : isP1
@@ -236,14 +236,14 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
         }`}
       >
         <span
-          className={`font-px text-[9px] mland:text-[7.5px] ${
+          className={`min-w-0 truncate font-px text-[9px] mland:text-[7.5px] ${
             highlighted ? 'text-[#111]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
           }`}
         >
           {barTitle}
         </span>
         <span
-          className={`text-[16px] mland:text-[13px] ${
+          className={`shrink-0 text-[16px] mland:text-[13px] ${
             highlighted ? 'text-[#555]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
           }`}
         >
@@ -253,7 +253,7 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
 
       {open && (
         <div
-          className={`p-3 mland:p-2 border-t-[3px] mland:border-t-2 space-y-3.5 mland:space-y-1.5 text-[16px] mland:text-[13px] ${
+          className={`min-w-0 p-3 mland:p-2 border-t-[3px] mland:border-t-2 space-y-3.5 mland:space-y-1.5 text-[16px] mland:text-[13px] ${
             isP1 ? 'border-[#991b1b]' : 'border-[#1e3a8a]'
           }`}
         >
@@ -487,29 +487,29 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
             </div>
           </div>
 
-          {/* 4. Quick Play Card Button right inside the Stamp Sigil section (fixed height so label changes never shift layout) */}
+          {/* 4. Quick Play Card Button right inside the Stamp Sigil section (locked height & min-w-0 so label/state changes never shift container size) */}
           {onPlayCard && (
-            <div className="pt-1 mland:pt-0.5">
+            <div className="pt-1 pb-1 mland:pt-0.5 mland:pb-0.5 w-full min-w-0">
               <button
                 type="button"
                 disabled={playDisabled}
                 onClick={onPlayCard}
-                className={`w-full h-[44px] mland:h-[32px] flex items-center justify-center gap-2 border-[3px] mland:border-2 px-3 mland:px-2 font-px text-[9.5px] sm:text-[10.5px] mland:text-[8px] tracking-wider uppercase whitespace-nowrap overflow-hidden transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                className={`w-full min-w-0 max-w-full h-[44px] min-h-[44px] max-h-[44px] mland:h-[32px] mland:min-h-[32px] mland:max-h-[32px] shrink-0 box-border flex items-center justify-center gap-2 border-[3px] mland:border-2 px-2.5 sm:px-3 mland:px-2 font-px text-[8.5px] sm:text-[10px] mland:text-[7.5px] leading-none tracking-wider uppercase whitespace-nowrap overflow-hidden transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   isStationary
                     ? playReady
                       ? 'border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] shadow-[3px_3px_0_#111]'
-                      : 'border-[#71717a] bg-[#f4f4f5] text-[#52525b]'
+                      : 'border-[#71717a] bg-[#f4f4f5] text-[#52525b] shadow-[3px_3px_0_rgba(0,0,0,0.14)]'
                     : playReady
                       ? isP1
                         ? 'border-[#111] bg-[#d62828] hover:bg-[#b91c1c] text-white shadow-[3px_3px_0_#111]'
                         : 'border-[#111] bg-[#1d4ed8] hover:bg-[#1e40af] text-white shadow-[3px_3px_0_#111]'
                       : isP1
-                        ? 'border-[#991b1b] bg-[#fecaca] text-[#7f1d1d]'
-                        : 'border-[#1e3a8a] bg-[#bfdbfe] text-[#1e3a8a]'
+                        ? 'border-[#991b1b] bg-[#fecaca] text-[#7f1d1d] shadow-[3px_3px_0_rgba(127,29,29,0.2)]'
+                        : 'border-[#1e3a8a] bg-[#bfdbfe] text-[#1e3a8a] shadow-[3px_3px_0_rgba(30,58,138,0.2)]'
                 }`}
               >
-                <span className="shrink-0">▶</span>
-                <span className="truncate">{playLabel}</span>
+                <span className="shrink-0 leading-none">▶</span>
+                <span className="min-w-0 truncate leading-none">{playLabel}</span>
               </button>
             </div>
           )}

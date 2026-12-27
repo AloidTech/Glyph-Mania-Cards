@@ -603,7 +603,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
     onReadyChangeRef.current?.(true);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 16 / 9, 0.25, 160);
+    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 16 / 9, 0.45, 160);
     camera.position.copy(_camCurrentPos);
     camera.lookAt(_camCurrentLook);
 
@@ -3404,8 +3404,27 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       // Preserves exact 3D camera angles while pulling back & widening FOV so wizards,
       // walls, magic circles, and spells always fit comfortably without cropping.
       const aspect = viewW / Math.max(1, viewH);
+      const isWideBothDrawShot =
+        (isBothDrawFocus && !act && !cl) || cl?.phase === 'resolve-standoff';
       let zoomOutMult = 1.0;
-      if (aspect < 1.05) {
+      if (aspect < 1.05 && isWideBothDrawShot) {
+        // Mobile portrait Draw / Standoff shot: compute exact horizontal fit around both wizards (±4.4)
+        // without double-applying FOV widening + zoomOutMult pullback, keeping duelists bold and close.
+        const clampedAspect = Math.max(0.38, aspect);
+        const portraitDrawFov = THREE.MathUtils.clamp(
+          54 + (1.05 - clampedAspect) * 28,
+          54,
+          74,
+        );
+        const halfVertTan = Math.tan(THREE.MathUtils.degToRad(portraitDrawFov * 0.5));
+        const horizHalfTan = Math.max(0.24, halfVertTan * clampedAspect);
+        const targetHalfWorldW = 5.75 + (clampedAspect - 0.38) * 0.65;
+        const drawZ = THREE.MathUtils.clamp(targetHalfWorldW / horizHalfTan, 10.6, 18.6);
+        camGoalFov = portraitDrawFov;
+        _camGoalPos.set(0, 1.72, drawZ);
+        _camGoalLook.set(0, 0.32, 0);
+        zoomOutMult = 1.0;
+      } else if (aspect < 1.05) {
         // Mobile portrait (e.g. 9:20 fullscreen, 9:16, 3:4) — preserves generous horizontal framing
         const clampedAspect = Math.max(0.38, aspect);
         const baseFovRad = THREE.MathUtils.degToRad(camGoalFov);

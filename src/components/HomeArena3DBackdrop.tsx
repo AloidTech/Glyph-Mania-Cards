@@ -117,7 +117,7 @@ export const HomeArena3DBackdrop: React.FC = () => {
     renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.25, 160);
+    const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.45, 160);
 
     // Full 360-degree 3D Pixel-Art Arena Courtyard + Standing P1 (Crimson) & P2 (Cobalt) 3D Wizards
     const stage = createArena3DStage(scene, renderer, isSoftwareGl);

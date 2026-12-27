@@ -708,7 +708,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
 
         startAfterPan(() => {
           setCastingPlayer(ev.casterSeat);
-          retroAudio.playConjure();
+          retroAudio.playSpellActivation(c.element, c.stage1Form, c.mode === 'STATIONARY');
           setClashVisual({
             id: `clash-${ev.seq}`,
             incoming,
@@ -717,7 +717,11 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             phase: 'counter-manifest',
           });
           schedule(() => {
-            retroAudio.playCast();
+            retroAudio.playSpellAttack(
+              incoming.element,
+              incoming.stage1Form,
+              incoming.mode === 'STATIONARY',
+            );
             setClashVisual((prev) => (prev ? { ...prev, phase: 'incoming-approach' } : null));
           }, 680);
           schedule(() => {
@@ -739,7 +743,9 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             setArenaPerspectiveSeat(postClashPerspective);
             setFrozenFighters(null);
             if (ev.directDamageToSeat !== null && ev.directDamageAmount > 0) {
-              retroAudio.playImpact();
+              retroAudio.playSpellHit(winningContender.element, winningContender.stage1Form, {
+                surged: ev.directBoosted,
+              });
               const attackerSeat: 0 | 1 = ev.directDamageToSeat === 0 ? 1 : 0;
               setActionVisual({
                 id: `clash-hit-${ev.seq}`,
@@ -768,7 +774,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               }
               triggerHitReaction(ev.directDamageToSeat, ev.directElement, ev.directBoosted);
             } else if (ev.backlashSeat !== null && ev.backlashAmount > 0) {
-              retroAudio.playImpact();
+              retroAudio.playSpellHit(c.element, c.stage1Form, { surged: false });
               setArenaFocusPlayer(ev.backlashSeat === 'both' ? 'both' : ev.backlashSeat);
               if (ev.backlashSeat === 'both') {
                 addDamageCounter(0, ev.backlashAmount, '#d62828', 'WALL SHOCK');
@@ -805,7 +811,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         if (c.mode === 'STATIONARY') {
           startAfterPan(() => {
             setCastingPlayer(ev.casterSeat);
-            retroAudio.playConjure();
+            retroAudio.playSpellActivation(c.element, c.stage1Form, true);
             setTransientCaption(`Conjuring ${c.spellName}…`);
             setActionVisual({
               id: `act-${ev.seq}`,
@@ -820,7 +826,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               strokes: ev.strokes,
             });
             schedule(() => {
-              retroAudio.playWard();
+              retroAudio.playSpellAttack(c.element, c.stage1Form, true);
               setTransientCaption(null);
               setActionVisual((prev) => (prev ? { ...prev, phase: 'stationary-pulse' } : null));
               setCastingPlayer(null);
@@ -833,7 +839,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         }
         startAfterPan(() => {
           setCastingPlayer(ev.casterSeat);
-          retroAudio.playCast();
+          retroAudio.playSpellActivation(c.element, c.stage1Form, false);
+          schedule(() => {
+            retroAudio.playSpellAttack(c.element, c.stage1Form, false);
+          }, 140);
           setActionVisual({
             id: `act-${ev.seq}`,
             caster: ev.casterSeat,
@@ -1133,7 +1142,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     // ── Unopposed Stationary Wall ("Let Guard Stand" or reaction timer expired) ──
     if (ev.contender.mode === 'STATIONARY') {
       setFrozenFighters(null);
-      retroAudio.playWard();
+      retroAudio.playSpellAttack(ev.contender.element, ev.contender.stage1Form, true);
       setActionVisual({
         id: `wall-stand-${ev.seq}`,
         caster: ev.attackerSeat,
@@ -1187,7 +1196,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           : 'resolve-breach';
 
       schedule(() => {
-        retroAudio.playConjure();
+        retroAudio.playSpellActivation(wallContender.element, wallContender.stage1Form, true);
         setActionVisual(null);
         setClashVisual({
           id: `wall-clash-${ev.seq}`,
@@ -1197,7 +1206,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           phase: 'counter-manifest',
         });
         schedule(() => {
-          retroAudio.playCast();
+          retroAudio.playSpellAttack(ev.contender.element, ev.contender.stage1Form, false);
           setClashVisual((prev) => (prev ? { ...prev, phase: 'incoming-approach' } : null));
         }, 680);
         schedule(() => {
@@ -1219,7 +1228,9 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           setArenaPerspectiveSeat(ev.attackerSeat);
           setFrozenFighters(null);
           if (!ev.blockedByWall && ev.damage > 0) {
-            retroAudio.playImpact();
+            retroAudio.playSpellHit(ev.contender.element, ev.contender.stage1Form, {
+              surged: false,
+            });
             setActionVisual({
               id: `hit-${ev.seq}`,
               caster: ev.attackerSeat,
@@ -1279,7 +1290,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       const impactAt = ARENA_RESUME_MS;
       schedule(() => {
         setActionVisual((prev) => (prev ? { ...prev, phase: 'impact' } : null));
-        retroAudio.playImpact();
+        retroAudio.playSpellHit(ev.contender.element, ev.contender.stage1Form, { surged: false });
         addDamageCounter(
           ev.defenderSeat,
           stage1Share,
@@ -1299,18 +1310,20 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
 
       if (hasStage2) {
         schedule(() => {
-          retroAudio.playConjure();
+          retroAudio.playSpellActivation(ev.contender.element, ev.contender.stage2Form!, false);
           setTransientCaption(
             `Floor Eruption · ${FORM_SPECS[ev.contender.stage2Form!].displayLabel}`,
           );
           setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2-approach' } : null));
         }, impactAt + 560);
         schedule(() => {
-          retroAudio.playCast();
+          retroAudio.playSpellAttack(ev.contender.element, ev.contender.stage2Form!, false);
         }, impactAt + 840);
         schedule(() => {
           setFrozenFighters(null);
-          retroAudio.playStage2();
+          retroAudio.playSpellHit(ev.contender.element, ev.contender.stage2Form!, {
+            isStage2: true,
+          });
           setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2' } : null));
           addDamageCounter(
             ev.defenderSeat,
@@ -1995,7 +2008,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                   isCardPlayHolding ? 'opacity-0 pointer-events-none' : 'opacity-100'
                 }`}
               >
-                <div className="lg:col-span-6 mland:col-span-5 flex flex-col items-center gap-2 sm:gap-3 mland:gap-1.5">
+                <div className="min-w-0 lg:col-span-6 mland:col-span-5 flex flex-col items-center gap-2 sm:gap-3 mland:gap-1.5">
                   {/* Counter Mode Intel */}
                   {isCounterDraft && match.pendingIncoming && (
                     <div
@@ -2156,7 +2169,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                   </div>
                 </div>
 
-                <div className="lg:col-span-6 mland:col-span-7 flex flex-col gap-4 mland:gap-2 pb-6 mland:pb-3">
+                <div className="min-w-0 lg:col-span-6 mland:col-span-7 flex flex-col gap-4 mland:gap-2 pb-6 mland:pb-3">
                   <StabilityPreviewPanel
                     activePlayer={mySeat}
                     glyph={glyph}

@@ -1398,6 +1398,7 @@ export default function App() {
   const tickStatusesForFighter = useCallback(
     (fighterIdx: 0 | 1, ticksToRun: number) => {
       let totalDotDamage = 0;
+      let tickElement: ElementId | undefined;
       setFighters((prev) => {
         const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
         const f = {
@@ -1412,6 +1413,16 @@ export default function App() {
             st.remainingTicks--;
             if (st.elapsedTicks % st.intervalTicks === 0) {
               totalDotDamage += st.tickDamage;
+              if (!tickElement) {
+                tickElement =
+                  st.effectType === 'BURNING'
+                    ? 'FIRE'
+                    : st.effectType === 'SLOWED' || st.effectType === 'WAVE_SURGE'
+                      ? 'WATER'
+                      : st.effectType === 'STUNNED'
+                        ? 'EARTH'
+                        : 'AIR';
+              }
             }
           }
         }
@@ -1421,7 +1432,7 @@ export default function App() {
         return next;
       });
       if (totalDotDamage > 0) {
-        retroAudio.playImpact();
+        retroAudio.playStatusTick(tickElement);
         triggerHit(fighterIdx, 840);
         addDamageCounter(fighterIdx, totalDotDamage, '#f59e0b', 'DOT');
       }
@@ -1894,7 +1905,7 @@ export default function App() {
 
     const actionId = `tut-act-${Date.now()}`;
     setCastingPlayer(rivalIdx);
-    retroAudio.playCast();
+    retroAudio.playSpellAttack('FIRE', stage1Form, false);
     setActionVisual({
       id: actionId,
       caster: rivalIdx,
@@ -2711,7 +2722,7 @@ export default function App() {
             phase: 'counter-manifest',
           });
         });
-        retroAudio.playConjure();
+        retroAudio.playSpellActivation(wallContender.element, wallContender.stage1Form, true);
         await sleep(620);
 
         setClashVisual({
@@ -2721,7 +2732,7 @@ export default function App() {
           resolution: standingResolution,
           phase: 'incoming-approach',
         });
-        retroAudio.playCast();
+        retroAudio.playSpellAttack(contender.element, contender.stage1Form, false);
         await sleep(660);
 
         setClashVisual({
@@ -2917,7 +2928,7 @@ export default function App() {
       });
 
       setActionVisual((prev) => (prev ? { ...prev, phase: 'impact' } : null));
-      retroAudio.playImpact();
+      retroAudio.playSpellHit(el, stage1Form, { surged: effectiveSurged });
       setFlashArena(stage1Dealt > 0);
       if (stage1Dealt > 0) {
         window.setTimeout(() => setFlashArena(false), 260);
@@ -2977,7 +2988,7 @@ export default function App() {
             next[targetIdx] = def;
             return next;
           });
-          retroAudio.playImpact();
+          retroAudio.playSpellHit(el, 'whirl', { surged: effectiveSurged, isWaveTick: true });
           triggerCameraShake('normal');
           triggerHit(targetIdx, 640);
           setWizardReaction(
@@ -3004,7 +3015,7 @@ export default function App() {
 
       if (spawnedStage2 && stage2Form) {
         // 1. Charge floor rune directly beneath the target, then erupt Form 2 straight UP out of the arena floor!
-        retroAudio.playConjure();
+        retroAudio.playSpellActivation(el, stage2Form, false);
         showTransientCaption(`Floor Eruption · ${spawnedStage2.blueprint.name}`, 1250);
         setActionVisual((prev) =>
           prev
@@ -3023,11 +3034,11 @@ export default function App() {
               },
         );
         await sleep(340);
-        retroAudio.playCast();
+        retroAudio.playSpellAttack(el, stage2Form, false);
         await sleep(240);
 
         // 2. Floor Beam Impact! Deal Stage 2 damage & add live to the cumulative damage counter
-        retroAudio.playStage2();
+        retroAudio.playSpellHit(el, stage2Form, { surged: effectiveSurged, isStage2: true });
         setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2' } : null));
 
         const s2Raw = Math.max(
@@ -3143,7 +3154,11 @@ export default function App() {
       let roundWinner: 0 | 1 | null = null;
       let drawFocusBoth = false;
       if (ctx.incomingContender.mode === 'STATIONARY') {
-        retroAudio.playWard();
+        retroAudio.playSpellAttack(
+          ctx.incomingContender.element,
+          ctx.incomingContender.stage1Form,
+          true,
+        );
         erectStationaryWall(ctx.attackerIdx, ctx.incomingContender);
         showTransientCaption(`${ctx.incomingContender.spellName} erected!`, 1250);
         setActionVisual({
@@ -3489,11 +3504,19 @@ export default function App() {
           phase: 'counter-manifest',
         });
       });
-      retroAudio.playConjure();
+      retroAudio.playSpellActivation(
+        contender.element,
+        contender.stage1Form,
+        contender.mode === 'STATIONARY',
+      );
       await sleep(1200);
 
       // Step 2: Incoming phenomenon continues into the Counter phenomenon to clash
-      retroAudio.playCast();
+      retroAudio.playSpellAttack(
+        activeCounter.incomingContender.element,
+        activeCounter.incomingContender.stage1Form,
+        activeCounter.incomingContender.mode === 'STATIONARY',
+      );
       setClashVisual((prev) => (prev ? { ...prev, phase: 'incoming-approach' } : null));
       await sleep(780);
 
@@ -3815,7 +3838,7 @@ export default function App() {
 
     // Deliberate Phenomenon Spawning Animation at the active caster's side edge
     setCastingPlayer(me);
-    retroAudio.playConjure();
+    retroAudio.playSpellActivation(el, stage1Form, resolved.movementMode === 'STATIONARY');
     showTransientCaption(`Conjuring ${blueprintSummary.spellName}…`, 1450);
     setActionVisual({
       id: actionId,
@@ -3834,11 +3857,12 @@ export default function App() {
 
     if (resolved.movementMode === 'STATIONARY') {
       // Hold Stationary Wall in place while giving the opponent a reaction window to Counter & breach mid-cast
+      retroAudio.playSpellAttack(el, stage1Form, true);
       setActionVisual((prev) =>
         prev ? { ...prev, phase: 'stationary-pulse', recoilOffset: recoilPx } : null,
       );
     } else {
-      retroAudio.playCast();
+      retroAudio.playSpellAttack(el, stage1Form, false);
       setActionVisual((prev) =>
         prev ? { ...prev, phase: 'launching', recoilOffset: recoilPx } : null,
       );
@@ -4443,7 +4467,7 @@ export default function App() {
               phenoFlash ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
             }${tutorialActive ? 'pb-60 sm:pb-52 mland:pb-36' : ''}`}
           >
-            <div className="lg:col-span-6 mland:col-span-5 flex flex-col items-center gap-2 sm:gap-2.5 mland:gap-1.5">
+            <div className="min-w-0 lg:col-span-6 mland:col-span-5 flex flex-col items-center gap-2 sm:gap-2.5 mland:gap-1.5">
               {/* Mobile Portrait Health Bars (hidden on desktop and mobile landscape since header shows them) */}
               <div className="w-full max-w-[316px] sm:max-w-[348px] flex md:hidden mland:hidden items-center gap-2">
                 <HealthBar
@@ -4641,7 +4665,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="lg:col-span-6 mland:col-span-7 flex flex-col gap-4 mland:gap-2 pb-6 mland:pb-3">
+            <div className="min-w-0 lg:col-span-6 mland:col-span-7 flex flex-col gap-4 mland:gap-2 pb-6 mland:pb-3">
               <div data-tutorial-target="stability-panel">
                 <StabilityPreviewPanel
                   activePlayer={activePlayer}

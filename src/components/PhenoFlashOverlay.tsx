@@ -194,7 +194,7 @@ export const NormalDraftCardFace: React.FC<{
   return (
     <div
       className={`relative ${
-        tabletopMode ? 'w-[min(86vw,336px)]' : 'w-[min(90vw,356px)]'
+        tabletopMode ? 'w-[336px]' : 'w-[min(90vw,356px)]'
       } flex flex-col border-[4px] overflow-hidden select-none ${
         isWall
           ? 'border-[#111] bg-white text-[#111]'
@@ -237,7 +237,7 @@ export const NormalDraftCardFace: React.FC<{
         <div
           className={`relative mx-auto ${
             tabletopMode
-              ? 'w-[min(70vw,236px,28dvh)] h-[min(70vw,236px,28dvh)]'
+              ? 'w-[228px] h-[228px]'
               : 'w-[min(76vw,264px,31dvh)] h-[min(76vw,264px,31dvh)]'
           } border-[3px] bg-white overflow-hidden ${
             isWall ? 'border-[#111]' : isCrimsonCaster ? 'border-[#7f1d1d]' : 'border-[#1e3a8a]'
@@ -398,8 +398,8 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
       className={`relative ${
-        tabletopMode ? 'w-[min(86vw,336px)]' : 'w-[min(90vw,356px)]'
-      } max-h-[95dvh] flex flex-col border-[4px] ${
+        tabletopMode ? 'w-[336px]' : 'w-[min(90vw,356px)] max-h-[95dvh]'
+      } flex flex-col border-[4px] ${
         isWall
           ? 'border-[#111] bg-gradient-to-b from-white via-[#fcfdff] to-[#f1f5f9] text-[#111]'
           : `border-white ${isCrimsonCaster ? 'bg-[#1a0d10]' : 'bg-[#0d1526]'} text-white`
@@ -546,7 +546,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         <div
           className={`relative mx-auto ${
             tabletopMode
-              ? 'w-[min(70vw,236px,28dvh)] h-[min(70vw,236px,28dvh)]'
+              ? 'w-[228px] h-[228px]'
               : 'w-[min(76vw,264px,31dvh)] h-[min(76vw,264px,31dvh)]'
           } border-[3px] overflow-hidden ${
             isWall ? 'bg-white' : 'border-white bg-[#09090b]'
@@ -742,13 +742,13 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
             return (
               <div
                 key={idx}
-                className={`h-2 border ${isWall ? 'border-[#111]/70' : 'border-white/60'}`}
+                className={`h-2.5 border ${isWall ? 'border-[#111]/75' : 'border-white/65'}`}
                 style={{
                   backgroundColor: active
                     ? segBg
                     : isWall
                       ? '#f4f4f5'
-                      : 'rgba(255,255,255,0.12)',
+                      : 'rgba(255,255,255,0.14)',
                 }}
               />
             );

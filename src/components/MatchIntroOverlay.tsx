@@ -107,7 +107,7 @@ export const MatchIntroOverlay: React.FC<MatchIntroOverlayProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Duelist Introduction and Match Countdown"
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#111]/88 p-4 text-white select-none"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#111]/88 p-4 mland:p-2 text-white select-none"
     >
       {/* Top-Right Skip Intro Control */}
       <button
@@ -120,7 +120,7 @@ export const MatchIntroOverlay: React.FC<MatchIntroOverlayProps> = ({
             onComplete();
           }
         }}
-        className={`pixel-btn absolute top-4 right-4 text-[8.5px] min-h-[40px] px-3 whitespace-nowrap ${
+        className={`pixel-btn absolute top-4 right-4 mland:top-2 mland:right-2 text-[8.5px] mland:text-[7.5px] min-h-[40px] mland:min-h-[30px] px-3 mland:px-2.5 whitespace-nowrap ${
           onlineSkipState?.mySkipped
             ? 'bg-[#f4f4f5] text-[#555] cursor-not-allowed opacity-85'
             : 'bg-white text-[#111] hover:bg-[#f4f4f5] cursor-pointer'
@@ -134,21 +134,21 @@ export const MatchIntroOverlay: React.FC<MatchIntroOverlayProps> = ({
       {isShowcase ? (
         <div
           key={step}
-          className="animate-intro-card-in w-full max-w-[460px] border-[4px] border-white bg-[#111] p-6 text-center"
+          className="animate-intro-card-in w-full max-w-[460px] mland:max-w-[330px] border-[4px] mland:border-[3px] border-white bg-[#111] p-6 mland:p-3 text-center"
           style={{
-            boxShadow: `0 0 0 4px #111, 10px 10px 0 ${showcasePlayer === 0 ? '#d62828' : '#1d4ed8'}`,
+            boxShadow: `0 0 0 4px #111, 8px 8px 0 ${showcasePlayer === 0 ? '#d62828' : '#1d4ed8'}`,
           }}
         >
-          <div className="flex items-center justify-between text-[16px] text-white/75 border-b-2 border-white/25 pb-2">
-            <span className="font-px text-[9px]" style={{ color: showcasePlayer === 0 ? '#fca5a5' : '#93c5fd' }}>
+          <div className="flex items-center justify-between text-[16px] mland:text-[13px] text-white/75 border-b-2 border-white/25 pb-2 mland:pb-1">
+            <span className="font-px text-[9px] mland:text-[7px]" style={{ color: showcasePlayer === 0 ? '#fca5a5' : '#93c5fd' }}>
               {showcasePlayer === 0 ? 'DUELIST 01 · FIRST TO DRAW' : 'DUELIST 02 · CHALLENGER'}
             </span>
             <span className="tabular-nums">{startingHp} HP</span>
           </div>
 
-          <div className="my-6 flex flex-col items-center justify-center">
+          <div className="my-6 mland:my-2.5 flex flex-col items-center justify-center">
             <div
-              className="relative flex items-center justify-center w-[156px] h-[176px] border-[3px] border-white bg-white/95"
+              className="relative flex items-center justify-center w-[156px] h-[176px] mland:w-[94px] mland:h-[106px] border-[3px] mland:border-[2px] border-white bg-white/95"
               style={{
                 boxShadow: `6px 6px 0 ${showcasePlayer === 0 ? '#d62828' : '#1d4ed8'}`,
               }}
@@ -156,52 +156,52 @@ export const MatchIntroOverlay: React.FC<MatchIntroOverlayProps> = ({
               <div className="animate-mage-idle-bob">
                 <WizardSprite
                   playerIndex={showcasePlayer}
-                  className="w-[92px] h-[132px]"
+                  className="w-[92px] h-[132px] mland:w-[56px] mland:h-[80px]"
                 />
               </div>
             </div>
           </div>
 
           <h2
-            className="font-px text-[20px] sm:text-[24px] leading-snug text-white break-words"
+            className="font-px text-[20px] sm:text-[24px] mland:text-[14px] leading-snug text-white break-words"
             style={{
               textShadow: `3px 3px 0 ${showcasePlayer === 0 ? '#d62828' : '#1d4ed8'}`,
             }}
           >
             {showcasePlayer === 0 ? p1Name : p2Name}
           </h2>
-          <p className="mt-2 text-[19px] text-white/80">
+          <p className="mt-2 mland:mt-1 text-[19px] mland:text-[14px] mland:leading-tight text-white/80">
             {showcasePlayer === 0
               ? `Ready your wand — ${castTimeSec}s cast timer begins after countdown.`
               : 'Standing opposite in the arena, ready to Counter-Cast.'}
           </p>
         </div>
       ) : (
-        <div className="w-full max-w-[540px] flex flex-col items-center text-center">
+        <div className="w-full max-w-[540px] mland:max-w-[420px] flex flex-col items-center text-center">
           {/* Both Duelists Facing Off */}
-          <div className="mb-6 flex items-end justify-center gap-8 sm:gap-14">
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="border-[3px] border-white bg-white p-2.5">
-                <WizardSprite playerIndex={0} className="w-[62px] h-[88px]" />
+          <div className="mb-6 mland:mb-2.5 flex items-end justify-center gap-8 sm:gap-14 mland:gap-6">
+            <div className="flex flex-col items-center gap-1.5 mland:gap-1">
+              <div className="border-[3px] mland:border-[2px] border-white bg-white p-2.5 mland:p-1.5">
+                <WizardSprite playerIndex={0} className="w-[62px] h-[88px] mland:w-[40px] mland:h-[58px]" />
               </div>
-              <span className="font-px text-[9px] text-[#fca5a5] max-w-[130px] truncate">
+              <span className="font-px text-[9px] mland:text-[7.5px] text-[#fca5a5] max-w-[130px] mland:max-w-[100px] truncate">
                 {p1Name}
               </span>
             </div>
 
-            <span className="font-px text-[14px] text-[#fde047] pb-10">VS</span>
+            <span className="font-px text-[14px] mland:text-[11px] text-[#fde047] pb-10 mland:pb-5">VS</span>
 
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="border-[3px] border-white bg-white p-2.5">
-                <WizardSprite playerIndex={1} className="w-[62px] h-[88px]" />
+            <div className="flex flex-col items-center gap-1.5 mland:gap-1">
+              <div className="border-[3px] mland:border-[2px] border-white bg-white p-2.5 mland:p-1.5">
+                <WizardSprite playerIndex={1} className="w-[62px] h-[88px] mland:w-[40px] mland:h-[58px]" />
               </div>
-              <span className="font-px text-[9px] text-[#93c5fd] max-w-[130px] truncate">
+              <span className="font-px text-[9px] mland:text-[7.5px] text-[#93c5fd] max-w-[130px] mland:max-w-[100px] truncate">
                 {p2Name}
               </span>
             </div>
           </div>
 
-          <div className="font-px text-[10px] text-white/75 tracking-wider uppercase mb-3">
+          <div className="font-px text-[10px] mland:text-[8px] text-white/75 tracking-wider uppercase mb-3 mland:mb-1.5">
             {p1Name}&apos;s Turn Begins In
           </div>
 
@@ -209,8 +209,8 @@ export const MatchIntroOverlay: React.FC<MatchIntroOverlayProps> = ({
             key={step}
             className={`animate-countdown-pop font-px leading-none tabular-nums ${
               step === 'go'
-                ? 'text-[42px] sm:text-[56px] text-[#fde047]'
-                : 'text-[64px] sm:text-[84px] text-white'
+                ? 'text-[42px] sm:text-[56px] mland:text-[32px] text-[#fde047]'
+                : 'text-[64px] sm:text-[84px] mland:text-[42px] text-white'
             }`}
             style={{
               textShadow: step === 'go' ? '5px 5px 0 #d62828' : '5px 5px 0 #1d4ed8',

@@ -603,7 +603,7 @@ export const BLIT_FRAGMENT_SHADER = /* glsl */ `
         float dU = linearizeDepth(texture2D(tDepth, sampleUv + vec2(0.0, uTexelSize.y)).r);
         float dD = linearizeDepth(texture2D(tDepth, sampleUv + vec2(0.0, -uTexelSize.y)).r);
         float maxDiff = max(max(dL - dC, dR - dC), max(dU - dC, dD - dC));
-        float threshold = max(0.42, dC * 0.065);
+        float threshold = max(0.42, dC * 0.065 + dC * dC * 0.0014);
         if (maxDiff > threshold) {
           col = mix(col, vec3(0.08, 0.07, 0.10), 0.78 * clamp(uOutlineStrength, 0.0, 1.0));
         }

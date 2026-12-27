@@ -459,29 +459,50 @@ export function assemblePhenomenon(
 
   const spellName = generatePhenomenonName(glyph, primaryForm, secondaryForm);
 
-  // Stationary phenomena form a defensive vertical Wall (0 damage to opponent)
+  // Sum full DoT potential across status payloads so DoT-heavy & Whirl spells
+  // channel their sustained energy fairly into both Stationary Walls and Clashes.
+  const sumStatusTickDamage = (bp: IPhenomenonBlueprint | null): number => {
+    if (!bp) return 0;
+    return bp.statusPayloads.reduce(
+      (sum, st) => sum + st.tickDamage * Math.floor(st.durationTicks / st.intervalTicks),
+      0,
+    );
+  };
+  const stage1DotTotal = sumStatusTickDamage(stage1Blueprint);
+  const stage2DotTotal = sumStatusTickDamage(stage2Blueprint);
+
+  // Stationary phenomena form a defensive vertical Wall (0 damage to opponent),
+  // converting direct impact + DoT energy + Whirl current mass + Earth mass into barrier strength.
   const effectorBase = glyph.elementSystemKey
     ? SIGIL_BY_KEY[glyph.elementSystemKey]?.baseHitDamage ?? 18
     : 18;
+  const stage1WaveMass = primaryForm === 'whirl' ? 10 : 0;
+  const stage2WaveMass = secondaryForm === 'whirl' ? 7 : 0;
+  const earthMassBonus = glyph.element === 'EARTH' ? 4 : 0;
+  const stage1WallEnergy =
+    stage1Blueprint.baseHitDamage +
+    Math.round(stage1DotTotal * 0.28) +
+    stage1WaveMass +
+    earthMassBonus;
+  const stage2WallEnergy = stage2Blueprint
+    ? stage2Blueprint.baseHitDamage + Math.round(stage2DotTotal * 0.22) + stage2WaveMass
+    : 0;
   const wallBase = Math.max(
-    stage1Blueprint.baseHitDamage,
-    Math.round(effectorBase * (primaryForm === 'whirl' ? 1.15 : 1.0) * emissionScale),
+    Math.round(stage1WallEnergy * 0.86),
+    Math.round(effectorBase * emissionScale),
   );
   const stage2WallBonus = stage2Blueprint
-    ? Math.max(6, Math.round(stage2Blueprint.baseHitDamage * 0.6))
+    ? Math.max(8, Math.round(stage2WallEnergy * 0.52))
     : 0;
   const anchorWallBonus = glyph.validCardinals.length * 2;
-  const wallStrength = isWall ? Math.max(14, wallBase + stage2WallBonus + anchorWallBonus) : 0;
+  const wallStrength = isWall ? Math.max(18, wallBase + stage2WallBonus + anchorWallBonus) : 0;
 
   const totalExpectedHitDamage = isWall
     ? 0
     : stage1Blueprint.baseHitDamage + (stage2Blueprint ? stage2Blueprint.baseHitDamage : 0);
   const totalStatusTickDamage = isWall
     ? 0
-    : stage1Blueprint.statusPayloads.reduce(
-        (sum, st) => sum + st.tickDamage * Math.floor(st.durationTicks / st.intervalTicks),
-        0,
-      );
+    : stage1DotTotal + Math.round(stage2DotTotal * 0.65);
 
   return {
     phenomena: [primaryInstance],

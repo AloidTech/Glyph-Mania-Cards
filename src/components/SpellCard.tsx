@@ -1197,8 +1197,8 @@ export const SpellCard: React.FC<SpellCardProps> = ({
               : theme.strip
           }`}
         >
-          <span className="shrink-0">▶</span>
-          <span className="truncate">{playLabel}</span>
+          <span className="shrink-0 leading-none">▶</span>
+          <span className="min-w-0 truncate leading-none">{playLabel}</span>
         </button>
       </div>
 

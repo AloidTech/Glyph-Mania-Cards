@@ -1,5 +1,55 @@
+import type { ElementId, SpellFormKey } from './types';
+
+interface ToneOpts {
+  type?: OscillatorType;
+  startFreq: number;
+  endFreq?: number;
+  durationSec: number;
+  delaySec?: number;
+  gainVal?: number;
+  attackSec?: number;
+  detune?: number;
+  filterType?: BiquadFilterType;
+  filterStartFreq?: number;
+  filterEndFreq?: number;
+  filterQ?: number;
+}
+
+interface NoiseOpts {
+  kind?: 'white' | 'pink';
+  durationSec: number;
+  delaySec?: number;
+  filterType?: BiquadFilterType;
+  startFreq: number;
+  endFreq?: number;
+  q?: number;
+  gainVal?: number;
+  attackSec?: number;
+}
+
+interface FmToneOpts {
+  carrierType?: OscillatorType;
+  carrierStartFreq: number;
+  carrierEndFreq?: number;
+  modFreq: number;
+  modDepth: number;
+  durationSec: number;
+  delaySec?: number;
+  gainVal?: number;
+  attackSec?: number;
+}
+
+export interface SpellHitSoundOpts {
+  surged?: boolean;
+  isStage2?: boolean;
+  isWaveTick?: boolean;
+}
+
 class RetroAudioEngine {
   private ctx: AudioContext | null = null;
+  private masterBus: GainNode | null = null;
+  private whiteNoiseBuf: AudioBuffer | null = null;
+  private pinkNoiseBuf: AudioBuffer | null = null;
   public muted = false;
 
   private ensureContext(): AudioContext | null {
@@ -10,12 +60,188 @@ class RetroAudioEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
+        const compressor = this.ctx.createDynamicsCompressor();
+        compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+        compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+        compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+        compressor.attack.setValueAtTime(0.004, this.ctx.currentTime);
+        compressor.release.setValueAtTime(0.16, this.ctx.currentTime);
+
+        const master = this.ctx.createGain();
+        master.gain.setValueAtTime(0.92, this.ctx.currentTime);
+        master.connect(compressor);
+        compressor.connect(this.ctx.destination);
+        this.masterBus = master;
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  private getOutput(ctx: AudioContext): AudioNode {
+    return this.masterBus ?? ctx.destination;
+  }
+
+  private getNoiseBuffer(ctx: AudioContext, kind: 'white' | 'pink'): AudioBuffer {
+    if (kind === 'white' && this.whiteNoiseBuf) return this.whiteNoiseBuf;
+    if (kind === 'pink' && this.pinkNoiseBuf) return this.pinkNoiseBuf;
+
+    const length = Math.floor(ctx.sampleRate * 1.6);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+
+    if (kind === 'white') {
+      for (let i = 0; i < length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      this.whiteNoiseBuf = buffer;
+    } else {
+      // Paul Kellet pink-noise approximation for warm rumbles, flames, and surf
+      let b0 = 0;
+      let b1 = 0;
+      let b2 = 0;
+      let b3 = 0;
+      let b4 = 0;
+      let b5 = 0;
+      let b6 = 0;
+      for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.969 * b2 + white * 0.153852;
+        b3 = 0.8665 * b3 + white * 0.3104856;
+        b4 = 0.55 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.016898;
+        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.14;
+        b6 = white * 0.115926;
+      }
+      this.pinkNoiseBuf = buffer;
+    }
+    return buffer;
+  }
+
+  private tone(opts: ToneOpts): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const delay = opts.delaySec ?? 0;
+    const dur = Math.max(0.015, opts.durationSec);
+    const now = ctx.currentTime + delay;
+    const attack = Math.min(opts.attackSec ?? 0.008, dur * 0.45);
+    const peak = opts.gainVal ?? 0.08;
+
+    const osc = ctx.createOscillator();
+    osc.type = opts.type ?? 'triangle';
+    osc.frequency.setValueAtTime(Math.max(24, opts.startFreq), now);
+    if (opts.detune) osc.detune.setValueAtTime(opts.detune, now);
+    if (opts.endFreq !== undefined && opts.endFreq !== opts.startFreq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(24, opts.endFreq), now + dur);
+    }
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0008, now);
+    gain.gain.linearRampToValueAtTime(peak, now + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    if (opts.filterType && opts.filterStartFreq) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = opts.filterType;
+      filter.Q.setValueAtTime(opts.filterQ ?? 1.2, now);
+      filter.frequency.setValueAtTime(Math.max(30, opts.filterStartFreq), now);
+      if (opts.filterEndFreq !== undefined && opts.filterEndFreq !== opts.filterStartFreq) {
+        filter.frequency.exponentialRampToValueAtTime(
+          Math.max(30, opts.filterEndFreq),
+          now + dur,
+        );
+      }
+      osc.connect(filter);
+      filter.connect(gain);
+    } else {
+      osc.connect(gain);
+    }
+
+    gain.connect(this.getOutput(ctx));
+    osc.start(now);
+    osc.stop(now + dur + 0.025);
+  }
+
+  private noise(opts: NoiseOpts): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const delay = opts.delaySec ?? 0;
+    const dur = Math.max(0.015, opts.durationSec);
+    const now = ctx.currentTime + delay;
+    const attack = Math.min(opts.attackSec ?? 0.012, dur * 0.45);
+    const peak = opts.gainVal ?? 0.12;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx, opts.kind ?? 'white');
+    // Offset into buffer slightly so repeated bursts never phase-lock
+    const maxOffset = Math.max(0, src.buffer.duration - dur - 0.05);
+    const offset = maxOffset > 0 ? Math.random() * maxOffset : 0;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = opts.filterType ?? 'bandpass';
+    filter.Q.setValueAtTime(opts.q ?? 1.5, now);
+    filter.frequency.setValueAtTime(Math.max(35, opts.startFreq), now);
+    if (opts.endFreq !== undefined && opts.endFreq !== opts.startFreq) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(35, opts.endFreq), now + dur);
+    }
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0008, now);
+    gain.gain.linearRampToValueAtTime(peak, now + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.getOutput(ctx));
+    src.start(now, offset, dur + 0.02);
+    src.stop(now + dur + 0.025);
+  }
+
+  private fmTone(opts: FmToneOpts): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const delay = opts.delaySec ?? 0;
+    const dur = Math.max(0.02, opts.durationSec);
+    const now = ctx.currentTime + delay;
+    const attack = Math.min(opts.attackSec ?? 0.01, dur * 0.4);
+    const peak = opts.gainVal ?? 0.075;
+
+    const carrier = ctx.createOscillator();
+    carrier.type = opts.carrierType ?? 'sine';
+    carrier.frequency.setValueAtTime(Math.max(28, opts.carrierStartFreq), now);
+    if (opts.carrierEndFreq !== undefined && opts.carrierEndFreq !== opts.carrierStartFreq) {
+      carrier.frequency.exponentialRampToValueAtTime(Math.max(28, opts.carrierEndFreq), now + dur);
+    }
+
+    const mod = ctx.createOscillator();
+    mod.type = 'sine';
+    mod.frequency.setValueAtTime(Math.max(4, opts.modFreq), now);
+
+    const modGain = ctx.createGain();
+    modGain.gain.setValueAtTime(opts.modDepth, now);
+    modGain.gain.exponentialRampToValueAtTime(Math.max(1, opts.modDepth * 0.2), now + dur);
+
+    const outGain = ctx.createGain();
+    outGain.gain.setValueAtTime(0.0008, now);
+    outGain.gain.linearRampToValueAtTime(peak, now + attack);
+    outGain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    mod.connect(modGain);
+    modGain.connect(carrier.frequency);
+    carrier.connect(outGain);
+    outGain.connect(this.getOutput(ctx));
+
+    carrier.start(now);
+    mod.start(now);
+    carrier.stop(now + dur + 0.025);
+    mod.stop(now + dur + 0.025);
   }
 
   private beep(
@@ -39,9 +265,1174 @@ class RetroAudioEngine {
     gain.gain.setValueAtTime(gainVal, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + durationSec + 0.02);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // CUSTOM SPELL SOUND EFFECTS: ACTIVATION -> ATTACK -> HIT
+  // Tailored to every Element (FIRE, WATER, EARTH, AIR) & Form
+  // (base Bolt, dash, whirl, condense, compress, plus STATIONARY Wall)
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /**
+   * Phase 1 — Spell Activation / Conjure / Summon
+   */
+  public playSpellActivation(
+    element: ElementId,
+    form: SpellFormKey,
+    isStationary = false,
+  ): void {
+    if (!this.ensureContext()) return;
+
+    // 1. Element Activation Signature
+    switch (element) {
+      case 'FIRE': {
+        // Deep rising furnace intake + crackling ember ignition sparks
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.72,
+          delaySec: 0,
+          filterType: 'lowpass',
+          startFreq: 140,
+          endFreq: 780,
+          q: 1.6,
+          gainVal: 0.19,
+          attackSec: 0.16,
+        });
+        this.tone({
+          type: 'sawtooth',
+          startFreq: 96,
+          endFreq: 215,
+          durationSec: 0.62,
+          delaySec: 0.04,
+          gainVal: 0.075,
+          attackSec: 0.14,
+          filterType: 'lowpass',
+          filterStartFreq: 320,
+          filterEndFreq: 1250,
+          filterQ: 2.0,
+        });
+        // Crackling ember pops
+        const sparkTimes = [0.06, 0.16, 0.29, 0.42, 0.56, 0.68];
+        sparkTimes.forEach((t, idx) => {
+          this.noise({
+            kind: 'white',
+            durationSec: 0.032 + (idx % 2) * 0.014,
+            delaySec: t,
+            filterType: 'bandpass',
+            startFreq: 2400 + idx * 380,
+            endFreq: 1500 + idx * 240,
+            q: 2.8,
+            gainVal: 0.095 + (idx % 3) * 0.02,
+            attackSec: 0.003,
+          });
+        });
+        break;
+      }
+
+      case 'WATER': {
+        // Rising ocean swirl + ascending bubbly liquid droplets
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.76,
+          delaySec: 0,
+          filterType: 'bandpass',
+          startFreq: 280,
+          endFreq: 1180,
+          q: 2.6,
+          gainVal: 0.17,
+          attackSec: 0.15,
+        });
+        const bubbleFreqs = [340, 440, 560, 490, 680, 840];
+        bubbleFreqs.forEach((f, idx) => {
+          this.tone({
+            type: 'sine',
+            startFreq: f,
+            endFreq: f * 1.52,
+            durationSec: 0.085,
+            delaySec: 0.05 + idx * 0.092,
+            gainVal: 0.068,
+            attackSec: 0.012,
+          });
+        });
+        this.fmTone({
+          carrierStartFreq: 240,
+          carrierEndFreq: 480,
+          modFreq: 14,
+          modDepth: 32,
+          durationSec: 0.6,
+          delaySec: 0.08,
+          gainVal: 0.05,
+          attackSec: 0.12,
+        });
+        break;
+      }
+
+      case 'EARTH': {
+        // Deep seismic ground tremor + grinding tectonic stone shifts
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.78,
+          delaySec: 0,
+          filterType: 'lowpass',
+          startFreq: 110,
+          endFreq: 280,
+          q: 1.4,
+          gainVal: 0.24,
+          attackSec: 0.12,
+        });
+        this.tone({
+          type: 'triangle',
+          startFreq: 68,
+          endFreq: 46,
+          durationSec: 0.72,
+          delaySec: 0.02,
+          gainVal: 0.14,
+          attackSec: 0.08,
+        });
+        this.fmTone({
+          carrierStartFreq: 132,
+          carrierEndFreq: 86,
+          modFreq: 34,
+          modDepth: 48,
+          durationSec: 0.56,
+          delaySec: 0.08,
+          gainVal: 0.075,
+          attackSec: 0.06,
+        });
+        // Heavy stone blocks locking upward
+        [0.14, 0.34, 0.54].forEach((t, idx) => {
+          this.tone({
+            type: 'triangle',
+            startFreq: 185 - idx * 20,
+            endFreq: 68,
+            durationSec: 0.11,
+            delaySec: t,
+            gainVal: 0.095,
+            attackSec: 0.004,
+          });
+        });
+        break;
+      }
+
+      case 'AIR': {
+        // Inhaling high-Q whistling wind vortex + airy harmonic overtones
+        this.noise({
+          kind: 'white',
+          durationSec: 0.74,
+          delaySec: 0,
+          filterType: 'bandpass',
+          startFreq: 460,
+          endFreq: 2600,
+          q: 5.4,
+          gainVal: 0.13,
+          attackSec: 0.18,
+        });
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.65,
+          delaySec: 0.06,
+          filterType: 'bandpass',
+          startFreq: 680,
+          endFreq: 1850,
+          q: 2.2,
+          gainVal: 0.11,
+          attackSec: 0.14,
+        });
+        this.tone({
+          type: 'sine',
+          startFreq: 480,
+          endFreq: 920,
+          durationSec: 0.58,
+          delaySec: 0.08,
+          gainVal: 0.048,
+          attackSec: 0.15,
+        });
+        this.tone({
+          type: 'sine',
+          startFreq: 720,
+          endFreq: 1380,
+          durationSec: 0.5,
+          delaySec: 0.16,
+          gainVal: 0.036,
+          attackSec: 0.14,
+        });
+        break;
+      }
+    }
+
+    // 2. Form Activation Modifier
+    if (isStationary) {
+      // Fortified Ward Pillar rising & anchoring into place
+      this.tone({
+        type: 'triangle',
+        startFreq: 220,
+        endFreq: 330,
+        durationSec: 0.52,
+        delaySec: 0.18,
+        gainVal: 0.085,
+        attackSec: 0.06,
+      });
+      this.tone({
+        type: 'sine',
+        startFreq: 440,
+        endFreq: 660,
+        durationSec: 0.44,
+        delaySec: 0.34,
+        gainVal: 0.06,
+        attackSec: 0.04,
+      });
+      this.tone({
+        type: 'sine',
+        startFreq: 120,
+        endFreq: 56,
+        durationSec: 0.22,
+        delaySec: 0.54,
+        gainVal: 0.13,
+        attackSec: 0.005,
+      });
+      return;
+    }
+
+    switch (form) {
+      case 'base': {
+        // Nimble Bolt: crisp arcane spark arpeggio
+        [520, 780, 1040].forEach((f, idx) => {
+          this.tone({
+            type: 'triangle',
+            startFreq: f,
+            endFreq: f * 1.12,
+            durationSec: 0.13,
+            delaySec: 0.18 + idx * 0.11,
+            gainVal: 0.058,
+            attackSec: 0.008,
+          });
+        });
+        break;
+      }
+      case 'dash': {
+        // Dash: high-revving blade-draw kinetic charge + twin snap
+        this.tone({
+          type: 'sawtooth',
+          startFreq: 260,
+          endFreq: 1120,
+          durationSec: 0.38,
+          delaySec: 0.18,
+          gainVal: 0.062,
+          attackSec: 0.04,
+          filterType: 'bandpass',
+          filterStartFreq: 600,
+          filterEndFreq: 2800,
+          filterQ: 2.2,
+        });
+        this.noise({
+          kind: 'white',
+          durationSec: 0.12,
+          delaySec: 0.48,
+          filterType: 'highpass',
+          startFreq: 2600,
+          endFreq: 4200,
+          q: 1.5,
+          gainVal: 0.085,
+          attackSec: 0.004,
+        });
+        break;
+      }
+      case 'whirl': {
+        // Whirl: accelerating rhythmic vortex pulses
+        [0.12, 0.27, 0.41, 0.54].forEach((t, idx) => {
+          this.noise({
+            kind: 'pink',
+            durationSec: 0.18,
+            delaySec: t,
+            filterType: 'bandpass',
+            startFreq: 340 + idx * 220,
+            endFreq: 760 + idx * 290,
+            q: 3.4,
+            gainVal: 0.11,
+            attackSec: 0.03,
+          });
+          this.tone({
+            type: 'sine',
+            startFreq: 240 + idx * 95,
+            endFreq: 380 + idx * 125,
+            durationSec: 0.15,
+            delaySec: t,
+            gainVal: 0.052,
+            attackSec: 0.025,
+          });
+        });
+        break;
+      }
+      case 'condense': {
+        // Condense Spear: tight high-pitched focal-lock charge + crystal chime lock
+        this.tone({
+          type: 'sine',
+          startFreq: 340,
+          endFreq: 1560,
+          durationSec: 0.52,
+          delaySec: 0.12,
+          gainVal: 0.068,
+          attackSec: 0.08,
+        });
+        this.tone({
+          type: 'triangle',
+          startFreq: 680,
+          endFreq: 2340,
+          durationSec: 0.44,
+          delaySec: 0.18,
+          gainVal: 0.04,
+          attackSec: 0.08,
+        });
+        this.tone({
+          type: 'sine',
+          startFreq: 1760,
+          endFreq: 1760,
+          durationSec: 0.18,
+          delaySec: 0.62,
+          gainVal: 0.065,
+          attackSec: 0.004,
+        });
+        break;
+      }
+      case 'compress': {
+        // Compress Sphere: deep gravitational inward pull + pressurized core throb
+        this.tone({
+          type: 'sine',
+          startFreq: 260,
+          endFreq: 62,
+          durationSec: 0.54,
+          delaySec: 0.12,
+          gainVal: 0.13,
+          attackSec: 0.09,
+        });
+        this.fmTone({
+          carrierStartFreq: 155,
+          carrierEndFreq: 74,
+          modFreq: 18,
+          modDepth: 36,
+          durationSec: 0.5,
+          delaySec: 0.14,
+          gainVal: 0.072,
+          attackSec: 0.08,
+        });
+        this.tone({
+          type: 'triangle',
+          startFreq: 95,
+          endFreq: 48,
+          durationSec: 0.16,
+          delaySec: 0.6,
+          gainVal: 0.13,
+          attackSec: 0.005,
+        });
+        break;
+      }
+    }
+  }
+
+  /**
+   * Phase 2 — Spell Attack / Launch / Stationary Wall Lock-In
+   */
+  public playSpellAttack(
+    element: ElementId,
+    form: SpellFormKey,
+    isStationary = false,
+  ): void {
+    if (!this.ensureContext()) return;
+
+    // Stationary Wall lock-in / fortify pulse
+    if (isStationary) {
+      this.tone({
+        type: 'triangle',
+        startFreq: 330,
+        endFreq: 495,
+        durationSec: 0.28,
+        delaySec: 0,
+        gainVal: 0.085,
+        attackSec: 0.015,
+      });
+      this.tone({
+        type: 'sine',
+        startFreq: 495,
+        endFreq: 740,
+        durationSec: 0.34,
+        delaySec: 0.07,
+        gainVal: 0.068,
+        attackSec: 0.015,
+      });
+      if (element === 'FIRE') {
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.42,
+          filterType: 'bandpass',
+          startFreq: 420,
+          endFreq: 1400,
+          q: 1.8,
+          gainVal: 0.15,
+        });
+      } else if (element === 'WATER') {
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.44,
+          filterType: 'bandpass',
+          startFreq: 540,
+          endFreq: 1250,
+          q: 3.0,
+          gainVal: 0.14,
+        });
+        this.tone({
+          type: 'sine',
+          startFreq: 560,
+          endFreq: 980,
+          durationSec: 0.14,
+          delaySec: 0.05,
+          gainVal: 0.055,
+        });
+      } else if (element === 'EARTH') {
+        this.tone({
+          type: 'triangle',
+          startFreq: 140,
+          endFreq: 48,
+          durationSec: 0.28,
+          gainVal: 0.16,
+          attackSec: 0.004,
+        });
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.34,
+          filterType: 'lowpass',
+          startFreq: 480,
+          endFreq: 130,
+          q: 1.2,
+          gainVal: 0.18,
+        });
+      } else {
+        this.noise({
+          kind: 'white',
+          durationSec: 0.4,
+          filterType: 'bandpass',
+          startFreq: 900,
+          endFreq: 2600,
+          q: 4.8,
+          gainVal: 0.11,
+        });
+      }
+      return;
+    }
+
+    // 1. Element Attack / Launch Signature
+    switch (element) {
+      case 'FIRE': {
+        // Blazing jet-flame swoosh + fiery flare
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.48,
+          delaySec: 0,
+          filterType: 'bandpass',
+          startFreq: 320,
+          endFreq: 1650,
+          q: 1.5,
+          gainVal: 0.22,
+          attackSec: 0.02,
+        });
+        this.noise({
+          kind: 'white',
+          durationSec: 0.3,
+          delaySec: 0.06,
+          filterType: 'highpass',
+          startFreq: 2200,
+          endFreq: 1100,
+          q: 1.2,
+          gainVal: 0.09,
+          attackSec: 0.015,
+        });
+        this.tone({
+          type: 'sawtooth',
+          startFreq: 220,
+          endFreq: 92,
+          durationSec: 0.36,
+          delaySec: 0.01,
+          gainVal: 0.085,
+          attackSec: 0.01,
+          filterType: 'lowpass',
+          filterStartFreq: 1600,
+          filterEndFreq: 280,
+          filterQ: 1.8,
+        });
+        break;
+      }
+
+      case 'WATER': {
+        // Pressurized hydro-jet rush + rippling liquid whip
+        this.noise({
+          kind: 'white',
+          durationSec: 0.42,
+          delaySec: 0,
+          filterType: 'bandpass',
+          startFreq: 680,
+          endFreq: 2400,
+          q: 2.4,
+          gainVal: 0.15,
+          attackSec: 0.025,
+        });
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.48,
+          delaySec: 0.03,
+          filterType: 'bandpass',
+          startFreq: 1150,
+          endFreq: 340,
+          q: 2.0,
+          gainVal: 0.17,
+          attackSec: 0.02,
+        });
+        this.fmTone({
+          carrierStartFreq: 420,
+          carrierEndFreq: 860,
+          modFreq: 24,
+          modDepth: 70,
+          durationSec: 0.32,
+          delaySec: 0.02,
+          gainVal: 0.068,
+          attackSec: 0.015,
+        });
+        break;
+      }
+
+      case 'EARTH': {
+        // Heavy boulder-heave thrust + crumbling rock & gravel streak
+        this.tone({
+          type: 'triangle',
+          startFreq: 155,
+          endFreq: 46,
+          durationSec: 0.34,
+          delaySec: 0,
+          gainVal: 0.17,
+          attackSec: 0.005,
+        });
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.46,
+          delaySec: 0.01,
+          filterType: 'lowpass',
+          startFreq: 780,
+          endFreq: 180,
+          q: 1.5,
+          gainVal: 0.22,
+          attackSec: 0.012,
+        });
+        this.fmTone({
+          carrierStartFreq: 145,
+          carrierEndFreq: 72,
+          modFreq: 42,
+          modDepth: 65,
+          durationSec: 0.3,
+          delaySec: 0.03,
+          gainVal: 0.08,
+          attackSec: 0.008,
+        });
+        break;
+      }
+
+      case 'AIR': {
+        // Razor gale-whip slice + whistling high-velocity wind streak
+        this.noise({
+          kind: 'white',
+          durationSec: 0.42,
+          delaySec: 0,
+          filterType: 'bandpass',
+          startFreq: 950,
+          endFreq: 3900,
+          q: 4.8,
+          gainVal: 0.15,
+          attackSec: 0.015,
+        });
+        this.tone({
+          type: 'sine',
+          startFreq: 1280,
+          endFreq: 540,
+          durationSec: 0.34,
+          delaySec: 0.02,
+          gainVal: 0.065,
+          attackSec: 0.01,
+        });
+        this.noise({
+          kind: 'white',
+          durationSec: 0.16,
+          delaySec: 0.05,
+          filterType: 'highpass',
+          startFreq: 3200,
+          endFreq: 1600,
+          q: 1.8,
+          gainVal: 0.09,
+          attackSec: 0.004,
+        });
+        break;
+      }
+    }
+
+    // 2. Form Attack Modifier
+    switch (form) {
+      case 'base': {
+        // Zippy focused Bolt dart
+        this.tone({
+          type: 'triangle',
+          startFreq: 760,
+          endFreq: 1280,
+          durationSec: 0.12,
+          delaySec: 0,
+          gainVal: 0.072,
+          attackSec: 0.006,
+        });
+        this.tone({
+          type: 'sine',
+          startFreq: 1180,
+          endFreq: 420,
+          durationSec: 0.24,
+          delaySec: 0.06,
+          gainVal: 0.055,
+          attackSec: 0.008,
+        });
+        break;
+      }
+      case 'dash': {
+        // High-speed blitz Doppler zip + razor twin-edge streak
+        this.tone({
+          type: 'sawtooth',
+          startFreq: 420,
+          endFreq: 1920,
+          durationSec: 0.16,
+          delaySec: 0,
+          gainVal: 0.072,
+          attackSec: 0.005,
+          filterType: 'bandpass',
+          filterStartFreq: 900,
+          filterEndFreq: 3400,
+          filterQ: 2.0,
+        });
+        this.tone({
+          type: 'triangle',
+          startFreq: 1650,
+          endFreq: 360,
+          durationSec: 0.22,
+          delaySec: 0.08,
+          gainVal: 0.065,
+          attackSec: 0.006,
+        });
+        break;
+      }
+      case 'whirl': {
+        // Wide billowing cyclone/wave surge
+        this.fmTone({
+          carrierStartFreq: 280,
+          carrierEndFreq: 540,
+          modFreq: 11,
+          modDepth: 85,
+          durationSec: 0.46,
+          delaySec: 0,
+          gainVal: 0.07,
+          attackSec: 0.03,
+        });
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.5,
+          delaySec: 0.02,
+          filterType: 'bandpass',
+          startFreq: 420,
+          endFreq: 1380,
+          q: 2.6,
+          gainVal: 0.14,
+          attackSec: 0.04,
+        });
+        break;
+      }
+      case 'condense': {
+        // Supersonic rail-lance piercing crack + metallic spear whistle
+        this.noise({
+          kind: 'white',
+          durationSec: 0.08,
+          delaySec: 0,
+          filterType: 'highpass',
+          startFreq: 2400,
+          endFreq: 1200,
+          q: 1.5,
+          gainVal: 0.14,
+          attackSec: 0.002,
+        });
+        this.tone({
+          type: 'sawtooth',
+          startFreq: 1850,
+          endFreq: 680,
+          durationSec: 0.28,
+          delaySec: 0.01,
+          gainVal: 0.072,
+          attackSec: 0.004,
+          filterType: 'bandpass',
+          filterStartFreq: 2600,
+          filterEndFreq: 1100,
+          filterQ: 3.2,
+        });
+        break;
+      }
+      case 'compress': {
+        // Heavy pressurized cannonball launch boom
+        this.tone({
+          type: 'sine',
+          startFreq: 145,
+          endFreq: 38,
+          durationSec: 0.34,
+          delaySec: 0,
+          gainVal: 0.18,
+          attackSec: 0.005,
+        });
+        this.noise({
+          kind: 'pink',
+          durationSec: 0.38,
+          delaySec: 0.01,
+          filterType: 'lowpass',
+          startFreq: 620,
+          endFreq: 140,
+          q: 1.4,
+          gainVal: 0.18,
+          attackSec: 0.008,
+        });
+        break;
+      }
+    }
+  }
+
+  /**
+   * Phase 3 — Spell Hit / Impact (Stage 1, Whirl Wave Ticks, Stage 2 Floor Eruption, Surged Hits)
+   */
+  public playSpellHit(
+    element: ElementId,
+    form: SpellFormKey,
+    opts: SpellHitSoundOpts = {},
+  ): void {
+    if (!this.ensureContext()) return;
+
+    const { surged = false, isStage2 = false, isWaveTick = false } = opts;
+    const scale = isWaveTick ? 0.68 : surged ? 1.15 : 1.0;
+
+    // For Compress full hit, add a crisp 45ms inward vacuum pinch before the detonation!
+    const impactOffset = !isWaveTick && form === 'compress' ? 0.048 : 0;
+    if (impactOffset > 0) {
+      this.tone({
+        type: 'sine',
+        startFreq: 340,
+        endFreq: 75,
+        durationSec: 0.052,
+        delaySec: 0,
+        gainVal: 0.1,
+        attackSec: 0.004,
+      });
+    }
+
+    // 1. Element Impact Signature
+    switch (element) {
+      case 'FIRE': {
+        // Concussive fireball boom + blazing ember scatter crackle
+        this.tone({
+          type: 'sine',
+          startFreq: 145,
+          endFreq: 34,
+          durationSec: isWaveTick ? 0.22 : 0.42,
+          delaySec: impactOffset,
+          gainVal: 0.18 * scale,
+          attackSec: 0.004,
+        });
+        this.noise({
+          kind: 'pink',
+          durationSec: isWaveTick ? 0.28 : 0.56,
+          delaySec: impactOffset,
+          filterType: 'lowpass',
+          startFreq: 1650,
+          endFreq: 180,
+          q: 1.2,
+          gainVal: 0.25 * scale,
+          attackSec: 0.006,
+        });
+        const crackles = isWaveTick ? [0.04, 0.12] : [0.04, 0.11, 0.19, 0.28, 0.39, 0.49];
+        crackles.forEach((t, idx) => {
+          this.noise({
+            kind: 'white',
+            durationSec: 0.036,
+            delaySec: impactOffset + t,
+            filterType: 'bandpass',
+            startFreq: 2600 + (idx % 3) * 700,
+            endFreq: 1400,
+            q: 2.5,
+            gainVal: 0.1 * scale,
+            attackSec: 0.002,
+          });
+        });
+        break;
+      }
+
+      case 'WATER': {
+        // Heavy crashing tidal splash + hydraulic thump + water-droplet spray
+        this.tone({
+          type: 'sine',
+          startFreq: 165,
+          endFreq: 48,
+          durationSec: isWaveTick ? 0.18 : 0.3,
+          delaySec: impactOffset,
+          gainVal: 0.15 * scale,
+          attackSec: 0.004,
+        });
+        this.noise({
+          kind: 'white',
+          durationSec: isWaveTick ? 0.26 : 0.52,
+          delaySec: impactOffset,
+          filterType: 'bandpass',
+          startFreq: 2200,
+          endFreq: 420,
+          q: 1.6,
+          gainVal: 0.21 * scale,
+          attackSec: 0.005,
+        });
+        this.noise({
+          kind: 'pink',
+          durationSec: isWaveTick ? 0.3 : 0.62,
+          delaySec: impactOffset + 0.02,
+          filterType: 'bandpass',
+          startFreq: 960,
+          endFreq: 260,
+          q: 1.8,
+          gainVal: 0.2 * scale,
+          attackSec: 0.015,
+        });
+        const drops = isWaveTick ? [640, 880] : [520, 740, 960, 680];
+        drops.forEach((f, idx) => {
+          this.tone({
+            type: 'sine',
+            startFreq: f,
+            endFreq: f * 1.42,
+            durationSec: 0.075,
+            delaySec: impactOffset + 0.05 + idx * 0.075,
+            gainVal: 0.06 * scale,
+            attackSec: 0.008,
+          });
+        });
+        break;
+      }
+
+      case 'EARTH': {
+        // Seismic boulder slam + rock-shatter crunch + tumbling stone chunks
+        this.tone({
+          type: 'triangle',
+          startFreq: 122,
+          endFreq: 28,
+          durationSec: isWaveTick ? 0.24 : 0.46,
+          delaySec: impactOffset,
+          gainVal: 0.22 * scale,
+          attackSec: 0.003,
+        });
+        this.fmTone({
+          carrierStartFreq: 175,
+          carrierEndFreq: 44,
+          modFreq: 52,
+          modDepth: 110,
+          durationSec: isWaveTick ? 0.2 : 0.36,
+          delaySec: impactOffset,
+          gainVal: 0.11 * scale,
+          attackSec: 0.004,
+        });
+        this.noise({
+          kind: 'pink',
+          durationSec: isWaveTick ? 0.24 : 0.48,
+          delaySec: impactOffset,
+          filterType: 'lowpass',
+          startFreq: 950,
+          endFreq: 140,
+          q: 1.3,
+          gainVal: 0.24 * scale,
+          attackSec: 0.004,
+        });
+        if (!isWaveTick) {
+          // Cascading rock debris clacks
+          [0.08, 0.16, 0.25, 0.36].forEach((t, idx) => {
+            this.tone({
+              type: 'square',
+              startFreq: 340 - idx * 55,
+              endFreq: 95,
+              durationSec: 0.055,
+              delaySec: impactOffset + t,
+              gainVal: 0.055 * scale,
+              attackSec: 0.002,
+              filterType: 'lowpass',
+              filterStartFreq: 900,
+              filterEndFreq: 260,
+            });
+          });
+        }
+        break;
+      }
+
+      case 'AIR': {
+        // Sonic wind-clap snap + slicing cyclonic gust lash
+        this.noise({
+          kind: 'white',
+          durationSec: 0.11,
+          delaySec: impactOffset,
+          filterType: 'highpass',
+          startFreq: 1800,
+          endFreq: 680,
+          q: 1.4,
+          gainVal: 0.2 * scale,
+          attackSec: 0.002,
+        });
+        this.tone({
+          type: 'sine',
+          startFreq: 560,
+          endFreq: 86,
+          durationSec: isWaveTick ? 0.16 : 0.26,
+          delaySec: impactOffset,
+          gainVal: 0.13 * scale,
+          attackSec: 0.003,
+        });
+        this.noise({
+          kind: 'white',
+          durationSec: isWaveTick ? 0.26 : 0.46,
+          delaySec: impactOffset + 0.03,
+          filterType: 'bandpass',
+          startFreq: 2800,
+          endFreq: 780,
+          q: 4.5,
+          gainVal: 0.15 * scale,
+          attackSec: 0.01,
+        });
+        break;
+      }
+    }
+
+    // 2. Form Impact Modifier (skipped for light wave ticks so ticks stay clean & rhythmic)
+    if (!isWaveTick) {
+      switch (form) {
+        case 'base': {
+          // Crisp crystal-bolt shatter pop
+          this.tone({
+            type: 'triangle',
+            startFreq: 920,
+            endFreq: 240,
+            durationSec: 0.16,
+            delaySec: impactOffset,
+            gainVal: 0.08 * scale,
+            attackSec: 0.003,
+          });
+          break;
+        }
+        case 'dash': {
+          // Rapid twin-slash double-cut snap!
+          [0, 0.085].forEach((t, idx) => {
+            this.noise({
+              kind: 'white',
+              durationSec: 0.085,
+              delaySec: impactOffset + t,
+              filterType: 'bandpass',
+              startFreq: 3400 - idx * 500,
+              endFreq: 1100,
+              q: 2.2,
+              gainVal: 0.14 * scale,
+              attackSec: 0.002,
+            });
+            this.tone({
+              type: 'sawtooth',
+              startFreq: 1240 - idx * 240,
+              endFreq: 280,
+              durationSec: 0.09,
+              delaySec: impactOffset + t,
+              gainVal: 0.065 * scale,
+              attackSec: 0.003,
+            });
+          });
+          break;
+        }
+        case 'whirl': {
+          // Rolling engulfing vortex wash tail
+          this.fmTone({
+            carrierStartFreq: 340,
+            carrierEndFreq: 180,
+            modFreq: 12,
+            modDepth: 95,
+            durationSec: 0.48,
+            delaySec: impactOffset + 0.04,
+            gainVal: 0.075 * scale,
+            attackSec: 0.02,
+          });
+          break;
+        }
+        case 'condense': {
+          // Armor-piercing spear puncture + crystalline ring-out
+          this.tone({
+            type: 'sawtooth',
+            startFreq: 2250,
+            endFreq: 420,
+            durationSec: 0.14,
+            delaySec: impactOffset,
+            gainVal: 0.095 * scale,
+            attackSec: 0.002,
+            filterType: 'bandpass',
+            filterStartFreq: 2800,
+            filterEndFreq: 900,
+            filterQ: 2.8,
+          });
+          this.tone({
+            type: 'sine',
+            startFreq: 1580,
+            endFreq: 1460,
+            durationSec: 0.34,
+            delaySec: impactOffset + 0.03,
+            gainVal: 0.055 * scale,
+            attackSec: 0.005,
+          });
+          break;
+        }
+        case 'compress': {
+          // Cataclysmic pressurized sub-bass shockwave detonation
+          this.tone({
+            type: 'sine',
+            startFreq: 98,
+            endFreq: 26,
+            durationSec: 0.56,
+            delaySec: impactOffset,
+            gainVal: 0.24 * scale,
+            attackSec: 0.004,
+          });
+          this.noise({
+            kind: 'pink',
+            durationSec: 0.54,
+            delaySec: impactOffset + 0.01,
+            filterType: 'lowpass',
+            startFreq: 720,
+            endFreq: 95,
+            q: 1.5,
+            gainVal: 0.2 * scale,
+            attackSec: 0.006,
+          });
+          break;
+        }
+      }
+    }
+
+    // 3. Stage 2 Floor Eruption Layer (upward ground-rupture pillar burst)
+    if (isStage2) {
+      this.tone({
+        type: 'sawtooth',
+        startFreq: 78,
+        endFreq: 310,
+        durationSec: 0.22,
+        delaySec: 0,
+        gainVal: 0.095,
+        attackSec: 0.008,
+        filterType: 'lowpass',
+        filterStartFreq: 420,
+        filterEndFreq: 1900,
+      });
+      this.noise({
+        kind: 'pink',
+        durationSec: 0.52,
+        delaySec: 0.04,
+        filterType: 'bandpass',
+        startFreq: 240,
+        endFreq: 1850,
+        q: 1.4,
+        gainVal: 0.19,
+        attackSec: 0.015,
+      });
+    }
+
+    // 4. Power Surge (+35%) Triumphant Golden Shimmer + Sub Punch
+    if (surged && !isWaveTick) {
+      this.tone({
+        type: 'sine',
+        startFreq: 110,
+        endFreq: 34,
+        durationSec: 0.44,
+        delaySec: impactOffset,
+        gainVal: 0.15,
+        attackSec: 0.004,
+      });
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+        this.tone({
+          type: 'triangle',
+          startFreq: freq,
+          endFreq: freq * 1.015,
+          durationSec: 0.28,
+          delaySec: impactOffset + idx * 0.032,
+          gainVal: 0.05,
+          attackSec: 0.006,
+        });
+      });
+    }
+  }
+
+  /**
+   * Subtle elemental Damage-Over-Time tick sound
+   */
+  public playStatusTick(element?: ElementId): void {
+    if (!this.ensureContext()) return;
+    if (element === 'FIRE') {
+      this.noise({
+        kind: 'white',
+        durationSec: 0.12,
+        filterType: 'bandpass',
+        startFreq: 2800,
+        endFreq: 1200,
+        q: 2.2,
+        gainVal: 0.1,
+        attackSec: 0.004,
+      });
+      this.tone({
+        type: 'sawtooth',
+        startFreq: 220,
+        endFreq: 95,
+        durationSec: 0.12,
+        gainVal: 0.06,
+        filterType: 'lowpass',
+        filterStartFreq: 750,
+        filterEndFreq: 240,
+      });
+    } else if (element === 'WATER') {
+      this.tone({
+        type: 'sine',
+        startFreq: 680,
+        endFreq: 340,
+        durationSec: 0.12,
+        gainVal: 0.065,
+      });
+      this.noise({
+        kind: 'white',
+        durationSec: 0.11,
+        filterType: 'bandpass',
+        startFreq: 1600,
+        endFreq: 620,
+        q: 2.4,
+        gainVal: 0.08,
+      });
+    } else if (element === 'EARTH') {
+      this.tone({
+        type: 'triangle',
+        startFreq: 130,
+        endFreq: 52,
+        durationSec: 0.14,
+        gainVal: 0.11,
+      });
+    } else if (element === 'AIR') {
+      this.noise({
+        kind: 'white',
+        durationSec: 0.11,
+        filterType: 'bandpass',
+        startFreq: 2600,
+        endFreq: 1100,
+        q: 4.0,
+        gainVal: 0.095,
+      });
+    } else {
+      this.playImpact();
+    }
   }
 
   public playError(): void {
@@ -90,7 +1481,7 @@ class RetroAudioEngine {
 
       noise.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutput(ctx));
       noise.start(start);
       noise.stop(start + dur + 0.01);
     }
@@ -114,7 +1505,7 @@ class RetroAudioEngine {
     snapGain.gain.exponentialRampToValueAtTime(0.001, snapStart + 0.065);
     snapSrc.connect(snapFilter);
     snapFilter.connect(snapGain);
-    snapGain.connect(ctx.destination);
+    snapGain.connect(this.getOutput(ctx));
     snapSrc.start(snapStart);
     snapSrc.stop(snapStart + 0.075);
 
@@ -144,6 +1535,16 @@ class RetroAudioEngine {
   }
 
   public playShatter(): void {
+    this.noise({
+      kind: 'white',
+      durationSec: 0.18,
+      filterType: 'highpass',
+      startFreq: 2100,
+      endFreq: 900,
+      q: 1.4,
+      gainVal: 0.14,
+      attackSec: 0.003,
+    });
     this.beep(620, 140, 0.09, 'sawtooth', 0.12, 0);
     this.beep(410, 95, 0.12, 'square', 0.1, 0.05);
     this.beep(240, 52, 0.22, 'sawtooth', 0.11, 0.1);
@@ -151,6 +1552,16 @@ class RetroAudioEngine {
   }
 
   public playFlashWhoosh(): void {
+    this.noise({
+      kind: 'white',
+      durationSec: 0.2,
+      filterType: 'bandpass',
+      startFreq: 680,
+      endFreq: 2400,
+      q: 2.4,
+      gainVal: 0.1,
+      attackSec: 0.015,
+    });
     this.beep(260, 740, 0.16, 'triangle', 0.08, 0);
     this.beep(520, 980, 0.18, 'square', 0.05, 0.05);
   }
@@ -171,6 +1582,16 @@ class RetroAudioEngine {
   }
 
   public playClashLock(): void {
+    this.noise({
+      kind: 'pink',
+      durationSec: 0.28,
+      filterType: 'bandpass',
+      startFreq: 620,
+      endFreq: 190,
+      q: 1.6,
+      gainVal: 0.16,
+      attackSec: 0.005,
+    });
     this.beep(220, 440, 0.14, 'sawtooth', 0.1, 0);
     this.beep(330, 180, 0.18, 'square', 0.09, 0.06);
     this.beep(520, 260, 0.16, 'sawtooth', 0.08, 0.14);
@@ -187,6 +1608,16 @@ class RetroAudioEngine {
   }
 
   public playClashNullify(): void {
+    this.noise({
+      kind: 'white',
+      durationSec: 0.26,
+      filterType: 'bandpass',
+      startFreq: 1800,
+      endFreq: 380,
+      q: 2.2,
+      gainVal: 0.1,
+      attackSec: 0.01,
+    });
     this.beep(640, 260, 0.18, 'triangle', 0.09, 0);
     this.beep(420, 190, 0.22, 'sine', 0.08, 0.08);
     this.beep(280, 140, 0.24, 'triangle', 0.06, 0.16);
