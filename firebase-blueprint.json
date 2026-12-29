@@ -20,30 +20,24 @@
           "description": "Display nickname shown in online lobbies and duels."
         },
         "wins": {
-          "type": "integer",
-          "description": "Total online duel wins."
+          "type": "integer"
         },
         "losses": {
-          "type": "integer",
-          "description": "Total online duel losses."
+          "type": "integer"
         },
         "matchesPlayed": {
-          "type": "integer",
-          "description": "Total completed online matches."
+          "type": "integer"
         },
         "forfeitsWon": {
-          "type": "integer",
-          "description": "Total matches won by opponent disconnect/forfeit."
+          "type": "integer"
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the profile was created."
+          "format": "date-time"
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of the last profile update."
+          "format": "date-time"
         }
       },
       "required": [
@@ -57,9 +51,106 @@
         "updatedAt"
       ]
     },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private owner-and-admin account directory storing email, role, and super-user lock status.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin", "super_admin"]
+        },
+        "isSuperAdmin": {
+          "type": "boolean"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lastSeenAtIso": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "nickname",
+        "role",
+        "isSuperAdmin",
+        "createdAtIso",
+        "lastSeenAtIso"
+      ]
+    },
+    "AdminRoleGrant": {
+      "title": "AdminRoleGrant",
+      "description": "Firestore-backed admin role grant complementing Firebase Auth custom claims.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "grantedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantedByEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "grantedAtIso": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "role",
+        "grantedByUid",
+        "grantedByEmail",
+        "grantedAtIso"
+      ]
+    },
     "SavedModelRecord": {
       "title": "SavedModelRecord",
-      "description": "Owner-scoped saved symbol recognition model metadata and optional compact serialized MLP/SVM payload.",
+      "description": "Admin-scoped saved symbol recognition model metadata and optional compact serialized MLP/SVM payload.",
       "type": "object",
       "properties": {
         "id": {
@@ -92,8 +183,7 @@
           "enum": ["quickdraw-512", "pixels-784"]
         },
         "classLabels": {
-          "type": "array",
-          "description": "List of recognized class IDs."
+          "type": "array"
         },
         "overallAccuracy": {
           "type": "number"
@@ -141,7 +231,7 @@
     },
     "CustomSigilRecord": {
       "title": "CustomSigilRecord",
-      "description": "Owner-scoped custom sigil definition registered from imported Symbol Workbench models.",
+      "description": "Admin-scoped custom sigil definition registered from imported Symbol Workbench models.",
       "type": "object",
       "properties": {
         "id": {
@@ -260,22 +350,24 @@
   },
   "firestore": {
     "/players/{userId}": {
-      "schema": {
-        "$ref": "#/entities/PlayerProfile"
-      },
-      "description": "Owner-only player profile and career match statistics for users who sign in with Google."
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Owner-and-admin player profile and career match statistics."
+    },
+    "/user_accounts/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account directory for admin management (super users locked from external edits/deletes)."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRoleGrant" },
+      "description": "Firestore-backed admin role grants working alongside Firebase Auth custom claims."
     },
     "/players/{userId}/models/{modelId}": {
-      "schema": {
-        "$ref": "#/entities/SavedModelRecord"
-      },
-      "description": "Owner-only saved symbol recognition models synced from the Admin Model Manager."
+      "schema": { "$ref": "#/entities/SavedModelRecord" },
+      "description": "Admin-scoped saved symbol recognition models."
     },
     "/players/{userId}/sigils/{sigilId}": {
-      "schema": {
-        "$ref": "#/entities/CustomSigilRecord"
-      },
-      "description": "Owner-only custom sigil definitions auto-registered from imported Symbol Workbench models."
+      "schema": { "$ref": "#/entities/CustomSigilRecord" },
+      "description": "Admin-scoped custom sigil definitions."
     }
   }
 }

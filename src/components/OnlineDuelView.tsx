@@ -84,6 +84,7 @@ interface OnlineDuelViewProps {
   onReturnToRoom: () => void;
   onLeaveMatch: () => void;
   onClearNotice: () => void;
+  isAdmin?: boolean;
 }
 
 interface StrokeHistoryState {
@@ -174,6 +175,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   onReturnToRoom,
   onLeaveMatch,
   onClearNotice,
+  isAdmin = false,
 }) => {
   const match = snapshot.match!;
   const mySeat = snapshot.mySeat;
@@ -2279,6 +2281,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                       ok: false,
                       message: 'Server-verified model active during online duels.',
                     })}
+                    isAdmin={isAdmin}
                   />
                 </div>
               </main>

@@ -61,6 +61,7 @@ interface ModelManagerPageProps {
   recognizer: GlyphRecognizer;
   signedInUser: { uid: string; email: string | null } | null;
   onBackHome: () => void;
+  onOpenAdminConsole?: () => void;
 }
 
 type PackHeadChoice = 'mlp' | 'svm' | 'both';
@@ -96,6 +97,7 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
   recognizer,
   signedInUser,
   onBackHome,
+  onOpenAdminConsole,
 }) => {
   const [snap, setSnap] = useState<AdminModelsSnapshot>(() => getAdminModelsSnapshot());
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -535,6 +537,15 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {onOpenAdminConsole && (
+            <button
+              type="button"
+              onClick={onOpenAdminConsole}
+              className="font-px text-[8px] px-2.5 py-2 border-[3px] border-[#c6984b] bg-[#efe0c2] hover:bg-[#e5d2ab] text-[#14100c] pixel-shadow-sm cursor-pointer"
+            >
+              Admin
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleCloudSync()}

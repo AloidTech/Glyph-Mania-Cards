@@ -26,7 +26,9 @@ import {
 } from './components/MatchSetupModal';
 import { OnlineDuelView } from './components/OnlineDuelView';
 import { OnlineHubScreen } from './components/OnlineHubScreen';
+import { AdminDashboardPage } from './components/admin/AdminDashboardPage';
 import { ModelManagerPage } from './components/admin/ModelManagerPage';
+import { NotFoundPage } from './components/NotFoundPage';
 import { PauseMenuModal } from './components/PauseMenuModal';
 import type { PhenoFlashData } from './components/PhenoFlashOverlay';
 import {
@@ -78,14 +80,17 @@ import type {
 } from './engine/multiplayerTypes';
 import {
   fetchOrCreatePlayerProfile,
+  getFirebaseAuthErrorMessage,
   loadLocalNickname,
   type PlayerProfile,
   recordOnlineMatchResult,
+  resolveUserAdminStatus,
   saveLocalNickname,
   signInWithGoogle,
   signOutPlayer,
   subscribeAuthState,
   updatePlayerNickname,
+  type UserRoleStatus,
 } from './services/firebase';
 import {
   clearSavedSession,
@@ -411,11 +416,14 @@ export default function App() {
     (/^\/online\/?$/i.test(window.location.pathname) ||
       new URLSearchParams(window.location.search).has('room'));
 
+  const isAdminRoute = () =>
+    typeof window !== 'undefined' && /^\/admin\/?$/i.test(window.location.pathname);
+
   const isAdminModelsRoute = () =>
     typeof window !== 'undefined' && /^\/admin\/models\/?$/i.test(window.location.pathname);
 
   const syncPageUrl = useCallback(
-    (targetPath: '/' | '/online' | '/admin/models', replace = false) => {
+    (targetPath: '/' | '/online' | '/admin' | '/admin/models', replace = false) => {
       if (typeof window === 'undefined') return;
       if (window.location.pathname === targetPath && !window.location.search) return;
       const method = replace ? 'replaceState' : 'pushState';
@@ -425,12 +433,18 @@ export default function App() {
   );
 
   const [screen, setScreen] = useState<
-    'home' | 'match' | 'online-hub' | 'online-lobby' | 'online-match' | 'admin-models'
+    'home' | 'match' | 'online-hub' | 'online-lobby' | 'online-match' | 'admin' | 'admin-models'
   >(() =>
-    isAdminModelsRoute() ? 'admin-models' : isOnlineRoute() ? 'online-hub' : 'home',
+    isAdminModelsRoute()
+      ? 'admin-models'
+      : isAdminRoute()
+        ? 'admin'
+        : isOnlineRoute()
+          ? 'online-hub'
+          : 'home',
   );
   const [homeLoading, setHomeLoading] = useState(
-    () => !isOnlineRoute() && !isAdminModelsRoute(),
+    () => !isOnlineRoute() && !isAdminRoute() && !isAdminModelsRoute(),
   );
   const [homeBootDone, setHomeBootDone] = useState(false);
   const [localConfirmAction, setLocalConfirmAction] = useState<'home' | 'reset' | null>(null);
@@ -474,6 +488,8 @@ export default function App() {
     const onPopState = () => {
       if (isAdminModelsRoute()) {
         setScreen('admin-models');
+      } else if (isAdminRoute()) {
+        setScreen('admin');
       } else if (isOnlineRoute()) {
         setOnlineError(null);
         setScreen((prev) =>
@@ -497,6 +513,13 @@ export default function App() {
     null,
   );
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
+  const [roleStatus, setRoleStatus] = useState<UserRoleStatus>({
+    isAdmin: false,
+    isSuperAdmin: false,
+    source: 'none',
+    claimsAdmin: false,
+  });
+  const [authResolved, setAuthResolved] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
 
   // Online Multiplayer Lobby & Active Room state
@@ -648,17 +671,45 @@ export default function App() {
     });
   }, []);
 
-  // Subscribe to optional Firebase Google Auth & load PlayerProfile career stats
+  // Subscribe to optional Firebase Google Auth & resolve PlayerProfile + Admin role
   useEffect(() => {
+    let active = true;
     const unsub = subscribeAuthState((user) => {
       if (!user) {
+        if (!active) return;
         setSignedInUser(null);
         setPlayerProfile(null);
+        setRoleStatus({
+          isAdmin: false,
+          isSuperAdmin: false,
+          source: 'none',
+          claimsAdmin: false,
+        });
+        setAuthResolved(true);
         return;
       }
       setSignedInUser({ uid: user.uid, email: user.email });
+      void resolveUserAdminStatus(user)
+        .then((st) => {
+          if (active) {
+            setRoleStatus(st);
+            setAuthResolved(true);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setRoleStatus({
+              isAdmin: false,
+              isSuperAdmin: false,
+              source: 'none',
+              claimsAdmin: false,
+            });
+            setAuthResolved(true);
+          }
+        });
       void fetchOrCreatePlayerProfile(user, loadLocalNickname())
         .then((profile) => {
+          if (!active) return;
           setPlayerProfile(profile);
           setNickname(saveLocalNickname(profile.nickname));
         })
@@ -666,7 +717,10 @@ export default function App() {
           console.error('[Firebase] Failed loading profile:', err);
         });
     });
-    return unsub;
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const handleChangeNickname = useCallback(
@@ -691,9 +745,9 @@ export default function App() {
     try {
       await signInWithGoogle();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes('popup-closed-by-user')) {
-        setOnlineError('Google Sign-In did not complete. You can still play as a guest!');
+      const friendly = getFirebaseAuthErrorMessage(err);
+      if (friendly) {
+        setOnlineError(friendly);
       }
     } finally {
       setAuthBusy(false);
@@ -4138,6 +4192,7 @@ export default function App() {
         screen === 'home' ||
         screen === 'online-hub' ||
         screen === 'online-lobby' ||
+        screen === 'admin' ||
         screen === 'admin-models'
           ? 'min-h-[100svh] w-full bg-[#14100c] text-[#1f150d]'
           : 'fixed top-0 left-0 right-0 w-full overflow-clip bg-[#14100c] text-[#1f150d]'
@@ -4146,6 +4201,7 @@ export default function App() {
         screen === 'home' ||
         screen === 'online-hub' ||
         screen === 'online-lobby' ||
+        screen === 'admin' ||
         screen === 'admin-models'
           ? undefined
           : { height: 'var(--app-h, 100%)' }
@@ -4411,22 +4467,67 @@ export default function App() {
             retroAudio.playToggle();
             navigateHomeWithLoading();
           }}
-          onOpenModelManager={() => {
-            retroAudio.playToggle();
-            syncPageUrl('/admin/models');
-            setScreen('admin-models');
-          }}
+          onOpenAdmin={
+            roleStatus.isAdmin
+              ? () => {
+                  retroAudio.playToggle();
+                  syncPageUrl('/admin');
+                  setScreen('admin');
+                }
+              : undefined
+          }
           onClearError={() => setOnlineError(null)}
         />
+      ) : screen === 'admin' ? (
+        !authResolved ? (
+          <UniversalLoadingScreen visible message="Verifying…" detail="Checking access" />
+        ) : roleStatus.isAdmin && signedInUser ? (
+          <AdminDashboardPage
+            currentUser={signedInUser}
+            roleStatus={roleStatus}
+            onBackHome={() => {
+              retroAudio.playToggle();
+              navigateHomeWithLoading();
+            }}
+            onOpenModelManager={() => {
+              retroAudio.playToggle();
+              syncPageUrl('/admin/models');
+              setScreen('admin-models');
+            }}
+          />
+        ) : (
+          <NotFoundPage
+            onBackHome={() => {
+              retroAudio.playToggle();
+              navigateHomeWithLoading();
+            }}
+          />
+        )
       ) : screen === 'admin-models' ? (
-        <ModelManagerPage
-          recognizer={recognizerRef.current!}
-          signedInUser={signedInUser}
-          onBackHome={() => {
-            retroAudio.playToggle();
-            navigateHomeWithLoading();
-          }}
-        />
+        !authResolved ? (
+          <UniversalLoadingScreen visible message="Verifying…" detail="Checking access" />
+        ) : roleStatus.isAdmin ? (
+          <ModelManagerPage
+            recognizer={recognizerRef.current!}
+            signedInUser={signedInUser}
+            onBackHome={() => {
+              retroAudio.playToggle();
+              navigateHomeWithLoading();
+            }}
+            onOpenAdminConsole={() => {
+              retroAudio.playToggle();
+              syncPageUrl('/admin');
+              setScreen('admin');
+            }}
+          />
+        ) : (
+          <NotFoundPage
+            onBackHome={() => {
+              retroAudio.playToggle();
+              navigateHomeWithLoading();
+            }}
+          />
+        )
       ) : screen === 'online-lobby' && roomSnapshot ? (
         <WaitingLobbyScreen
           snapshot={roomSnapshot}
@@ -4468,6 +4569,7 @@ export default function App() {
           noticeMessage={onlineNotice}
           muted={muted}
           isFullscreen={isFullscreen}
+          isAdmin={roleStatus.isAdmin}
           onToggleMute={handleToggleMute}
           onToggleFullscreen={handleToggleFullscreen}
           onOpenConcordance={() => {
@@ -4878,6 +4980,7 @@ export default function App() {
                   focusUserTabSeq={focusUserTabSeq}
                   onSelectIssue={handleSelectIssue}
                   onLoadModelWeights={handleLoadModelWeights}
+                  isAdmin={roleStatus.isAdmin}
                 />
               </div>
             </div>

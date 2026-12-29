@@ -16,6 +16,26 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isSuperAdminEmailStr(email) {
+      return email == 'zanealoid@gmail.com' || email == 'aloidtech@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && isSuperAdminEmailStr(request.auth.token.email);
+    }
+
+    function isAdmin() {
+      return isSuperAdmin()
+        || (isVerifiedUser()
+            && (request.auth.token.admin == true
+                || request.auth.token.role == 'admin'
+                || request.auth.token.role == 'super_admin'))
+        || (isVerifiedUser()
+            && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -98,10 +118,145 @@ service cloud.firestore {
         && (incoming().wins - existing().wins) + (incoming().losses - existing().losses) == 1;
     }
 
+    function isValidAdminGrant(data, adminUid) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'role',
+          'grantedByUid',
+          'grantedByEmail',
+          'grantedAtIso'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'role',
+          'grantedByUid',
+          'grantedByEmail',
+          'grantedAtIso'
+        ])
+        && data.uid is string && data.uid == adminUid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role == 'admin'
+        && data.grantedByUid is string && data.grantedByUid == request.auth.uid
+        && data.grantedByEmail is string && data.grantedByEmail.size() <= 160
+        && data.grantedAtIso is string && data.grantedAtIso.size() <= 64;
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'nickname',
+          'role',
+          'isSuperAdmin',
+          'createdAtIso',
+          'lastSeenAtIso'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'nickname',
+          'role',
+          'isSuperAdmin',
+          'createdAtIso',
+          'lastSeenAtIso'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isValidNickname(data.nickname)
+        && (data.role == 'user' || data.role == 'admin' || data.role == 'super_admin')
+        && data.isSuperAdmin is bool
+        && data.createdAtIso is string && data.createdAtIso.size() <= 64
+        && data.lastSeenAtIso is string && data.lastSeenAtIso.size() <= 64;
+    }
+
+    // ── Admin Role Grants (Custom Claims Companion) ──
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(adminUid)
+        && isValidAdminGrant(incoming(), adminUid)
+        && !isSuperAdminEmailStr(incoming().email);
+
+      allow update: if isAdmin()
+        && isValidId(adminUid)
+        && isValidAdminGrant(incoming(), adminUid)
+        && !isSuperAdminEmailStr(existing().email)
+        && !isSuperAdminEmailStr(incoming().email)
+        && incoming().email == existing().email;
+
+      allow delete: if isAdmin()
+        && isValidId(adminUid)
+        && !isSuperAdminEmailStr(existing().email);
+    }
+
+    // ── Private User Accounts Directory (Owner + Admin Only) ──
+    match /user_accounts/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && (
+          (isSuperAdmin() && incoming().isSuperAdmin == true && incoming().role == 'super_admin')
+          || (!isSuperAdmin() && incoming().isSuperAdmin == false && incoming().role == 'user')
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAtIso == existing().createdAtIso
+        && (
+          // Super users can ONLY be edited by themselves (never by another admin)
+          ((isSuperAdminEmailStr(existing().email) || existing().isSuperAdmin == true)
+            && isOwner(userId)
+            && isSuperAdmin()
+            && incoming().isSuperAdmin == true
+            && incoming().role == 'super_admin'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nickname', 'lastSeenAtIso', 'isSuperAdmin', 'role']))
+          || (
+            // Non-super-user accounts
+            !isSuperAdminEmailStr(existing().email)
+            && existing().isSuperAdmin != true
+            && (
+              // Regular user self-update (cannot self-promote)
+              (isOwner(userId)
+                && incoming().isSuperAdmin == false
+                && incoming().role == existing().role
+                && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nickname', 'lastSeenAtIso']))
+              ||
+              // Admin managing a non-super-user account
+              (isAdmin()
+                && incoming().isSuperAdmin == false
+                && (incoming().role == 'user' || incoming().role == 'admin')
+                && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'lastSeenAtIso']))
+            )
+          )
+        );
+
+      // Super users can NEVER be deleted from the admin page
+      allow delete: if isAdmin()
+        && isValidId(userId)
+        && !isSuperAdminEmailStr(existing().email)
+        && existing().isSuperAdmin != true;
+    }
+
     // ── Player Profiles & Career Stats ──
     match /players/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
 
       allow create: if isSignedIn()
         && isVerifiedUser()
@@ -127,7 +282,7 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      function isValidSavedModel(data, userId, modelId) {
+      function isValidSavedModel(data, ownerId, modelId) {
         return data.keys().hasAll([
             'id',
             'ownerUid',
@@ -161,7 +316,7 @@ service cloud.firestore {
             'updatedAt'
           ])
           && data.id is string && data.id == modelId && isValidId(data.id)
-          && data.ownerUid is string && data.ownerUid == userId && data.ownerUid == request.auth.uid
+          && data.ownerUid is string && data.ownerUid == ownerId && data.ownerUid == request.auth.uid
           && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
           && data.description is string && data.description.size() <= 400
           && (data.modelType == 'mlp' || data.modelType == 'svm')
@@ -176,7 +331,7 @@ service cloud.firestore {
           && data.updatedAt is string && data.updatedAt.size() <= 64;
       }
 
-      function isValidCustomSigil(data, userId, sigilId) {
+      function isValidCustomSigil(data, ownerId, sigilId) {
         return data.keys().hasAll([
             'id',
             'ownerUid',
@@ -226,7 +381,7 @@ service cloud.firestore {
             'updatedAt'
           ])
           && data.id is string && data.id == sigilId && isValidId(data.id)
-          && data.ownerUid is string && data.ownerUid == userId && data.ownerUid == request.auth.uid
+          && data.ownerUid is string && data.ownerUid == ownerId && data.ownerUid == request.auth.uid
           && data.systemKey is string && data.systemKey.size() >= 1 && data.systemKey.size() <= 120
           && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
           && (data.role == 'effector' || data.role == 'form' || data.role == 'position')
@@ -250,25 +405,27 @@ service cloud.firestore {
       }
 
       match /models/{modelId} {
-        allow get: if isSignedIn() && isValidId(userId) && isValidId(modelId) && isOwner(userId);
-        allow list: if isSignedIn() && isOwner(userId);
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(modelId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
         allow create, update: if isSignedIn()
           && isValidId(userId)
           && isValidId(modelId)
           && isOwner(userId)
+          && isAdmin()
           && isValidSavedModel(incoming(), userId, modelId);
-        allow delete: if isSignedIn() && isValidId(userId) && isValidId(modelId) && isOwner(userId);
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(modelId) && (isOwner(userId) || isAdmin());
       }
 
       match /sigils/{sigilId} {
-        allow get: if isSignedIn() && isValidId(userId) && isValidId(sigilId) && isOwner(userId);
-        allow list: if isSignedIn() && isOwner(userId);
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(sigilId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
         allow create, update: if isSignedIn()
           && isValidId(userId)
           && isValidId(sigilId)
           && isOwner(userId)
+          && isAdmin()
           && isValidCustomSigil(incoming(), userId, sigilId);
-        allow delete: if isSignedIn() && isValidId(userId) && isValidId(sigilId) && isOwner(userId);
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(sigilId) && (isOwner(userId) || isAdmin());
       }
     }
   }

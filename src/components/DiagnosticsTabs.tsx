@@ -13,6 +13,7 @@ interface DiagnosticsTabsProps {
   focusUserTabSeq?: number;
   onSelectIssue: (issue: GlyphIssue | null) => void;
   onLoadModelWeights: (file: File) => Promise<{ ok: boolean; message: string }>;
+  isAdmin?: boolean;
 }
 
 const SLOT_ORDER: SlotKey[] = ['NW', 'N', 'NE', 'W', 'C', 'E', 'SW', 'S', 'SE'];
@@ -27,6 +28,7 @@ export const DiagnosticsTabs: React.FC<DiagnosticsTabsProps> = ({
   focusUserTabSeq = 0,
   onSelectIssue,
   onLoadModelWeights,
+  isAdmin = false,
 }) => {
   const isP1 = activePlayer === 0;
   const [tab, setTab] = useState<'user' | 'console'>('user');
@@ -34,10 +36,10 @@ export const DiagnosticsTabs: React.FC<DiagnosticsTabsProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (focusUserTabSeq > 0) {
+    if (focusUserTabSeq > 0 || !isAdmin) {
       setTab('user');
     }
-  }, [focusUserTabSeq]);
+  }, [focusUserTabSeq, isAdmin]);
 
   const handleIssueClick = (issue: GlyphIssue) => {
     if (activeIssueId === issue.id) {
@@ -101,23 +103,25 @@ export const DiagnosticsTabs: React.FC<DiagnosticsTabsProps> = ({
           >
             Fix Guide ({totalCount})
           </button>
-          <button
-            type="button"
-            onClick={() => setTab('console')}
-            className={`font-px text-[9px] px-3 py-2.5 border-r-[3px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              isP1 ? 'border-[#991b1b]' : 'border-[#1e3a8a]'
-            } ${
-              tab === 'console'
-                ? isP1
-                  ? 'bg-[#b91c1c] text-[#fbf4e4]'
-                  : 'bg-[#1d4ed8] text-[#fbf4e4]'
-                : isP1
-                  ? 'bg-[#e8cfc2] text-[#7f1d1d] hover:bg-[#dfbeba]'
-                  : 'bg-[#d6deec] text-[#1e3a8a] hover:bg-[#c4d0e6]'
-            }`}
-          >
-            Dev Console ({totalCount})
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setTab('console')}
+              className={`font-px text-[9px] px-3 py-2.5 border-r-[3px] whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                isP1 ? 'border-[#991b1b]' : 'border-[#1e3a8a]'
+              } ${
+                tab === 'console'
+                  ? isP1
+                    ? 'bg-[#b91c1c] text-[#fbf4e4]'
+                    : 'bg-[#1d4ed8] text-[#fbf4e4]'
+                  : isP1
+                    ? 'bg-[#e8cfc2] text-[#7f1d1d] hover:bg-[#dfbeba]'
+                    : 'bg-[#d6deec] text-[#1e3a8a] hover:bg-[#c4d0e6]'
+              }`}
+            >
+              Dev Console ({totalCount})
+            </button>
+          )}
         </div>
 
         {activeIssueId && (
@@ -137,7 +141,7 @@ export const DiagnosticsTabs: React.FC<DiagnosticsTabsProps> = ({
 
       {/* Tab Content */}
       <div className="p-3 max-h-[320px] overflow-y-auto space-y-2">
-        {tab === 'user' ? (
+        {!isAdmin || tab === 'user' ? (
           <>
             {glyph.issues.length === 0 ? (
               <div className="p-2.5 border-2 border-[#3f6b28] bg-[#e9f2e1] text-[#1d3b12]">

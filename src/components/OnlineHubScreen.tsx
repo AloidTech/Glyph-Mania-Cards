@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Database, Globe, KeyRound, Lock, LogIn, LogOut, RefreshCw, Shield, Users } from 'lucide-react';
+import { ArrowLeft, Globe, KeyRound, Lock, LogIn, LogOut, RefreshCw, Shield, Users } from 'lucide-react';
 import type {
   LobbySettings,
   PublicRoomListing,
@@ -28,7 +28,7 @@ interface OnlineHubScreenProps {
   onReconnectRoom?: () => void;
   onDismissReconnect?: () => void;
   onBackHome: () => void;
-  onOpenModelManager?: () => void;
+  onOpenAdmin?: () => void;
   onClearError: () => void;
 }
 
@@ -51,7 +51,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
   onReconnectRoom,
   onDismissReconnect,
   onBackHome,
-  onOpenModelManager,
+  onOpenAdmin,
   onClearError,
 }) => {
   const [rooms, setRooms] = useState<PublicRoomListing[]>([]);
@@ -181,16 +181,16 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
             />
           </div>
 
-          {onOpenModelManager && (
+          {onOpenAdmin && (
             <button
               type="button"
-              onClick={onOpenModelManager}
-              title="Open Admin Model Manager"
-              aria-label="Open Admin Model Manager"
+              onClick={onOpenAdmin}
+              title="Open Admin Console"
+              aria-label="Open Admin Console"
               className="font-px text-[7.5px] px-2 sm:px-2.5 py-2 border-[3px] border-[#8b7257] bg-[#2a1f15] hover:bg-[#38291c] text-[#f3e8d6] pixel-shadow-sm inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Database className="w-3.5 h-3.5 shrink-0 text-[#f4d18b]" />
-              <span className="hidden sm:inline">Models</span>
+              <Shield className="w-3.5 h-3.5 shrink-0 text-[#f4d18b]" />
+              <span className="hidden sm:inline">Admin</span>
             </button>
           )}
 
