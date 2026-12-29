@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CANONICAL_SIGIL_STROKES } from '../engine/glyphRecognizer';
 import {
   CARDINAL_SLOTS,
@@ -19,6 +19,7 @@ import {
   POWER_SURGE_DAMAGE_MULT,
   STATIONARY_FORTIFICATION_MULT,
 } from '../engine/clashEngine';
+import { retroAudio } from '../engine/audio';
 import type { ElementId, FormKey, MovementMode, SlotKey, SpellFormKey } from '../engine/types';
 import {
   DamagePixelIcon,
@@ -137,7 +138,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     categoryLabel: 'Form',
     slotLabel: 'Corners (NW · NE · SW · SE)',
     validSlots: [...DIAGONAL_SLOTS],
-    accentColor: '#1d4ed8',
+    accentColor: '#1f4e45',
     coverSrc: SIGIL_COVER_IMAGES['aug-form-dash'],
     drawable: true,
     formKey: 'dash',
@@ -155,7 +156,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     categoryLabel: 'Form',
     slotLabel: 'Corners (NW · NE · SW · SE)',
     validSlots: [...DIAGONAL_SLOTS],
-    accentColor: '#1d4ed8',
+    accentColor: '#1f4e45',
     coverSrc: SIGIL_COVER_IMAGES['aug-form-whirl'],
     drawable: true,
     formKey: 'whirl',
@@ -173,7 +174,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     categoryLabel: 'Form',
     slotLabel: 'Corners (NW · NE · SW · SE)',
     validSlots: [...DIAGONAL_SLOTS],
-    accentColor: '#1d4ed8',
+    accentColor: '#1f4e45',
     coverSrc: SIGIL_COVER_IMAGES['aug-form-condense'],
     drawable: true,
     formKey: 'condense',
@@ -191,7 +192,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     categoryLabel: 'Form',
     slotLabel: 'Corners (NW · NE · SW · SE)',
     validSlots: [...DIAGONAL_SLOTS],
-    accentColor: '#1d4ed8',
+    accentColor: '#1f4e45',
     coverSrc: SIGIL_COVER_IMAGES['aug-form-compress'],
     drawable: true,
     formKey: 'compress',
@@ -211,7 +212,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     categoryLabel: 'Position Anchor',
     slotLabel: 'Cardinals (N · E · S · W)',
     validSlots: [...CARDINAL_SLOTS],
-    accentColor: '#111111',
+    accentColor: '#2b1f14',
     coverSrc: SIGIL_COVER_IMAGES['aug-position'],
     drawable: true,
     description:
@@ -231,7 +232,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     categoryLabel: 'Card Mode',
     slotLabel: 'Card Mode Strip (Shuffle)',
     validSlots: ['C'],
-    accentColor: '#1e3a8a',
+    accentColor: '#7c2d12',
     coverSrc: SIGIL_COVER_IMAGES['aug-pos-projection'],
     drawable: false,
     modeId: 'PROJECTILE',
@@ -250,7 +251,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     categoryLabel: 'Card Mode',
     slotLabel: 'Card Mode Strip (Shuffle)',
     validSlots: ['C', ...CARDINAL_SLOTS],
-    accentColor: '#111111',
+    accentColor: '#201710',
     coverSrc: SIGIL_COVER_IMAGES['aug-pos-station'],
     drawable: false,
     modeId: 'STATIONARY',
@@ -275,6 +276,76 @@ const CLASH_FORM_LABELS: Record<SpellFormKey, string> = {
 
 const GRID_SLOTS: SlotKey[] = ['NW', 'N', 'NE', 'W', 'C', 'E', 'SW', 'S', 'SE'];
 
+export type ConcordanceTab = 'all' | ConcordanceCategory | 'clash' | 'tutorial';
+
+interface BookPageMeta {
+  pageNumber: number;
+  id: 'toc' | 'effector' | 'form' | 'position' | 'mode' | 'clash' | 'tutorial';
+  part: 'Index' | 'Part I · Sigils & Craft' | 'Part II · Modes & Gameplay';
+  title: string;
+  subtitle: string;
+  tab: ConcordanceTab;
+}
+
+const BOOK_PAGES: BookPageMeta[] = [
+  {
+    pageNumber: 1,
+    id: 'toc',
+    part: 'Index',
+    title: 'Table of Contents',
+    subtitle: 'Sigil Craft, Card Modes, Matchups & Rules',
+    tab: 'all',
+  },
+  {
+    pageNumber: 2,
+    id: 'effector',
+    part: 'Part I · Sigils & Craft',
+    title: 'Elemental Effectors (01–04)',
+    subtitle: 'Drawn in Center (C) — defines element & base damage',
+    tab: 'effector',
+  },
+  {
+    pageNumber: 3,
+    id: 'form',
+    part: 'Part I · Sigils & Craft',
+    title: 'Form Augmentors (05–08)',
+    subtitle: 'Matched diagonal pairs (NW+NE Stage 1, SW+SE Stage 2)',
+    tab: 'form',
+  },
+  {
+    pageNumber: 4,
+    id: 'position',
+    part: 'Part I · Sigils & Craft',
+    title: 'Positional Anchors (09)',
+    subtitle: 'Cardinal N·E·S·W stability (+7.5% each, up to +30%)',
+    tab: 'position',
+  },
+  {
+    pageNumber: 5,
+    id: 'mode',
+    part: 'Part II · Modes & Gameplay',
+    title: 'Card Modes (10–11)',
+    subtitle: 'Projectile launch vs. Stationary guard wall',
+    tab: 'mode',
+  },
+  {
+    pageNumber: 6,
+    id: 'clash',
+    part: 'Part II · Modes & Gameplay',
+    title: 'Counter Clash Matrix',
+    subtitle: 'Element power thresholds & Form geometry multipliers',
+    tab: 'clash',
+  },
+  {
+    pageNumber: 7,
+    id: 'tutorial',
+    part: 'Part II · Modes & Gameplay',
+    title: 'Gameplay & Rulebook',
+    subtitle: 'Stability math, chains, guard walls & bracket-scaled stun',
+    tab: 'tutorial',
+  },
+];
+
 const StrokeOrderGuideSvg: React.FC<{
   mlLabel: string;
   accentColor: string;
@@ -288,15 +359,15 @@ const StrokeOrderGuideSvg: React.FC<{
       className={className}
       style={{ shapeRendering: 'geometricPrecision' }}
     >
-      <line x1="-1.15" y1="0" x2="1.15" y2="0" stroke="#e5e5e5" strokeWidth="0.04" strokeDasharray="0.12 0.1" />
-      <line x1="0" y1="-1.15" x2="0" y2="1.15" stroke="#e5e5e5" strokeWidth="0.04" strokeDasharray="0.12 0.1" />
+      <line x1="-1.15" y1="0" x2="1.15" y2="0" stroke="#c4aa88" strokeWidth="0.04" strokeDasharray="0.12 0.1" />
+      <line x1="0" y1="-1.15" x2="0" y2="1.15" stroke="#c4aa88" strokeWidth="0.04" strokeDasharray="0.12 0.1" />
       <rect
         x="-1.05"
         y="-1.05"
         width="2.1"
         height="2.1"
         fill="none"
-        stroke="#e5e5e5"
+        stroke="#c4aa88"
         strokeWidth="0.035"
         strokeDasharray="0.14 0.1"
       />
@@ -310,7 +381,7 @@ const StrokeOrderGuideSvg: React.FC<{
             <path
               d={d}
               fill="none"
-              stroke="#111111"
+              stroke="#1f150d"
               strokeWidth="0.16"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -322,7 +393,7 @@ const StrokeOrderGuideSvg: React.FC<{
                   cy={start[1]}
                   r="0.18"
                   fill={accentColor}
-                  stroke="#ffffff"
+                  stroke="#fbf4e4"
                   strokeWidth="0.05"
                 />
                 <text
@@ -351,14 +422,14 @@ const SlotPlacementDiagram: React.FC<{ validSlots: SlotKey[]; accentColor: strin
 }) => {
   const validSet = new Set(validSlots);
   return (
-    <div className="grid grid-cols-3 gap-1 w-[124px] shrink-0 border-[3px] border-[#111] p-1 bg-white">
+    <div className="grid grid-cols-3 gap-1 w-[112px] shrink-0 border-[3px] border-[#4f3a26] p-1 bg-[#fbf4e4]">
       {GRID_SLOTS.map((slot) => {
         const active = validSet.has(slot);
         return (
           <div
             key={slot}
-            className={`aspect-square flex items-center justify-center font-px text-[7px] border ${
-              active ? 'border-[#111] text-white' : 'border-[#d4d4d8] bg-[#fafafa] text-[#9a9a9a]'
+            className={`aspect-square flex items-center justify-center font-px text-[6.5px] border ${
+              active ? 'border-[#1f150d] text-white' : 'border-[#c4aa88] bg-[#efe0c2] text-[#8b7257]'
             }`}
             style={active ? { backgroundColor: accentColor } : undefined}
           >
@@ -369,8 +440,6 @@ const SlotPlacementDiagram: React.FC<{ validSlots: SlotKey[]; accentColor: strin
     </div>
   );
 };
-
-export type ConcordanceTab = 'all' | ConcordanceCategory | 'clash' | 'tutorial';
 
 interface SigilConcordanceDrawerProps {
   open: boolean;
@@ -388,119 +457,280 @@ interface SigilConcordanceDrawerProps {
 export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
   open,
   canStampToCard,
-  activePlayer = null,
+  activePlayer: _activePlayer = null,
   castTimeSec = 30,
-  initialTab,
+  initialTab: _initialTab,
   onClose,
   onTabChange,
   onStampSigil,
   onSetMovementMode,
   onLaunchTutorial,
 }) => {
-  const [filter, setFilter] = useState<ConcordanceTab>('all');
+  const [pageIndex, setPageIndex] = useState(0);
   const [focusedMlLabel, setFocusedMlLabel] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<'cover' | 'strokes'>('cover');
+  const [pageTurnAnim, setPageTurnAnim] = useState<{
+    dir: 'next' | 'prev' | 'rewind';
+    seq: number;
+  } | null>(null);
+  const [closePromptArmed, setClosePromptArmed] = useState(false);
+  const [closingStage, setClosingStage] = useState<'idle' | 'rewinding' | 'cover'>('idle');
+
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const swipeRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    insideScrollTable: boolean;
+  } | null>(null);
   const onTabChangeRef = useRef(onTabChange);
   onTabChangeRef.current = onTabChange;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
-  useEffect(() => {
-    if (open && initialTab) {
-      setFilter(initialTab);
-      setFocusedMlLabel(null);
-      onTabChangeRef.current?.(initialTab);
+  const timersRef = useRef<number[]>([]);
+  const promptTimerRef = useRef<number | null>(null);
+  const leafTimerRef = useRef<number | null>(null);
+
+  const clearClosingTimers = useCallback(() => {
+    for (const id of timersRef.current) {
+      window.clearTimeout(id);
     }
-  }, [open, initialTab]);
+    timersRef.current = [];
+  }, []);
+
+  const clearPrompt = useCallback(() => {
+    setClosePromptArmed(false);
+    if (promptTimerRef.current !== null) {
+      window.clearTimeout(promptTimerRef.current);
+      promptTimerRef.current = null;
+    }
+  }, []);
+
+  const triggerLeafOverlay = useCallback((dir: 'next' | 'prev' | 'rewind') => {
+    if (leafTimerRef.current !== null) {
+      window.clearTimeout(leafTimerRef.current);
+    }
+    setPageTurnAnim((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1 }));
+    leafTimerRef.current = window.setTimeout(
+      () => setPageTurnAnim(null),
+      dir === 'rewind' ? 160 : 390,
+    );
+  }, []);
+
+  // Always start on Page 1 (Table of Contents) when opened
+  useEffect(() => {
+    if (open) {
+      clearClosingTimers();
+      clearPrompt();
+      setClosingStage('idle');
+      setPageIndex(0);
+      setFocusedMlLabel(null);
+      setPreviewMode('cover');
+      setPageTurnAnim(null);
+      onTabChangeRef.current?.('all');
+    } else {
+      clearClosingTimers();
+      clearPrompt();
+      setClosingStage('idle');
+      setPageTurnAnim(null);
+    }
+  }, [open, clearClosingTimers, clearPrompt]);
 
   useEffect(() => {
-    if (!open) return;
+    return () => {
+      clearClosingTimers();
+      if (promptTimerRef.current !== null) window.clearTimeout(promptTimerRef.current);
+      if (leafTimerRef.current !== null) window.clearTimeout(leafTimerRef.current);
+    };
+  }, [clearClosingTimers]);
+
+  const currentPage = BOOK_PAGES[pageIndex] ?? BOOK_PAGES[0];
+
+  // Notify listener whenever book page changes
+  useEffect(() => {
+    if (!open || closingStage !== 'idle') return;
+    onTabChangeRef.current?.(currentPage.tab);
+  }, [open, closingStage, currentPage.tab]);
+
+  // Reset scroll to top on page or detail switch
+  useEffect(() => {
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
+  }, [pageIndex, focusedMlLabel, open]);
+
+  const runCoverAndClose = useCallback(() => {
+    if (closingStage === 'cover') return;
+    clearClosingTimers();
+    clearPrompt();
+    setFocusedMlLabel(null);
+    setClosingStage('cover');
+    retroAudio.playCardShuffle();
+    const doneTimer = window.setTimeout(() => {
+      setClosingStage('idle');
+      onCloseRef.current();
+    }, 360);
+    timersRef.current.push(doneTimer);
+  }, [closingStage, clearClosingTimers, clearPrompt]);
+
+  // Simple X button at top -> rapidly flip back to Page 1 -> flip to cover -> close
+  const handleCloseViaX = useCallback(() => {
+    if (closingStage !== 'idle') return;
+    clearClosingTimers();
+    clearPrompt();
+    setFocusedMlLabel(null);
+
+    if (pageIndex === 0) {
+      runCoverAndClose();
+      return;
+    }
+
+    setClosingStage('rewinding');
+    retroAudio.playCardShuffle();
+
+    // Build crisp reverse-page steps back to Page 1 (e.g. 6 -> 4 -> 2 -> 0) so rewind is always fast (~240ms)
+    const steps: number[] = [];
+    let cursor = pageIndex;
+    const stepSize = pageIndex > 3 ? 2 : 1;
+    while (cursor > 0) {
+      cursor = Math.max(0, cursor - stepSize);
+      steps.push(cursor);
+    }
+
+    steps.forEach((targetIdx, i) => {
+      const t = window.setTimeout(() => {
+        setPageIndex(targetIdx);
+        triggerLeafOverlay('rewind');
+      }, i * 75);
+      timersRef.current.push(t);
+    });
+
+    const coverDelay = steps.length * 75 + 90;
+    const coverTimer = window.setTimeout(() => {
+      runCoverAndClose();
+    }, coverDelay);
+    timersRef.current.push(coverTimer);
+  }, [closingStage, clearClosingTimers, clearPrompt, pageIndex, runCoverAndClose, triggerLeafOverlay]);
+
+  const goToPage = useCallback(
+    (targetIdx: number, dirOverride?: 'next' | 'prev') => {
+      if (closingStage !== 'idle') return;
+      const clamped = Math.max(0, Math.min(BOOK_PAGES.length - 1, targetIdx));
+      if (clamped === pageIndex) return;
+      clearPrompt();
+      const dir = dirOverride ?? (clamped > pageIndex ? 'next' : 'prev');
+      setFocusedMlLabel(null);
+      setPreviewMode('cover');
+      setPageIndex(clamped);
+      triggerLeafOverlay(dir);
+      retroAudio.playCardShuffle();
+    },
+    [closingStage, pageIndex, clearPrompt, triggerLeafOverlay],
+  );
+
+  const armOrCloseFromFirstPage = useCallback(() => {
+    if (closingStage !== 'idle') return;
+    if (closePromptArmed) {
+      runCoverAndClose();
+      return;
+    }
+    setClosePromptArmed(true);
+    retroAudio.playToggle();
+    if (promptTimerRef.current !== null) window.clearTimeout(promptTimerRef.current);
+    promptTimerRef.current = window.setTimeout(() => {
+      setClosePromptArmed(false);
+    }, 3600);
+  }, [closingStage, closePromptArmed, runCoverAndClose]);
+
+  const handleTurnPrev = useCallback(() => {
+    if (closingStage !== 'idle') return;
+    if (pageIndex === 0) {
+      armOrCloseFromFirstPage();
+      return;
+    }
+    goToPage(pageIndex - 1, 'prev');
+  }, [closingStage, pageIndex, armOrCloseFromFirstPage, goToPage]);
+
+  const handleTurnNext = useCallback(() => {
+    if (closingStage !== 'idle') return;
+    if (pageIndex >= BOOK_PAGES.length - 1) return;
+    goToPage(pageIndex + 1, 'next');
+  }, [closingStage, pageIndex, goToPage]);
+
+  useEffect(() => {
+    if (!open || closingStage !== 'idle') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (focusedMlLabel) {
           setFocusedMlLabel(null);
         } else {
-          onClose();
+          handleCloseViaX();
         }
-      } else if (focusedMlLabel && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        const idx = CONCORDANCE_ENTRIES.findIndex((item) => item.mlLabel === focusedMlLabel);
-        if (idx >= 0) {
-          const delta = e.key === 'ArrowRight' ? 1 : -1;
-          const next = (idx + delta + CONCORDANCE_ENTRIES.length) % CONCORDANCE_ENTRIES.length;
-          setFocusedMlLabel(CONCORDANCE_ENTRIES[next].mlLabel);
-          setPreviewMode('cover');
-        }
+        handleTurnNext();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleTurnPrev();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, focusedMlLabel, onClose]);
+  }, [open, closingStage, focusedMlLabel, handleCloseViaX, handleTurnNext, handleTurnPrev]);
 
-  useEffect(() => {
-    if (scrollBodyRef.current) {
-      scrollBodyRef.current.scrollTop = 0;
+  const handleBookPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (closingStage !== 'idle') return;
+    const targetEl = e.target as HTMLElement;
+    const tableScrollParent = targetEl.closest('[data-book-table-scroll="true"]') as HTMLElement | null;
+    const insideScrollTable = Boolean(
+      tableScrollParent && tableScrollParent.scrollWidth > tableScrollParent.clientWidth + 4,
+    );
+    swipeRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      insideScrollTable,
+    };
+  };
+
+  const handleBookPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = swipeRef.current;
+    swipeRef.current = null;
+    if (!s || s.pointerId !== e.pointerId || s.insideScrollTable || closingStage !== 'idle') return;
+    const dx = e.clientX - s.startX;
+    const dy = e.clientY - s.startY;
+    if (Math.abs(dx) < 46 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
+    if (dx < 0) {
+      // Swipe right-to-left -> next page
+      handleTurnNext();
+    } else {
+      // Swipe left-to-right -> turn back / cover close check on page 1
+      handleTurnPrev();
     }
-  }, [focusedMlLabel, filter, open]);
-
-  const focusedIdx = focusedMlLabel
-    ? CONCORDANCE_ENTRIES.findIndex((e) => e.mlLabel === focusedMlLabel)
-    : -1;
-  const focusedEntry = focusedIdx >= 0 ? CONCORDANCE_ENTRIES[focusedIdx] : null;
-
-  const groupedSections = useMemo(() => {
-    const sections: Array<{
-      id: ConcordanceCategory;
-      title: string;
-      subtitle: string;
-      entries: ConcordanceEntry[];
-    }> = [
-      {
-        id: 'effector',
-        title: '01–04. Core Effector Sigils',
-        subtitle: 'Drawn in Center (C) · Defines the phenomenon’s effects (element is a property of each effector)',
-        entries: CONCORDANCE_ENTRIES.filter((e) => e.category === 'effector'),
-      },
-      {
-        id: 'form',
-        title: '05–08. Form Augmentors',
-        subtitle: 'Drawn in matched diagonal pairs (NW+NE Stage 1, SW+SE Stage 2)',
-        entries: CONCORDANCE_ENTRIES.filter((e) => e.category === 'form'),
-      },
-      {
-        id: 'position',
-        title: '09. Positional Anchors',
-        subtitle: 'Cardinal stability anchors drawn along N, E, S, W (+7.5% stability each, up to +30%)',
-        entries: CONCORDANCE_ENTRIES.filter((e) => e.category === 'position'),
-      },
-      {
-        id: 'mode',
-        title: '10–11. Phenomenon Card Modes',
-        subtitle: 'Projectile and Stationary delivery modes toggled on the Spell Card',
-        entries: CONCORDANCE_ENTRIES.filter((e) => e.category === 'mode'),
-      },
-    ];
-    if (filter === 'all') return sections;
-    if (filter === 'clash' || filter === 'tutorial') return [];
-    return sections.filter((sec) => sec.id === filter);
-  }, [filter]);
-
-  const handleSelectFilter = (next: ConcordanceTab) => {
-    setFilter(next);
-    setFocusedMlLabel(null);
-    onTabChange?.(next);
   };
 
   const handleFocusEntry = (mlLabel: string) => {
+    if (closingStage !== 'idle') return;
+    clearPrompt();
     setFocusedMlLabel(mlLabel);
     setPreviewMode('cover');
+    retroAudio.playToggle();
   };
 
-  const handleStepFocus = (delta: -1 | 1) => {
-    if (focusedIdx < 0) return;
-    const nextIdx = (focusedIdx + delta + CONCORDANCE_ENTRIES.length) % CONCORDANCE_ENTRIES.length;
-    setFocusedMlLabel(CONCORDANCE_ENTRIES[nextIdx].mlLabel);
-    setPreviewMode('cover');
-  };
+  const pageEntries =
+    currentPage.id === 'effector' ||
+    currentPage.id === 'form' ||
+    currentPage.id === 'position' ||
+    currentPage.id === 'mode'
+      ? CONCORDANCE_ENTRIES.filter((item) => item.category === currentPage.id)
+      : [];
+
+  const focusedEntry = focusedMlLabel
+    ? pageEntries.find((item) => item.mlLabel === focusedMlLabel) ??
+      CONCORDANCE_ENTRIES.find((item) => item.mlLabel === focusedMlLabel) ??
+      null
+    : null;
 
   const renderCardStats = (entry: ConcordanceEntry) => {
     if (entry.category === 'effector' && entry.elementId) {
@@ -508,12 +738,12 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
       const effect = ELEMENT_EFFECTS[entry.elementId]?.[0];
       const durSec = effect ? (effect.durationTicks / 10).toFixed(1) : '—';
       return (
-        <div className="grid grid-cols-3 gap-2 pt-2.5 border-t-2 border-[#e5e5e5] text-[15px] tabular-nums">
+        <div className="grid grid-cols-3 gap-2 pt-2.5 border-t-2 border-[#c4aa88] text-[15px] tabular-nums">
           <div className="flex items-center gap-1.5 min-w-0">
             <DamagePixelIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111]">{def.baseHitDamage} DMG</div>
-              <div className="text-[13px] text-[#555] truncate">
+              <div className="font-bold text-[#1f150d]">{def.baseHitDamage} DMG</div>
+              <div className="text-[13px] text-[#5e4730] truncate">
                 {def.damageCategory === 'THERMAL' ? 'Thermal' : 'Kinetic'}
               </div>
             </div>
@@ -523,13 +753,13 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
             <div className="flex items-center gap-1.5 min-w-0">
               <StatusEffectPixelIcon effectType={effect.effectType} className="w-4 h-4 shrink-0" />
               <div className="min-w-0 leading-tight">
-                <div className="font-bold text-[#111] truncate">{effect.label.split(' ')[0]}</div>
+                <div className="font-bold text-[#1f150d] truncate">{effect.label.split(' ')[0]}</div>
                 {effect.effectType === 'STUNNED' ? (
-                  <div className="text-[13px] font-bold text-[#d62828]">
+                  <div className="text-[13px] font-bold text-[#7c2d12]">
                     -{formatSecondsShort(computeStunCastTimePenaltySec(effect.durationTicks, 1, castTimeSec))} turn
                   </div>
                 ) : (
-                  <div className="text-[13px] text-[#555]">{effect.baseTickDamage}/tick</div>
+                  <div className="text-[13px] text-[#5e4730]">{effect.baseTickDamage}/tick</div>
                 )}
               </div>
             </div>
@@ -538,8 +768,8 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
           <div className="flex items-center gap-1.5 min-w-0">
             <DurationPixelIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111]">{durSec}s</div>
-              <div className="text-[13px] text-[#555]">{effect?.durationTicks ?? 0} ticks</div>
+              <div className="font-bold text-[#1f150d]">{durSec}s</div>
+              <div className="text-[13px] text-[#5e4730]">{effect?.durationTicks ?? 0} ticks</div>
             </div>
           </div>
         </div>
@@ -573,28 +803,28 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
               ? `×${rateBoost.toFixed(2)}`
               : pierceText;
       return (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-x-2 gap-y-2 pt-2.5 border-t-2 border-[#e5e5e5] text-[15px] tabular-nums">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-x-2 gap-y-2 pt-2.5 border-t-2 border-[#c4aa88] text-[15px] tabular-nums">
           <div className="flex items-center gap-1.5 min-w-0">
             <DamagePixelIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111]">×{spec.hitDamageMultiplier.toFixed(2)}</div>
-              <div className="text-[13px] text-[#555]">Hit Dmg</div>
+              <div className="font-bold text-[#1f150d]">×{spec.hitDamageMultiplier.toFixed(2)}</div>
+              <div className="text-[13px] text-[#5e4730]">Hit Dmg</div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 min-w-0">
             <StatusEffectPixelIcon effectType="BURNING" className="w-4 h-4 shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111]">×{spec.tickDamageMultiplier.toFixed(2)}</div>
-              <div className="text-[13px] text-[#555]">Eff. Dmg</div>
+              <div className="font-bold text-[#1f150d]">×{spec.tickDamageMultiplier.toFixed(2)}</div>
+              <div className="text-[13px] text-[#5e4730]">Eff. Dmg</div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 min-w-0">
             <DurationPixelIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111]">×{spec.durationMultiplier.toFixed(2)}</div>
-              <div className="text-[13px] text-[#555]">Duration</div>
+              <div className="font-bold text-[#1f150d]">×{spec.durationMultiplier.toFixed(2)}</div>
+              <div className="text-[13px] text-[#5e4730]">Duration</div>
             </div>
           </div>
 
@@ -607,8 +837,8 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
               <StatusEffectPixelIcon effectType={effectIconType} className="w-4 h-4 shrink-0" />
             )}
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111] truncate">{fourthStatValue}</div>
-              <div className="text-[13px] text-[#555] truncate">{fourthStatLabel}</div>
+              <div className="font-bold text-[#1f150d] truncate">{fourthStatValue}</div>
+              <div className="text-[13px] text-[#5e4730] truncate">{fourthStatLabel}</div>
             </div>
           </div>
         </div>
@@ -617,28 +847,28 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
 
     if (entry.modeId === 'PROJECTILE') {
       return (
-        <div className="grid grid-cols-3 gap-2 pt-2.5 border-t-2 border-[#e5e5e5] text-[15px] tabular-nums">
+        <div className="grid grid-cols-3 gap-2 pt-2.5 border-t-2 border-[#c4aa88] text-[15px] tabular-nums">
           <div className="flex items-center gap-1.5 min-w-0">
             <DamagePixelIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111]">100%</div>
-              <div className="text-[13px] text-[#555]">Direct Hit</div>
+              <div className="font-bold text-[#1f150d]">100%</div>
+              <div className="text-[13px] text-[#5e4730]">Direct Hit</div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 min-w-0">
             <SpeedPixelIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111]">Ranged</div>
-              <div className="text-[13px] text-[#555]">Launch</div>
+              <div className="font-bold text-[#1f150d]">Ranged</div>
+              <div className="text-[13px] text-[#5e4730]">Launch</div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 min-w-0">
             <DurationPixelIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111]">+35%</div>
-              <div className="text-[13px] text-[#555]">Clash Surge</div>
+              <div className="font-bold text-[#1f150d]">+35%</div>
+              <div className="text-[13px] text-[#5e4730]">Clash Surge</div>
             </div>
           </div>
         </div>
@@ -647,30 +877,30 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
 
     if (entry.modeId === 'STATIONARY') {
       return (
-        <div className="grid grid-cols-3 gap-2 pt-2.5 border-t-2 border-[#e5e5e5] text-[15px] tabular-nums">
+        <div className="grid grid-cols-3 gap-2 pt-2.5 border-t-2 border-[#c4aa88] text-[15px] tabular-nums">
           <div className="flex items-center gap-1.5 min-w-0">
             <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111]">
+              <div className="font-bold text-[#1f150d]">
                 ×{STATIONARY_FORTIFICATION_MULT.toFixed(2)}
               </div>
-              <div className="text-[13px] text-[#555]">Wall Clash</div>
+              <div className="text-[13px] text-[#5e4730]">Wall Clash</div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 min-w-0">
             <DamagePixelIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111]">0 DMG</div>
-              <div className="text-[13px] text-[#555]">Nullify Only</div>
+              <div className="font-bold text-[#1f150d]">0 DMG</div>
+              <div className="text-[13px] text-[#5e4730]">Nullify Only</div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 min-w-0">
             <StationaryModeIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="font-bold text-[#111]">Stays</div>
-              <div className="text-[13px] text-[#555]">In Arena</div>
+              <div className="font-bold text-[#1f150d]">Stays</div>
+              <div className="text-[13px] text-[#5e4730]">In Arena</div>
             </div>
           </div>
         </div>
@@ -678,35 +908,36 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
     }
 
     return (
-      <div className="grid grid-cols-3 gap-2 pt-2.5 border-t-2 border-[#e5e5e5] text-[15px] tabular-nums">
+      <div className="grid grid-cols-3 gap-2 pt-2.5 border-t-2 border-[#c4aa88] text-[15px] tabular-nums">
         <div className="flex items-center gap-1.5 min-w-0">
           <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0" />
           <div className="min-w-0 leading-tight">
-            <div className="font-bold text-[#111]">+7.5%</div>
-            <div className="text-[13px] text-[#555]">Per Slot</div>
+            <div className="font-bold text-[#1f150d]">+7.5%</div>
+            <div className="text-[13px] text-[#5e4730]">Per Slot</div>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 min-w-0">
           <StationaryModeIcon className="w-4 h-4 shrink-0" />
           <div className="min-w-0 leading-tight">
-            <div className="font-bold text-[#111]">+30%</div>
-            <div className="text-[13px] text-[#555]">Max Cap</div>
+            <div className="font-bold text-[#1f150d]">+30%</div>
+            <div className="text-[13px] text-[#5e4730]">Max Cap</div>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 min-w-0">
           <DurationPixelIcon className="w-4 h-4 shrink-0" />
           <div className="min-w-0 leading-tight">
-            <div className="font-bold text-[#111]">4 Slots</div>
-            <div className="text-[13px] text-[#555]">N·E·S·W</div>
+            <div className="font-bold text-[#1f150d]">4 Slots</div>
+            <div className="text-[13px] text-[#5e4730]">N·E·S·W</div>
           </div>
         </div>
       </div>
     );
   };
 
-  const renderFocusedDetail = (entry: ConcordanceEntry) => {
+  // In-page sigil / mode detail inspection (morphs content in-place without flipping page)
+  const renderInPageDetail = (entry: ConcordanceEntry) => {
     const def = SIGIL_TABLE[entry.mlLabel];
     const elementEffect = entry.elementId ? ELEMENT_EFFECTS[entry.elementId]?.[0] : null;
     const formSpec = entry.formKey ? FORM_SPECS[entry.formKey] : null;
@@ -717,70 +948,76 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
     const strokeCount = CANONICAL_SIGIL_STROKES[entry.mlLabel]?.length ?? 0;
 
     return (
-      <div className="max-w-5xl mx-auto space-y-6 pb-8">
-        {/* Sub-navigation bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-[#e5e5e5]">
+      <div key={entry.mlLabel} className="animate-book-detail-morph space-y-5 pb-4">
+        {/* In-Page Navigation Bar + Sibling Quick Selector (Stays on the exact same Page!) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-[#b99c74]">
           <button
             type="button"
-            onClick={() => setFocusedMlLabel(null)}
-            className="pixel-btn bg-white text-[#111] hover:bg-[#f4f4f5] text-[9px] px-3 py-2 min-h-[40px] whitespace-nowrap"
+            onClick={() => {
+              setFocusedMlLabel(null);
+              retroAudio.playToggle();
+            }}
+            className="font-px text-[8px] px-2.5 py-2 border-2 border-[#4f3a26] bg-[#fbf4e4] hover:bg-[#e5cfac] text-[#14100c] cursor-pointer whitespace-nowrap"
           >
-            ← Back to Index
+            ← Back to Page {currentPage.pageNumber}
           </button>
 
-          <div className="flex items-center gap-2">
-            <span className="text-[18px] text-[#555] tabular-nums mr-1">
-              Entry {entry.index} / {String(CONCORDANCE_ENTRIES.length).padStart(2, '0')}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleStepFocus(-1)}
-              className="pixel-btn bg-white text-[#111] hover:bg-[#f4f4f5] text-[9px] px-3 py-2 min-h-[40px] whitespace-nowrap"
-            >
-              Prev
-            </button>
-            <button
-              type="button"
-              onClick={() => handleStepFocus(1)}
-              className="pixel-btn bg-white text-[#111] hover:bg-[#f4f4f5] text-[9px] px-3 py-2 min-h-[40px] whitespace-nowrap"
-            >
-              Next
-            </button>
-          </div>
+          {pageEntries.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {pageEntries.map((item) => {
+                const isSelected = item.mlLabel === entry.mlLabel;
+                return (
+                  <button
+                    key={item.mlLabel}
+                    type="button"
+                    onClick={() => handleFocusEntry(item.mlLabel)}
+                    className={`font-px text-[7.5px] px-2 py-1.5 border-2 border-[#4f3a26] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'bg-[#14100c] text-[#f4d18b]'
+                        : 'bg-[#fbf4e4] hover:bg-[#e5cfac] text-[#1f150d]'
+                    }`}
+                  >
+                    <span>#{item.index}</span>
+                    <span>{item.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {/* Two-column detailed breakdown */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left Column: Official Symbol Cover Showcase + Stroke Guide Toggle + Slot Map */}
-          <div className="lg:col-span-5 flex flex-col items-center gap-5">
-            <div className="w-full max-w-[320px] border-[4px] border-[#111] bg-white pixel-shadow">
+        {/* Left & Right Parchment Columns */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Page Column: Symbol Cover / Stroke Guide + Slot Diagram */}
+          <div className="lg:col-span-5 flex flex-col items-center gap-4">
+            <div className="w-full max-w-[300px] border-[3px] border-[#4f3a26] bg-[#fbf4e4] pixel-shadow-sm">
               <div
-                className="px-3.5 py-2.5 flex items-center justify-between text-white border-b-[3px] border-[#111]"
+                className="px-3 py-2 flex items-center justify-between text-white border-b-[3px] border-[#4f3a26]"
                 style={{ backgroundColor: entry.accentColor }}
               >
-                <span className="font-px text-[11px] truncate">{entry.name}</span>
-                <span className="font-px text-[9px] opacity-90 tabular-nums">#{entry.index}</span>
+                <span className="font-px text-[10px] truncate">{entry.name}</span>
+                <span className="font-px text-[8.5px] opacity-90 tabular-nums">#{entry.index}</span>
               </div>
 
-              <div className="p-5 flex flex-col items-center justify-center bg-white aspect-square">
+              <div className="p-4 flex flex-col items-center justify-center bg-[#faf3e2] aspect-square">
                 {previewMode === 'strokes' && entry.drawable ? (
                   <StrokeOrderGuideSvg
                     mlLabel={entry.mlLabel}
                     accentColor={entry.accentColor}
-                    className="w-full h-full max-w-[236px]"
+                    className="w-full h-full max-w-[216px]"
                   />
                 ) : (
                   <img
                     src={entry.coverSrc}
                     alt={`Official symbol for ${entry.name}`}
                     referrerPolicy="no-referrer"
-                    className="w-full h-full max-w-[228px] object-contain"
+                    className="w-full h-full max-w-[210px] object-contain"
                   />
                 )}
               </div>
 
-              <div className="px-3.5 py-2.5 border-t-[3px] border-[#111] bg-[#fafafa] flex items-center justify-between gap-2 text-[16px]">
-                <span className="text-[#444]">
+              <div className="px-3 py-2 border-t-[3px] border-[#4f3a26] bg-[#efe0c2] flex items-center justify-between gap-2 text-[15px]">
+                <span className="text-[#5e4730]">
                   {entry.drawable
                     ? `${strokeCount} stroke${strokeCount === 1 ? '' : 's'}`
                     : 'Card Mode Emblem'}
@@ -788,10 +1025,8 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                 {entry.drawable && (
                   <button
                     type="button"
-                    onClick={() =>
-                      setPreviewMode((m) => (m === 'cover' ? 'strokes' : 'cover'))
-                    }
-                    className="font-px text-[8px] px-2.5 py-1.5 border-2 border-[#111] bg-white hover:bg-[#f4f4f5] whitespace-nowrap"
+                    onClick={() => setPreviewMode((m) => (m === 'cover' ? 'strokes' : 'cover'))}
+                    className="font-px text-[7.5px] px-2.5 py-1.5 border-2 border-[#4f3a26] bg-[#fbf4e4] hover:bg-[#e5cfac] text-[#1f150d] whitespace-nowrap cursor-pointer"
                   >
                     {previewMode === 'cover' ? 'Stroke Guide' : 'Official Cover'}
                   </button>
@@ -799,11 +1034,10 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
               </div>
             </div>
 
-            {/* Placement + Action */}
-            <div className="w-full max-w-[320px] flex items-center justify-between gap-4 border-[3px] border-[#111] bg-[#fafafa] p-3.5">
+            <div className="w-full max-w-[300px] flex items-center justify-between gap-3 border-[3px] border-[#8b7257] bg-[#fbf4e4]/90 p-3">
               <div className="space-y-1 min-w-0">
-                <div className="font-px text-[8.5px] text-[#111]">Valid Card Slots</div>
-                <div className="text-[17px] text-[#444] leading-snug">{entry.slotLabel}</div>
+                <div className="font-px text-[8px] text-[#1f150d]">Valid Slots</div>
+                <div className="text-[16px] text-[#5e4730] leading-snug">{entry.slotLabel}</div>
                 {entry.drawable && onStampSigil && (
                   <button
                     type="button"
@@ -812,7 +1046,7 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                       onStampSigil(entry.mlLabel);
                       onClose();
                     }}
-                    className="pixel-btn mt-2 bg-[#111] text-white hover:bg-[#27272a] text-[8px] px-2.5 py-2 min-h-[38px] whitespace-nowrap"
+                    className="pixel-btn mt-1.5 bg-[#14100c] text-[#f3e8d6] hover:bg-[#2a1f15] text-[7.5px] px-2.5 py-2 whitespace-nowrap cursor-pointer"
                   >
                     Stamp to Card
                   </button>
@@ -825,30 +1059,27 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                       onSetMovementMode(entry.modeId!);
                       onClose();
                     }}
-                    className="pixel-btn mt-2 bg-[#111] text-white hover:bg-[#27272a] text-[8px] px-2.5 py-2 min-h-[38px] whitespace-nowrap"
+                    className="pixel-btn mt-1.5 bg-[#14100c] text-[#f3e8d6] hover:bg-[#2a1f15] text-[7.5px] px-2.5 py-2 whitespace-nowrap cursor-pointer"
                   >
                     Use {entry.modeId === 'PROJECTILE' ? 'Projectile' : 'Stationary'}
                   </button>
                 )}
               </div>
-              <SlotPlacementDiagram
-                validSlots={entry.validSlots}
-                accentColor={entry.accentColor}
-              />
+              <SlotPlacementDiagram validSlots={entry.validSlots} accentColor={entry.accentColor} />
             </div>
           </div>
 
-          {/* Right Column: Full Mechanical Breakdown */}
-          <div className="lg:col-span-7 space-y-6">
+          {/* Right Page Column: Parameters & Tactical Notes */}
+          <div className="lg:col-span-7 space-y-5">
             <div>
-              <div className="flex items-center gap-2 text-[17px] text-[#555]">
-                <span>Index {entry.index}</span>
+              <div className="flex items-center gap-2 text-[16px] text-[#5e4730]">
+                <span>Entry #{entry.index}</span>
                 <span aria-hidden="true">·</span>
                 <span>{entry.categoryLabel}</span>
                 <span aria-hidden="true">·</span>
                 <span>{entry.slotLabel}</span>
               </div>
-              <div className="flex items-center gap-3 mt-1.5">
+              <div className="flex items-center gap-3 mt-1">
                 {entry.elementId ? (
                   <ElementPixelIcon element={entry.elementId} className="w-7 h-7 shrink-0" />
                 ) : entry.formKey ? (
@@ -856,75 +1087,73 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                 ) : (
                   <StationaryModeIcon className="w-7 h-7 shrink-0" />
                 )}
-                <h2 className="font-px text-[20px] md:text-[24px] text-[#111] leading-snug">
+                <h2 className="font-px text-[18px] md:text-[22px] text-[#1f150d] leading-snug">
                   {entry.name}
                 </h2>
               </div>
-              <p className="mt-2.5 text-[21px] text-[#333] leading-snug">{entry.description}</p>
+              <p className="mt-2 text-[19px] text-[#3a2819] leading-snug">{entry.description}</p>
             </div>
 
-            {/* Combat & Mechanical Parameters Table */}
-            <div className="border-[3px] border-[#111] bg-white">
-              <div className="px-4 py-2.5 bg-[#111] text-white font-px text-[9.5px]">
+            <div className="border-[3px] border-[#4f3a26] bg-[#fbf4e4]">
+              <div className="px-3.5 py-2 bg-[#14100c] text-[#f4d18b] font-px text-[8.5px] border-b-2 border-[#4f3a26]">
                 Combat &amp; Mechanical Parameters
               </div>
 
               {entry.category === 'effector' && entry.elementId && elementEffect && def && (
-                <div className="divide-y-2 divide-[#e5e5e5] text-[19px] tabular-nums">
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <DamagePixelIcon className="w-5 h-5 shrink-0" />
+                <div className="divide-y-2 divide-[#dcc39a] text-[18px] tabular-nums">
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <DamagePixelIcon className="w-4 h-4 shrink-0" />
                       <span>Base Direct Hit Damage</span>
                     </span>
-                    <span className="font-px text-[12px] text-[#d62828]">
+                    <span className="font-px text-[11px] text-[#7c2d12]">
                       {def.baseHitDamage} DMG
                     </span>
                   </div>
 
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
                       <StatusEffectPixelIcon
                         effectType={elementEffect.effectType}
-                        className="w-5 h-5 shrink-0"
+                        className="w-4 h-4 shrink-0"
                       />
                       <span>Inherited Status Effect</span>
                     </span>
-                    <span className="font-bold text-[#111]">{elementEffect.label}</span>
+                    <span className="font-bold text-[#1f150d]">{elementEffect.label}</span>
                   </div>
 
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <SpeedPixelIcon className="w-5 h-5 shrink-0" />
-                      <span>Status Tick Damage &amp; Cadence</span>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <SpeedPixelIcon className="w-4 h-4 shrink-0" />
+                      <span>Tick Damage &amp; Cadence</span>
                     </span>
-                    <span className="font-bold text-[#111]">
+                    <span className="font-bold text-[#1f150d]">
                       {elementEffect.baseTickDamage} DMG every{' '}
                       {(elementEffect.intervalTicks / 10).toFixed(1)}s ({elementEffect.intervalTicks}t)
                     </span>
                   </div>
 
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <DurationPixelIcon className="w-5 h-5 shrink-0" />
-                      <span>Effect Duration &amp; Full DoT</span>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <DurationPixelIcon className="w-4 h-4 shrink-0" />
+                      <span>Duration &amp; Full DoT</span>
                     </span>
-                    <span className="font-bold text-[#111]">
-                      {(elementEffect.durationTicks / 10).toFixed(1)}s ({elementEffect.durationTicks}t) ·{' '}
-                      {totalDotDamage} total DoT
+                    <span className="font-bold text-[#1f150d]">
+                      {(elementEffect.durationTicks / 10).toFixed(1)}s · {totalDotDamage} DoT
                     </span>
                   </div>
 
                   {(elementEffect.effectType === 'STUNNED' || entry.elementId === 'AIR') && (
-                    <div className="px-4 py-3 flex items-center justify-between gap-4 bg-[#fef2f2]">
-                      <span className="flex items-center gap-2.5 text-[#7f1d1d]">
-                        <DurationPixelIcon className="w-5 h-5 shrink-0" />
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-4 bg-[#f8ece4]">
+                      <span className="flex items-center gap-2 text-[#7c2d12]">
+                        <DurationPixelIcon className="w-4 h-4 shrink-0" />
                         <span>
                           {entry.elementId === 'AIR'
-                            ? 'Wind Pushback & Stun Penalty'
-                            : 'Stun Cast-Time Reduction'}
+                            ? 'Wind Pushback & Stun'
+                            : 'Stun Cast-Time Penalty'}
                         </span>
                       </span>
-                      <span className="font-px text-[11px] text-[#d62828] text-right">
+                      <span className="font-px text-[10px] text-[#7c2d12] text-right">
                         -
                         {formatSecondsShort(
                           computeElementStunPenaltySec(
@@ -933,151 +1162,85 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                             { castTimeSec },
                           ),
                         )}{' '}
-                        next turn (×{getTimeBracketStunMultiplier(castTimeSec)})
+                        (×{getTimeBracketStunMultiplier(castTimeSec)})
                       </span>
                     </div>
                   )}
 
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <ShieldAnchorPixelIcon className="w-5 h-5 shrink-0" />
-                      <span>Stage 1 Stability Contribution</span>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0" />
+                      <span>Stage 1 Stability</span>
                     </span>
-                    <span className="font-bold text-[#15803d]">+30% (Core Required)</span>
-                  </div>
-
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="text-[#444]">Damage Category</span>
-                    <span className="font-bold text-[#111]">
-                      {def.damageCategory === 'THERMAL' ? 'Thermal' : 'Kinetic'}
-                    </span>
+                    <span className="font-bold text-[#1f4e45]">+30% (Core Required)</span>
                   </div>
                 </div>
               )}
 
               {entry.category === 'form' && formSpec && (
-                <div className="divide-y-2 divide-[#e5e5e5] text-[19px] tabular-nums">
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <DamagePixelIcon className="w-5 h-5 shrink-0" />
+                <div className="divide-y-2 divide-[#dcc39a] text-[18px] tabular-nums">
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <DamagePixelIcon className="w-4 h-4 shrink-0" />
                       <span>Hit Damage Multiplier</span>
                     </span>
-                    <span className="font-px text-[12px] text-[#d62828]">
+                    <span className="font-px text-[11px] text-[#7c2d12]">
                       ×{formSpec.hitDamageMultiplier.toFixed(2)}
                     </span>
                   </div>
 
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <StatusEffectPixelIcon effectType="BURNING" className="w-5 h-5 shrink-0" />
-                      <span>Effect Damage &amp; Tick Rate</span>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <StatusEffectPixelIcon effectType="BURNING" className="w-4 h-4 shrink-0" />
+                      <span>Effect Damage &amp; Rate</span>
                     </span>
-                    <span className="font-bold text-[#111] text-right">
+                    <span className="font-bold text-[#1f150d]">
                       ×{formSpec.tickDamageMultiplier.toFixed(2)} dmg · ×
                       {(1 / formSpec.intervalMultiplier).toFixed(2)} rate
                     </span>
                   </div>
 
-                  {entry.formKey === 'whirl' && (
-                    <div className="px-4 py-3 flex items-center justify-between gap-4 bg-[#eff6ff]">
-                      <span className="flex items-center gap-2.5 text-[#1e3a8a]">
-                        <StatusEffectPixelIcon effectType="WAVE_SURGE" className="w-5 h-5 shrink-0" />
-                        <span>Signature Wave Effect</span>
-                      </span>
-                      <span className="font-bold text-[#1d4ed8] text-right">
-                        Wave Current (sustained multi-pulse &amp; DoT)
-                      </span>
-                    </div>
-                  )}
-
-                  {entry.formKey === 'condense' && (
-                    <div className="px-4 py-3 flex items-center justify-between gap-4 bg-[#fef2f2]">
-                      <span className="flex items-center gap-2.5 text-[#7f1d1d]">
-                        <StatusEffectPixelIcon effectType="BLEEDING" className="w-5 h-5 shrink-0" />
-                        <span>Signature Spear Effect</span>
-                      </span>
-                      <span className="font-bold text-[#d62828] text-right">
-                        Bleeding (2 DMG / 0.5s for 3.0s)
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <DurationPixelIcon className="w-5 h-5 shrink-0" />
-                      <span>Duration &amp; Earth Stun Scaling</span>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <DurationPixelIcon className="w-4 h-4 shrink-0" />
+                      <span>Duration &amp; Earth Stun</span>
                     </span>
-                    <span className="font-bold text-[#111] text-right">
-                      ×{formSpec.durationMultiplier.toFixed(2)} dur ·{' '}
-                      <span className="text-[#d62828]">
-                        -{formatSecondsShort(
-                          computeStunCastTimePenaltySec(
-                            Math.round(
-                              ELEMENT_EFFECTS.EARTH[0].durationTicks * formSpec.durationMultiplier,
-                            ),
-                            1,
-                            castTimeSec,
+                    <span className="font-bold text-[#1f150d]">
+                      ×{formSpec.durationMultiplier.toFixed(2)} · -
+                      {formatSecondsShort(
+                        computeStunCastTimePenaltySec(
+                          Math.round(
+                            ELEMENT_EFFECTS.EARTH[0].durationTicks * formSpec.durationMultiplier,
                           ),
-                        )}{' '}
-                        Stun
-                      </span>
+                          1,
+                          castTimeSec,
+                        ),
+                      )}
                     </span>
                   </div>
 
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <PiercePixelIcon className="w-5 h-5 shrink-0" />
-                      <span>Target Penetration (Pierce)</span>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <PiercePixelIcon className="w-4 h-4 shrink-0" />
+                      <span>Target Penetration</span>
                     </span>
-                    <span className="font-bold text-[#1d4ed8]">
+                    <span className="font-bold text-[#1f4e45]">
                       {formSpec.penetrationCount === Infinity
                         ? '∞ Persistent Area'
                         : `${formSpec.penetrationCount} target${formSpec.penetrationCount === 1 ? '' : 's'}`}
                     </span>
                   </div>
 
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <SpeedPixelIcon className="w-5 h-5 shrink-0" />
-                      <span>Projectile Speed &amp; Caster Recoil</span>
-                    </span>
-                    <span className="font-bold text-[#111]">
-                      ×{formSpec.speedMultiplier.toFixed(2)} speed · {formSpec.recoilImpulse} recoil
-                    </span>
-                  </div>
-
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <ShieldAnchorPixelIcon className="w-5 h-5 shrink-0" />
-                      <span>Stage 3 Stability Contribution</span>
-                    </span>
-                    <span className="font-bold text-[#15803d]">
-                      +20% per matched pair (+40% for all 4)
-                    </span>
-                  </div>
-
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <StationaryModeIcon className="w-5 h-5 shrink-0" />
-                      <span>Slot Orientation</span>
-                    </span>
-                    <span className="font-bold text-[#111]">
-                      {formSpec.rotateToSlotDirection
-                        ? 'Rotates to slot direction'
-                        : 'Fixed orientation'}
-                    </span>
-                  </div>
-
-                  <div className="px-4 py-3 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#fafafa]">
+                  <div className="px-3.5 py-2.5 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#efe0c2]">
                     <div>
-                      <div className="font-px text-[8px] text-[#555]">Stage 1 (Top Pair NW+NE)</div>
-                      <div className="text-[17px] text-[#111] mt-1 leading-snug">
+                      <div className="font-px text-[7.5px] text-[#5e4730]">Stage 1 (NW+NE)</div>
+                      <div className="text-[16px] text-[#1f150d] mt-0.5 leading-snug">
                         {formSpec.stage1Summary}
                       </div>
                     </div>
                     <div>
-                      <div className="font-px text-[8px] text-[#555]">Stage 2 (Bot Pair SW+SE)</div>
-                      <div className="text-[17px] text-[#111] mt-1 leading-snug">
+                      <div className="font-px text-[7.5px] text-[#5e4730]">Stage 2 (SW+SE)</div>
+                      <div className="text-[16px] text-[#1f150d] mt-0.5 leading-snug">
                         {formSpec.stage2Summary}
                       </div>
                     </div>
@@ -1086,227 +1249,343 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
               )}
 
               {entry.mlLabel === 'aug-position' && (
-                <div className="divide-y-2 divide-[#e5e5e5] text-[19px] tabular-nums">
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <ShieldAnchorPixelIcon className="w-5 h-5 shrink-0" />
+                <div className="divide-y-2 divide-[#dcc39a] text-[18px] tabular-nums">
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0" />
                       <span>Stability Per Occupied Anchor</span>
                     </span>
-                    <span className="font-px text-[12px] text-[#15803d]">+7.5%</span>
+                    <span className="font-px text-[11px] text-[#1f4e45]">+7.5%</span>
                   </div>
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <StationaryModeIcon className="w-5 h-5 shrink-0" />
-                      <span>Maximum Stage 2 Stability</span>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <StationaryModeIcon className="w-4 h-4 shrink-0" />
+                      <span>Maximum Stability Bonus</span>
                     </span>
-                    <span className="font-bold text-[#111]">+30% (all 4 cardinals)</span>
+                    <span className="font-bold text-[#1f150d]">+30% (all 4 cardinals)</span>
                   </div>
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <DurationPixelIcon className="w-5 h-5 shrink-0" />
-                      <span>Eligible Slots</span>
-                    </span>
-                    <span className="font-bold text-[#111]">North · East · South · West</span>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="text-[#5e4730]">Eligible Slots</span>
+                    <span className="font-bold text-[#1f150d]">North · East · South · West</span>
                   </div>
                 </div>
               )}
 
               {entry.modeId === 'PROJECTILE' && (
-                <div className="divide-y-2 divide-[#e5e5e5] text-[19px] tabular-nums">
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <DamagePixelIcon className="w-5 h-5 shrink-0" />
+                <div className="divide-y-2 divide-[#dcc39a] text-[18px] tabular-nums">
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <DamagePixelIcon className="w-4 h-4 shrink-0" />
                       <span>Direct Hit Scaling</span>
                     </span>
-                    <span className="font-px text-[12px] text-[#d62828]">100% Base × Form</span>
+                    <span className="font-px text-[11px] text-[#7c2d12]">100% Base × Form</span>
                   </div>
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <DurationPixelIcon className="w-5 h-5 shrink-0" />
-                      <span>Opponent Reaction Window</span>
-                    </span>
-                    <span className="font-bold text-[#111] text-right">
-                      Counter-Cast clash or Take Hit
-                    </span>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="text-[#5e4730]">Reaction Window</span>
+                    <span className="font-bold text-[#1f150d]">Counter-Cast or Take Hit</span>
                   </div>
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <SpeedPixelIcon className="w-5 h-5 shrink-0" />
-                      <span>Clash Victory Rules</span>
-                    </span>
-                    <span className="font-bold text-[#111] text-right">
-                      +{Math.round((POWER_SURGE_DAMAGE_MULT - 1) * 100)}% Surge vs. Projectile · 1.0×
-                      vs. Wall
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="text-[#5e4730]">Clash Victory</span>
+                    <span className="font-bold text-[#1f150d]">
+                      +{Math.round((POWER_SURGE_DAMAGE_MULT - 1) * 100)}% Surge vs. Projectile
                     </span>
                   </div>
                 </div>
               )}
 
               {entry.modeId === 'STATIONARY' && (
-                <div className="divide-y-2 divide-[#e5e5e5] text-[19px] tabular-nums">
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <ShieldAnchorPixelIcon className="w-5 h-5 shrink-0" />
+                <div className="divide-y-2 divide-[#dcc39a] text-[18px] tabular-nums">
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-[#5e4730]">
+                      <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0" />
                       <span>Wall Clash Fortification</span>
                     </span>
-                    <span className="font-px text-[12px] text-[#1e3a8a]">
+                    <span className="font-px text-[11px] text-[#1f4e45]">
                       ×{STATIONARY_FORTIFICATION_MULT.toFixed(2)} Collision Power
                     </span>
                   </div>
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <DamagePixelIcon className="w-5 h-5 shrink-0" />
-                      <span>Clash Outcome &amp; Damage</span>
-                    </span>
-                    <span className="font-bold text-[#111] text-right">
-                      0 DMG · Nullifies only (no boost)
-                    </span>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="text-[#5e4730]">Clash Outcome &amp; Damage</span>
+                    <span className="font-bold text-[#1f150d]">0 DMG · Nullifies only</span>
                   </div>
-                  <div className="px-4 py-3 flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-2.5 text-[#444]">
-                      <StationaryModeIcon className="w-5 h-5 shrink-0" />
-                      <span>Standing Arena Persistence</span>
-                    </span>
-                    <span className="font-bold text-[#111] text-right">
-                      Same clash matrix · breaks after blocking 1 spell
-                    </span>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
+                    <span className="text-[#5e4730]">Standing Arena Persistence</span>
+                    <span className="font-bold text-[#1f150d]">Shatters after 1 block</span>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Drawing Guidance & Combat Synergy */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="border-2 border-[#111] bg-[#fafafa] p-4 space-y-1.5">
-                <div className="font-px text-[8.5px] text-[#111]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="border-2 border-[#4f3a26] bg-[#fbf4e4] p-3.5 space-y-1">
+                <div className="font-px text-[8px] text-[#1f150d]">
                   {entry.drawable ? 'How to Draw Cleanly' : 'How to Activate'}
                 </div>
-                <p className="text-[18px] text-[#333] leading-snug">{entry.drawingTip}</p>
+                <p className="text-[17px] text-[#3a2819] leading-snug">{entry.drawingTip}</p>
               </div>
-
-              <div className="border-2 border-[#111] bg-[#fafafa] p-4 space-y-1.5">
-                <div className="font-px text-[8.5px] text-[#111]">Combat Synergy</div>
-                <p className="text-[18px] text-[#333] leading-snug">{entry.tacticalNote}</p>
+              <div className="border-2 border-[#4f3a26] bg-[#fbf4e4] p-3.5 space-y-1">
+                <div className="font-px text-[8px] text-[#1f150d]">Combat Synergy</div>
+                <p className="text-[17px] text-[#3a2819] leading-snug">{entry.tacticalNote}</p>
               </div>
             </div>
-          </div>
-        </div>
-
-        {/* Bottom Quick Index Strip for instant sigil switching */}
-        <div className="pt-4 border-t-2 border-[#e5e5e5]">
-          <div className="font-px text-[8px] text-[#555] mb-2">Jump to Sigil</div>
-          <div className="flex flex-wrap gap-1.5">
-            {CONCORDANCE_ENTRIES.map((item) => {
-              const active = item.mlLabel === entry.mlLabel;
-              return (
-                <button
-                  key={item.mlLabel}
-                  type="button"
-                  onClick={() => handleFocusEntry(item.mlLabel)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 border-2 border-[#111] text-[15px] transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-[#111] text-white'
-                      : 'bg-white text-[#111] hover:bg-[#f4f4f5]'
-                  }`}
-                >
-                  <span className="font-px text-[7.5px] tabular-nums opacity-80">
-                    {item.index}
-                  </span>
-                  <span>{item.name}</span>
-                </button>
-              );
-            })}
           </div>
         </div>
       </div>
     );
   };
 
+  // Page 1: Table of Contents clearly separating Sigils vs Modes & Gameplay
+  const renderTableOfContents = () => {
+    const sigilPages = BOOK_PAGES.filter((p) => p.part === 'Part I · Sigils & Craft');
+    const gameplayPages = BOOK_PAGES.filter((p) => p.part === 'Part II · Modes & Gameplay');
+
+    const renderTocRow = (page: BookPageMeta) => (
+      <button
+        key={page.id}
+        type="button"
+        data-tutorial-target={page.id === 'clash' ? 'concordance-clash-tab' : undefined}
+        onClick={() => goToPage(page.pageNumber - 1, 'next')}
+        className="w-full text-left border-[3px] border-[#4f3a26] bg-[#fbf4e4]/95 hover:bg-[#fffaf0] px-3.5 py-3 flex items-center justify-between gap-3 pixel-shadow-sm hover:translate-x-0.5 transition-transform cursor-pointer group"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-px text-[9px] px-1.5 py-0.5 bg-[#14100c] text-[#f4d18b] tabular-nums shrink-0">
+              P.{page.pageNumber}
+            </span>
+            <span className="font-px text-[9.5px] sm:text-[10.5px] text-[#1f150d] truncate">
+              {page.title}
+            </span>
+          </div>
+          <p className="text-[16px] text-[#5e4730] mt-1 leading-snug">{page.subtitle}</p>
+        </div>
+        <span className="font-px text-[9px] text-[#4f3a26] group-hover:text-[#14100c] shrink-0">
+          Turn ›
+        </span>
+      </button>
+    );
+
+    return (
+      <div className="max-w-5xl mx-auto space-y-6 pb-4">
+        <div className="text-center border-b-[3px] border-[#8b7257] pb-4 space-y-1.5">
+          <div className="font-px text-[8px] uppercase tracking-[0.2em] text-[#5e4730]">
+            Page 1 · Tome Index
+          </div>
+          <h2 className="font-px text-[15px] sm:text-[18px] text-[#1f150d]">
+            SIGIL CONCORDANCE · TABLE OF CONTENTS
+          </h2>
+          <p className="text-[18px] text-[#5e4730]">
+            Select any chapter below or swipe left/right to turn parchment pages.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-10">
+          {/* Left Parchment Leaf: Part I — Sigils & Craft */}
+          <section className="space-y-3">
+            <div className="border-b-2 border-[#4f3a26] pb-1.5 flex items-baseline justify-between gap-2">
+              <h3 className="font-px text-[10px] text-[#14100c] uppercase">
+                Part I · Sigils &amp; Craft
+              </h3>
+              <span className="text-[15px] text-[#5e4730]">Pages 2–4</span>
+            </div>
+            <div className="space-y-2.5">{sigilPages.map(renderTocRow)}</div>
+          </section>
+
+          {/* Right Parchment Leaf: Part II — Modes & Gameplay */}
+          <section className="space-y-3">
+            <div className="border-b-2 border-[#4f3a26] pb-1.5 flex items-baseline justify-between gap-2">
+              <h3 className="font-px text-[10px] text-[#14100c] uppercase">
+                Part II · Modes &amp; Gameplay
+              </h3>
+              <span className="text-[15px] text-[#5e4730]">Pages 5–7</span>
+            </div>
+            <div className="space-y-2.5">{gameplayPages.map(renderTocRow)}</div>
+          </section>
+        </div>
+      </div>
+    );
+  };
+
+  // Pages 2–5: Entry Grid OR In-Page Detail Transition
+  const renderEntryPage = () => {
+    if (focusedEntry) {
+      return renderInPageDetail(focusedEntry);
+    }
+
+    const gridCols =
+      pageEntries.length === 1
+        ? 'grid-cols-1 max-w-xl mx-auto'
+        : pageEntries.length === 2
+          ? 'grid-cols-1 md:grid-cols-2 max-w-4xl mx-auto'
+          : 'grid-cols-1 sm:grid-cols-2';
+
+    return (
+      <div className="max-w-5xl mx-auto space-y-5 pb-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 border-b-2 border-[#8b7257]">
+          <div>
+            <div className="font-px text-[7.5px] uppercase tracking-wider text-[#5e4730]">
+              {currentPage.part}
+            </div>
+            <h2 className="font-px text-[12px] md:text-[13.5px] text-[#1f150d] mt-1">
+              {currentPage.title}
+            </h2>
+          </div>
+          <span className="text-[17px] text-[#5e4730]">{currentPage.subtitle}</span>
+        </div>
+
+        <p className="text-[18px] text-[#5e4730]">
+          Select an entry to inspect its stroke guide, slot placement, and combat math in place.
+        </p>
+
+        <div className={`grid ${gridCols} gap-4`}>
+          {pageEntries.map((entry) => (
+            <button
+              key={entry.mlLabel}
+              type="button"
+              onClick={() => handleFocusEntry(entry.mlLabel)}
+              className="group text-left border-[3px] border-[#4f3a26] bg-[#fbf4e4] pixel-shadow-sm hover:-translate-y-0.5 transition-transform flex flex-col justify-between p-4 gap-3 cursor-pointer"
+            >
+              <div className="w-full flex items-center justify-between gap-2 text-[15px] text-[#5e4730]">
+                <span className="tabular-nums">
+                  <span className="font-px text-[8.5px] text-[#1f150d] mr-1.5">{entry.index}</span>
+                  {entry.categoryLabel} · {entry.validSlots.join('/')}
+                </span>
+                {entry.elementId ? (
+                  <ElementPixelIcon element={entry.elementId} className="w-4 h-4 shrink-0" />
+                ) : itemHasFormIcon(entry) ? (
+                  <FormPixelIcon formKey={entry.formKey!} className="w-4 h-4 shrink-0" />
+                ) : entry.category === 'position' ? (
+                  <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0" />
+                ) : (
+                  <StationaryModeIcon className="w-4 h-4 shrink-0" />
+                )}
+              </div>
+
+              <div className="w-full flex items-center gap-3.5">
+                <div className="shrink-0 w-[80px] h-[80px] border-[3px] border-[#4f3a26] bg-[#faf3e2] p-1.5 flex items-center justify-center">
+                  <img
+                    src={entry.coverSrc}
+                    alt={`Symbol cover for ${entry.name}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div
+                    className="font-px text-[11px] leading-snug truncate"
+                    style={{ color: entry.accentColor }}
+                  >
+                    {entry.name}
+                  </div>
+                  <p className="mt-1 text-[16.5px] text-[#3a2819] leading-snug line-clamp-3">
+                    {entry.description}
+                  </p>
+                </div>
+              </div>
+
+              <div className="w-full space-y-2">
+                {renderCardStats(entry)}
+                <div className="flex items-center justify-between text-[15px] text-[#5e4730] pt-1">
+                  <span className="truncate">{entry.slotLabel}</span>
+                  <span className="font-px text-[7.5px] text-[#14100c] group-hover:underline whitespace-nowrap shrink-0">
+                    Inspect Details →
+                  </span>
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  // Page 6: Counter Clash Matrix
   const renderClashMatrix = () => {
     const surgePct = Math.round((POWER_SURGE_DAMAGE_MULT - 1) * 100);
     return (
-      <div className="max-w-6xl mx-auto space-y-8 pb-8">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-[20px] text-[#444]">
-            When a defender triggers Counter-Cast, both phenomena collide in a character-free arena
-            clash decided by Element power thresholds, Form geometry, and Stationary Wall fortification.
-          </p>
-          <span className="font-px text-[8px] text-[#111] uppercase tracking-wider whitespace-nowrap">
+      <div className="max-w-5xl mx-auto space-y-6 pb-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 border-b-2 border-[#8b7257]">
+          <div>
+            <div className="font-px text-[7.5px] uppercase tracking-wider text-[#5e4730]">
+              {currentPage.part}
+            </div>
+            <h2 className="font-px text-[12px] md:text-[13.5px] text-[#1f150d] mt-1">
+              {currentPage.title}
+            </h2>
+          </div>
+          <span className="font-px text-[8px] text-[#1f150d] uppercase tracking-wider">
             Counter Clash Rules
           </span>
         </div>
 
-        {/* Core Collision & Victory Rules */}
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="border-[3px] border-[#111] bg-white p-4 space-y-1.5 pixel-shadow-sm">
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div className="border-[3px] border-[#4f3a26] bg-[#fbf4e4] p-3.5 space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-px text-[9px] text-[#1e3a8a]">Stationary Phenomena</span>
-              <span className="font-px text-[10px] text-[#111] tabular-nums">
-                ×{STATIONARY_FORTIFICATION_MULT.toFixed(2)} PWR
+              <span className="font-px text-[8.5px] text-[#1f4e45]">Stationary Wall</span>
+              <span className="font-px text-[9.5px] text-[#1f150d] tabular-nums">
+                ×{STATIONARY_FORTIFICATION_MULT.toFixed(2)}
               </span>
             </div>
-            <p className="text-[17px] text-[#333] leading-snug">
-              Any Stationary phenomenon gains ×{STATIONARY_FORTIFICATION_MULT.toFixed(2)} collision
-              power both as a live Counter and while standing in the arena. They{' '}
-              <strong>only nullify</strong> (0 DMG, no boost) and shatter after blocking one spell.
+            <p className="text-[16px] text-[#3a2819] leading-snug">
+              Gains ×{STATIONARY_FORTIFICATION_MULT.toFixed(2)} collision power as a Counter or
+              standing wall. <strong>Only nullifies</strong> (0 DMG) and shatters after 1 block.
             </p>
           </div>
 
-          <div className="border-[3px] border-[#111] bg-white p-4 space-y-1.5 pixel-shadow-sm">
+          <div className="border-[3px] border-[#4f3a26] bg-[#fbf4e4] p-3.5 space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-px text-[9px] text-[#b45309]">Projectile vs. Projectile</span>
-              <span className="font-px text-[10px] text-[#d62828] tabular-nums">
+              <span className="font-px text-[8.5px] text-[#14100c]">Projectile Clash</span>
+              <span className="font-px text-[9.5px] text-[#7c2d12] tabular-nums">
                 +{surgePct}% + STUN
               </span>
             </div>
-            <p className="text-[17px] text-[#333] leading-snug">
-              Overpowering a rival Projectile triggers <strong>+{surgePct}% hit &amp; status power</strong>{' '}
-              plus punishing <strong>Surge Stun</strong> (-
+            <p className="text-[16px] text-[#3a2819] leading-snug">
+              Overpowering a rival Projectile deals <strong>+{surgePct}% power</strong> plus{' '}
+              <strong>Surge Stun</strong> (-
               {formatSecondsShort(
                 computeElementStunPenaltySec('FIRE', 24, { boosted: true, castTimeSec }),
               )}{' '}
-              on Fire/Water at {castTimeSec}s bracket ×{getTimeBracketStunMultiplier(castTimeSec)},
-              and boosted Earth/Wind knockdowns hit even harder).
+              at {castTimeSec}s bracket).
             </p>
           </div>
 
-          <div className="border-[3px] border-[#111] bg-white p-4 space-y-1.5 pixel-shadow-sm">
+          <div className="border-[3px] border-[#4f3a26] bg-[#fbf4e4] p-3.5 space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-px text-[9px] text-[#111]">Stationary Breach</span>
-              <span className="font-px text-[10px] text-[#555] tabular-nums">1.00× BASE</span>
+              <span className="font-px text-[8.5px] text-[#1f150d]">Wall Breach</span>
+              <span className="font-px text-[9.5px] text-[#5e4730] tabular-nums">1.00× BASE</span>
             </div>
-            <p className="text-[17px] text-[#333] leading-snug">
-              A strong Projectile can smash through a live or standing Stationary phenomenon,
-              shattering it and hitting at standard <strong>1.00× base power</strong> with no Power
-              Surge boost.
+            <p className="text-[16px] text-[#3a2819] leading-snug">
+              Breaking through a Stationary wall shatters it and connects at normal{' '}
+              <strong>1.00× base power</strong> with no Surge bonus.
             </p>
           </div>
         </section>
 
-        {/* 4x4 Element Power-Threshold Matrix */}
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b-2 border-[#111]">
-            <h2 className="font-px text-[10.5px] md:text-[11.5px] text-[#111]">
-              Element-vs-Element Power Thresholds
-            </h2>
-            <span className="text-[17px] text-[#555]">
-              Row element needs listed × effective power to overcome Column element (lower = easier)
+        <section className="space-y-2.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b-2 border-[#4f3a26]">
+            <h3 className="font-px text-[10px] text-[#1f150d]">
+              Element Power Thresholds
+            </h3>
+            <span className="text-[15.5px] text-[#5e4730]">
+              Row needs listed × power to defeat Column (lower = favored)
             </span>
           </div>
 
-          <div className="overflow-x-auto border-[3px] border-[#111] bg-white pixel-shadow-sm">
-            <table className="w-full border-collapse text-left min-w-[600px]">
+          <div
+            data-book-table-scroll="true"
+            className="overflow-x-auto border-[3px] border-[#4f3a26] bg-[#fbf4e4]"
+          >
+            <table className="w-full border-collapse text-left min-w-[560px]">
               <thead>
-                <tr className="bg-[#111] text-white">
-                  <th className="p-3 font-px text-[8.5px] border-r-2 border-[#27272a] w-[140px]">
+                <tr className="bg-[#14100c] text-[#f4d18b]">
+                  <th className="p-2.5 font-px text-[8px] border-r-2 border-[#4f3a26] w-[128px]">
                     Caster \ Rival
                   </th>
                   {CLASH_ELEMENTS.map((colEl) => (
                     <th
                       key={colEl}
-                      className="p-3 font-px text-[9px] border-r-2 last:border-r-0 border-[#27272a]"
+                      className="p-2.5 font-px text-[8.5px] border-r-2 last:border-r-0 border-[#4f3a26]"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <ElementPixelIcon element={colEl} className="w-4 h-4 shrink-0" />
                         <span>{ELEMENT_VISUALS[colEl].name}</span>
                       </div>
@@ -1314,11 +1593,11 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y-2 divide-[#e5e5e5]">
+              <tbody className="divide-y-2 divide-[#dcc39a]">
                 {CLASH_ELEMENTS.map((rowEl) => (
                   <tr key={rowEl}>
-                    <th className="p-3 bg-[#fafafa] border-r-2 border-[#111] font-px text-[9px] text-[#111]">
-                      <div className="flex items-center gap-2">
+                    <th className="p-2.5 bg-[#efe0c2] border-r-2 border-[#4f3a26] font-px text-[8.5px] text-[#1f150d]">
+                      <div className="flex items-center gap-1.5">
                         <ElementPixelIcon element={rowEl} className="w-4 h-4 shrink-0" />
                         <span style={{ color: ELEMENT_VISUALS[rowEl].primaryColor }}>
                           {ELEMENT_VISUALS[rowEl].name}
@@ -1329,20 +1608,18 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                       const ix = ELEMENT_INTERACTIONS[rowEl][colEl];
                       const toneClass =
                         ix.overcomeRatio <= 1.0
-                          ? 'bg-[#f0fdf4] text-[#15803d]'
+                          ? 'bg-[#e7f0ed] text-[#1f4e45]'
                           : ix.overcomeRatio >= 1.3
-                            ? 'bg-[#fef2f2] text-[#b91c1c]'
-                            : 'bg-white text-[#111]';
+                            ? 'bg-[#f8ece4] text-[#7c2d12]'
+                            : 'bg-[#fbf4e4] text-[#1f150d]';
                       return (
                         <td
                           key={colEl}
-                          className={`p-3 border-r-2 last:border-r-0 border-[#e5e5e5] align-top ${toneClass}`}
+                          className={`p-2.5 border-r-2 last:border-r-0 border-[#dcc39a] align-top ${toneClass}`}
                         >
                           <div className="flex items-baseline justify-between gap-2 tabular-nums">
-                            <span className="font-px text-[11px]">
-                              {ix.overcomeRatio.toFixed(2)}×
-                            </span>
-                            <span className="text-[13px] font-bold opacity-80 truncate">
+                            <span className="font-px text-[10px]">{ix.overcomeRatio.toFixed(2)}×</span>
+                            <span className="text-[12px] font-bold opacity-80">
                               {ix.overcomeRatio <= 1.0
                                 ? 'Favored'
                                 : ix.overcomeRatio >= 1.3
@@ -1350,10 +1627,10 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                                   : 'Even'}
                             </span>
                           </div>
-                          <div className="text-[15px] font-bold text-[#111] mt-1 leading-tight">
+                          <div className="text-[14px] font-bold text-[#1f150d] mt-0.5 leading-tight">
                             {ix.reactionTitle}
                           </div>
-                          <div className="text-[13px] text-[#555] mt-0.5 leading-snug">
+                          <div className="text-[12.5px] text-[#5e4730] mt-0.5 leading-snug">
                             {ix.summary}
                           </div>
                         </td>
@@ -1366,30 +1643,32 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
           </div>
         </section>
 
-        {/* 4x4 Form Geometry Matrix */}
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b-2 border-[#111]">
-            <h2 className="font-px text-[10.5px] md:text-[11.5px] text-[#111]">
-              Form-vs-Form Geometry Multipliers
-            </h2>
-            <span className="text-[17px] text-[#555]">
-              Dash &gt; Whirl &gt; Condense &gt; Compress &gt; Dash · Bolt (Base) neutral baseline
+        <section className="space-y-2.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b-2 border-[#4f3a26]">
+            <h3 className="font-px text-[10px] text-[#1f150d]">
+              Form Geometry Multipliers
+            </h3>
+            <span className="text-[15.5px] text-[#5e4730]">
+              Dash &gt; Whirl &gt; Condense &gt; Compress &gt; Dash · Bolt neutral
             </span>
           </div>
 
-          <div className="overflow-x-auto border-[3px] border-[#111] bg-white pixel-shadow-sm">
-            <table className="w-full border-collapse text-left min-w-[560px]">
+          <div
+            data-book-table-scroll="true"
+            className="overflow-x-auto border-[3px] border-[#4f3a26] bg-[#fbf4e4]"
+          >
+            <table className="w-full border-collapse text-left min-w-[540px]">
               <thead>
-                <tr className="bg-[#111] text-white">
-                  <th className="p-3 font-px text-[8.5px] border-r-2 border-[#27272a] w-[140px]">
+                <tr className="bg-[#14100c] text-[#f4d18b]">
+                  <th className="p-2.5 font-px text-[8px] border-r-2 border-[#4f3a26] w-[128px]">
                     Caster \ Rival
                   </th>
                   {CLASH_FORMS.map((colForm) => (
                     <th
                       key={colForm}
-                      className="p-3 font-px text-[9px] border-r-2 last:border-r-0 border-[#27272a]"
+                      className="p-2.5 font-px text-[8.5px] border-r-2 last:border-r-0 border-[#4f3a26]"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <FormPixelIcon formKey={colForm} className="w-4 h-4 shrink-0" />
                         <span>{CLASH_FORM_LABELS[colForm]}</span>
                       </div>
@@ -1397,11 +1676,11 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y-2 divide-[#e5e5e5]">
+              <tbody className="divide-y-2 divide-[#dcc39a]">
                 {CLASH_FORMS.map((rowForm) => (
                   <tr key={rowForm}>
-                    <th className="p-3 bg-[#fafafa] border-r-2 border-[#111] font-px text-[9px] text-[#111]">
-                      <div className="flex items-center gap-2">
+                    <th className="p-2.5 bg-[#efe0c2] border-r-2 border-[#4f3a26] font-px text-[8.5px] text-[#1f150d]">
+                      <div className="flex items-center gap-1.5">
                         <FormPixelIcon formKey={rowForm} className="w-4 h-4 shrink-0" />
                         <span>{CLASH_FORM_LABELS[rowForm]}</span>
                       </div>
@@ -1410,19 +1689,21 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                       const fx = FORM_INTERACTIONS[rowForm][colForm];
                       const toneClass =
                         fx.multiplier >= 1.15
-                          ? 'bg-[#f0fdf4] text-[#15803d]'
+                          ? 'bg-[#e7f0ed] text-[#1f4e45]'
                           : fx.multiplier <= 0.9
-                            ? 'bg-[#fef2f2] text-[#b91c1c]'
-                            : 'bg-white text-[#111]';
+                            ? 'bg-[#f8ece4] text-[#7c2d12]'
+                            : 'bg-[#fbf4e4] text-[#1f150d]';
                       return (
                         <td
                           key={colForm}
-                          className={`p-3 border-r-2 last:border-r-0 border-[#e5e5e5] align-top ${toneClass}`}
+                          className={`p-2.5 border-r-2 last:border-r-0 border-[#dcc39a] align-top ${toneClass}`}
                         >
-                          <div className="font-px text-[11px] tabular-nums">
+                          <div className="font-px text-[10px] tabular-nums">
                             ×{fx.multiplier.toFixed(2)}
                           </div>
-                          <div className="text-[14px] text-[#444] mt-1 leading-snug">{fx.note}</div>
+                          <div className="text-[13.5px] text-[#5e4730] mt-0.5 leading-snug">
+                            {fx.note}
+                          </div>
                         </td>
                       );
                     })}
@@ -1436,42 +1717,117 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
     );
   };
 
-  const drawerBgCls =
-    activePlayer === 0
-      ? 'bg-[#fff5f5]'
-      : activePlayer === 1
-        ? 'bg-[#eef5ff]'
-        : 'bg-white';
-  const drawerHeaderCls =
-    activePlayer === 0
-      ? 'border-[#b91c1c] bg-[#fee2e2]'
-      : activePlayer === 1
-        ? 'border-[#1d4ed8] bg-[#dbeafe]'
-        : 'border-[#111] bg-[#fafafa]';
-  const drawerTitleCls =
-    activePlayer === 0
-      ? 'text-[#7f1d1d]'
-      : activePlayer === 1
-        ? 'text-[#1e3a8a]'
-        : 'text-[#111]';
-  const drawerCloseCls =
-    activePlayer === 0
-      ? 'bg-[#b91c1c] text-white hover:bg-[#991b1b]'
-      : activePlayer === 1
-        ? 'bg-[#1d4ed8] text-white hover:bg-[#1e40af]'
-        : 'bg-[#111] text-white hover:bg-[#27272a]';
-  const tabActiveCls =
-    activePlayer === 0
-      ? 'bg-[#b91c1c] text-white'
-      : activePlayer === 1
-        ? 'bg-[#1d4ed8] text-white'
-        : 'bg-[#111] text-white';
-  const tabBorderCls =
-    activePlayer === 0
-      ? 'border-[#991b1b]'
-      : activePlayer === 1
-        ? 'border-[#1e3a8a]'
-        : 'border-[#111]';
+  // Page 7: Rulebook & Gameplay Flow
+  const renderRulebook = () => (
+    <div className="max-w-5xl mx-auto space-y-5 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-[#8b7257]">
+        <div>
+          <div className="font-px text-[7.5px] uppercase tracking-wider text-[#5e4730]">
+            {currentPage.part}
+          </div>
+          <h2 className="font-px text-[12px] md:text-[14px] text-[#1f150d] mt-1">
+            How to Play Glyph Mania
+          </h2>
+        </div>
+        {onLaunchTutorial && (
+          <button
+            type="button"
+            onClick={onLaunchTutorial}
+            className="pixel-btn bg-[#14100c] hover:bg-[#2a1f15] text-[#f3e8d6] text-[8.5px] min-h-[40px] px-3.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Play Interactive Tutorial →
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <section className="border-[3px] border-[#4f3a26] bg-[#fbf4e4] p-4 space-y-2">
+          <h3 className="font-px text-[9.5px] text-[#7c2d12]">01. Drawing &amp; Card Stability</h3>
+          <p className="text-[17px] text-[#3a2819] leading-snug">
+            Draw directly onto the 9-zone Spell Card before your turn timer expires. Higher
+            Stability prevents misfires:
+          </p>
+          <ul className="space-y-1 text-[16px] text-[#1f150d] tabular-nums">
+            <li>
+              <strong>Center (C):</strong> Required Effector (Fire/Water/Earth/Air) adds{' '}
+              <strong>+30%</strong> Stability.
+            </li>
+            <li>
+              <strong>Cardinals (N, E, S, W):</strong> Position Anchors add <strong>+7.5%</strong>{' '}
+              each (up to <strong>+30%</strong>).
+            </li>
+            <li>
+              <strong>Form Pairs (NW+NE &amp; SW+SE):</strong> Matched pairs add{' '}
+              <strong>+20%</strong> each (up to <strong>+40%</strong>, 100% Pristine).
+            </li>
+          </ul>
+        </section>
+
+        <section className="border-[3px] border-[#4f3a26] bg-[#fbf4e4] p-4 space-y-2">
+          <h3 className="font-px text-[9.5px] text-[#1f4e45]">02. Forms &amp; Two-Stage Chains</h3>
+          <p className="text-[17px] text-[#3a2819] leading-snug">
+            Diagonal pairs match across Top (Stage 1) and Bottom (Stage 2). Blank corners cast a
+            neutral <strong>Bolt (×1.00)</strong>:
+          </p>
+          <ul className="space-y-1 text-[16px] text-[#1f150d]">
+            <li>
+              <strong>Dash:</strong> Fast blitz (×1.32 hit, ×1.48 speed, 2× pierce).
+            </li>
+            <li>
+              <strong>Whirl:</strong> 2× duration wave surges (×0.45 initial hit).
+            </li>
+            <li>
+              <strong>Condense:</strong> Piercing spear (×1.65 hit + Bleeding DoT).
+            </li>
+            <li>
+              <strong>Compress:</strong> Sphere (×1.25 hit, ×1.85 rapid effect power).
+            </li>
+          </ul>
+        </section>
+
+        <section className="border-[3px] border-[#4f3a26] bg-[#fbf4e4] p-4 space-y-2">
+          <h3 className="font-px text-[9.5px] text-[#1f150d]">
+            03. Projectile vs. Stationary Guard
+          </h3>
+          <ul className="space-y-1 text-[16px] text-[#1f150d]">
+            <li>
+              <strong>Projectile:</strong> Launches across the arena to damage &amp; afflict your
+              opponent.
+            </li>
+            <li>
+              <strong>Stationary Guard:</strong> Gains <strong>×1.35</strong> clash defense as a
+              Counter or standing wall. Nullifies 1 incoming spell (0 DMG).
+            </li>
+            <li>
+              <strong>Anti-Stall:</strong> Back-to-back walls suffer -25% fatigue; 3 in a row
+              triggers Wall Overload backlash.
+            </li>
+          </ul>
+        </section>
+
+        <section className="border-[3px] border-[#4f3a26] bg-[#fbf4e4] p-4 space-y-2">
+          <h3 className="font-px text-[9.5px] text-[#14100c]">
+            04. Counter Clashes &amp; Scaled Stun
+          </h3>
+          <ul className="space-y-1 text-[16px] text-[#1f150d] tabular-nums">
+            <li>
+              <strong>Power Surge:</strong> Beating a rival Projectile grants{' '}
+              <strong>+35% DMG</strong> + <strong>Surge Stun</strong>.
+            </li>
+            <li>
+              <strong>Bracket Scaling:</strong> Currently{' '}
+              <strong>
+                {castTimeSec}s (×{getTimeBracketStunMultiplier(castTimeSec)})
+              </strong>
+              : Earth -
+              {formatSecondsShort(computeElementStunPenaltySec('EARTH', 24, { castTimeSec }))},
+              Wind -{formatSecondsShort(computeElementStunPenaltySec('AIR', 24, { castTimeSec }))}.
+            </li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
 
   return (
     <div
@@ -1480,307 +1836,201 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
       aria-label="Sigil Concordance"
       aria-hidden={!open}
       style={{ height: 'var(--app-h, 100%)' }}
-      className={`fixed top-0 left-0 right-0 z-50 flex flex-col text-[#111] transition-[transform,visibility] duration-300 ease-out ${drawerBgCls} ${
-        open ? 'translate-x-0 visible' : 'translate-x-full invisible pointer-events-none'
+      className={`fixed inset-0 z-[60] flex items-center justify-center bg-[#0d0906]/95 text-[#1f150d] p-1.5 sm:p-4 transition-[opacity,visibility] duration-200 ${
+        open ? 'opacity-100 visible' : 'opacity-0 invisible pointer-events-none'
       }`}
     >
-      {/* Top Bar */}
-      <header className={`shrink-0 border-b-[4px] ${drawerHeaderCls}`}>
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 md:px-8 py-3 flex flex-col gap-2.5">
-          {/* Row 1: Title + Close always pinned top-right */}
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-baseline gap-3 min-w-0">
-              <h1
-                className={`font-px text-[12px] sm:text-[14px] md:text-[15px] whitespace-nowrap shrink-0 ${drawerTitleCls}`}
+      {/* Bound Leather & Aged Parchment Tome Book Frame */}
+      <div className="book-perspective-stage relative w-full max-w-6xl h-full max-h-[860px] flex flex-col border-[4px] border-[#8b7257] bg-[#201710] pixel-shadow-lg overflow-hidden">
+        {/* Minimal Dark Leather Book Header with Simple Top X */}
+        <header className="shrink-0 border-b-[3px] border-[#8b7257] bg-[#14100c] text-[#f3e8d6] px-3 sm:px-5 py-2 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="font-px text-[10px] text-[#f4d18b] shrink-0" aria-hidden="true">
+              ◈
+            </span>
+            <h1 className="font-px text-[10px] sm:text-[12.5px] text-[#f4d18b] whitespace-nowrap truncate">
+              SIGIL CONCORDANCE
+            </h1>
+            <span className="hidden sm:inline text-[15px] text-[#cbb89d] whitespace-nowrap tabular-nums">
+              · Page {currentPage.pageNumber} of {BOOK_PAGES.length} ({currentPage.title})
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {pageIndex > 0 && closingStage === 'idle' && (
+              <button
+                type="button"
+                onClick={() => goToPage(0, 'prev')}
+                className="font-px text-[7.5px] px-2.5 py-1.5 border-2 border-[#8b7257] bg-[#2a1f15] hover:bg-[#3a2a1d] text-[#efe0c2] whitespace-nowrap cursor-pointer"
               >
-                Sigil Concordance
-              </h1>
-              <span className="hidden sm:inline text-[18px] text-[#555] whitespace-nowrap tabular-nums">
-                {CONCORDANCE_ENTRIES.length} Indexed Sigils
+                Contents
+              </button>
+            )}
+
+            {/* Simple X button at top to rewind to Page 1 -> cover -> close */}
+            <button
+              type="button"
+              onClick={handleCloseViaX}
+              disabled={closingStage !== 'idle'}
+              aria-label="Close Concordance"
+              title="Close book"
+              className="w-8 h-8 border-2 border-[#8b7257] bg-[#2a1f15] hover:bg-[#3a2a1d] text-[#f3e8d6] font-px text-[11px] flex items-center justify-center cursor-pointer disabled:opacity-50"
+            >
+              ✕
+            </button>
+          </div>
+        </header>
+
+        {/* Parchment Book Body Stage (Supports Left/Right Touch & Drag Swipes) */}
+        <div
+          onPointerDown={handleBookPointerDown}
+          onPointerUp={handleBookPointerUp}
+          onPointerCancel={() => {
+            swipeRef.current = null;
+          }}
+          className="relative flex-1 min-h-0 flex flex-col overflow-hidden book-parchment-page touch-pan-y select-none"
+        >
+          {/* Decorative Inner Deckled Parchment Border & Center Spine Gutter */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[8px] sm:inset-[12px] border border-[#8b7257]/45"
+          />
+          <div
+            aria-hidden="true"
+            className="hidden lg:block pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-[16px] opacity-25 z-[5]"
+            style={{
+              background:
+                'linear-gradient(90deg, transparent 0%, rgba(31,21,13,0.4) 44%, rgba(20,14,9,0.72) 50%, rgba(31,21,13,0.4) 56%, transparent 100%)',
+            }}
+          />
+
+          {/* Scrollable Active Book Page Content */}
+          <div
+            ref={scrollBodyRef}
+            className="relative z-[2] flex-1 min-h-0 overflow-y-auto px-4 sm:px-7 md:px-10 py-4 sm:py-6"
+          >
+            <div
+              key={`page-${pageIndex}-${pageTurnAnim?.dir ?? 'static'}`}
+              className={
+                pageTurnAnim?.dir === 'next'
+                  ? 'animate-book-page-next'
+                  : pageTurnAnim?.dir === 'prev' || pageTurnAnim?.dir === 'rewind'
+                    ? 'animate-book-page-prev'
+                    : ''
+              }
+            >
+              {currentPage.id === 'toc'
+                ? renderTableOfContents()
+                : currentPage.id === 'clash'
+                  ? renderClashMatrix()
+                  : currentPage.id === 'tutorial'
+                    ? renderRulebook()
+                    : renderEntryPage()}
+            </div>
+          </div>
+
+          {/* 3D Turning Page Leaf Animation Overlay on Every Page Turn */}
+          {pageTurnAnim && (
+            <div
+              key={`leaf-${pageTurnAnim.seq}`}
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-y-2 z-20 w-[86%] lg:w-1/2 book-parchment-page border-[3px] border-[#8b7257] shadow-[0_12px_28px_rgba(14,10,6,0.45)] ${
+                pageTurnAnim.dir === 'next'
+                  ? 'right-2 lg:left-1/2 animate-book-leaf-forward'
+                  : pageTurnAnim.dir === 'rewind'
+                    ? 'left-2 lg:left-2 animate-book-leaf-rewind'
+                    : 'left-2 lg:left-2 animate-book-leaf-backward'
+              }`}
+            >
+              <div className="absolute inset-3 border border-[#8b7257]/40 opacity-60" />
+            </div>
+          )}
+
+          {/* First-Page Swipe-Back Close Confirmation Popup */}
+          {closePromptArmed && pageIndex === 0 && closingStage === 'idle' && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="animate-book-popup-in absolute bottom-4 left-1/2 z-30 border-[3px] border-[#c6984b] bg-[#14100c] text-[#f3e8d6] px-4 py-2.5 shadow-[4px_4px_0_rgba(10,7,4,0.85)] flex items-center gap-3 whitespace-nowrap"
+            >
+              <span className="font-px text-[8px] sm:text-[9px] text-[#f4d18b]">
+                Swipe back again to close book
+              </span>
+              <button
+                type="button"
+                onClick={runCoverAndClose}
+                className="font-px text-[7.5px] px-2 py-1 border border-[#c6984b] bg-[#efe0c2] hover:bg-[#e5cfac] text-[#14100c] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          )}
+
+          {/* Bottom Book Footer: Page Chevrons + Page Indicator */}
+          <footer className="relative z-10 shrink-0 border-t-2 border-[#b99c74] bg-[#e5d1ab]/92 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 text-[#1f150d]">
+            <button
+              type="button"
+              onClick={handleTurnPrev}
+              disabled={closingStage !== 'idle'}
+              className="font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] bg-[#fbf4e4] hover:bg-[#e5cfac] text-[#14100c] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              {pageIndex === 0 ? '‹ Cover' : `‹ Page ${pageIndex}`}
+            </button>
+
+            <div className="flex items-center gap-1.5">
+              {BOOK_PAGES.map((p, idx) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => goToPage(idx)}
+                  aria-label={`Go to Page ${p.pageNumber}: ${p.title}`}
+                  title={`Page ${p.pageNumber}: ${p.title}`}
+                  className={`h-2.5 transition-all border border-[#4f3a26] cursor-pointer ${
+                    idx === pageIndex
+                      ? 'w-5 bg-[#14100c]'
+                      : 'w-2.5 bg-[#fbf4e4] hover:bg-[#cbb084]'
+                  }`}
+                />
+              ))}
+              <span className="ml-1.5 font-px text-[8px] text-[#4f3a26] tabular-nums hidden sm:inline">
+                {currentPage.pageNumber}/{BOOK_PAGES.length}
               </span>
             </div>
 
             <button
               type="button"
-              onClick={onClose}
-              className={`pixel-btn text-[9px] px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 cursor-pointer ${drawerCloseCls}`}
+              onClick={handleTurnNext}
+              disabled={pageIndex >= BOOK_PAGES.length - 1 || closingStage !== 'idle'}
+              className="font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] bg-[#fbf4e4] hover:bg-[#e5cfac] text-[#14100c] cursor-pointer disabled:opacity-40 whitespace-nowrap"
             >
-              Close
+              {pageIndex < BOOK_PAGES.length - 1
+                ? `Page ${pageIndex + 2} ›`
+                : 'End'}
             </button>
-          </div>
-
-          {/* Row 2: Interactive Category Filter Tabs (wrap cleanly, zero clipped scrollbar) */}
-          <div className={`flex flex-wrap items-center gap-1 p-1 border-2 bg-white w-full sm:w-fit ${tabBorderCls}`}>
-            {(
-              [
-                { id: 'all', label: 'All (11)' },
-                { id: 'effector', label: 'Effectors (4)' },
-                { id: 'form', label: 'Forms (4)' },
-                { id: 'position', label: 'Anchors (1)' },
-                { id: 'mode', label: 'Modes (2)' },
-                { id: 'clash', label: 'Clash Matrix' },
-                { id: 'tutorial', label: 'How to Play' },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                data-tutorial-target={item.id === 'clash' ? 'concordance-clash-tab' : undefined}
-                onClick={() => handleSelectFilter(item.id)}
-                className={`font-px text-[7.5px] md:text-[8px] px-2.5 py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  filter === item.id && !focusedEntry
-                    ? tabActiveCls
-                    : activePlayer === 0
-                      ? 'bg-white text-[#7f1d1d] hover:bg-[#fee2e2]'
-                      : activePlayer === 1
-                        ? 'bg-white text-[#1e3a8a] hover:bg-[#dbeafe]'
-                        : 'bg-white text-[#444] hover:bg-[#f4f4f5] hover:text-[#111]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          </footer>
         </div>
-      </header>
 
-      {/* Scrollable Body */}
-      <div ref={scrollBodyRef} className="flex-1 overflow-y-auto px-4 md:px-8 py-6 md:py-8">
-        {focusedEntry ? (
-          renderFocusedDetail(focusedEntry)
-        ) : filter === 'clash' ? (
-          renderClashMatrix()
-        ) : filter === 'tutorial' ? (
-          <div className="max-w-5xl mx-auto space-y-6 pb-10">
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b-[3px] border-[#111]">
-              <div>
-                <h2 className="font-px text-[13px] md:text-[15px] text-[#111]">
-                  How to Play Glyph Mania
-                </h2>
-                <p className="text-[19px] text-[#444] mt-1">
-                  Quick-reference rulebook for drawing spells, stabilizing cards, counter-casting,
-                  and winning elemental clashes.
-                </p>
+        {/* Leather Tome Front Cover Closing Sequence Overlay */}
+        {closingStage === 'cover' && (
+          <div
+            aria-hidden="true"
+            className="animate-book-cover-shut absolute inset-0 z-40 border-[6px] border-[#c6984b] bg-[#1b130c] flex flex-col items-center justify-center p-6 text-center shadow-[0_24px_48px_rgba(0,0,0,0.8)]"
+          >
+            <div className="w-full h-full border-[3px] border-[#806441] bg-[#2a1e14] flex flex-col items-center justify-center gap-4 p-6">
+              <span className="font-px text-[22px] text-[#f4d18b]">◈</span>
+              <div className="font-px text-[14px] sm:text-[18px] text-[#f4d18b] tracking-wider">
+                SIGIL CONCORDANCE
               </div>
-              {onLaunchTutorial && (
-                <button
-                  type="button"
-                  onClick={onLaunchTutorial}
-                  className="pixel-btn bg-[#d62828] hover:bg-[#b91c1c] text-white text-[9px] min-h-[44px] px-4 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Play Interactive Tutorial →
-                </button>
-              )}
+              <div className="h-[2px] w-32 bg-[#c6984b]" />
+              <div className="text-[16px] text-[#cbb89d]">Tome Closed</div>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <section className="border-[3px] border-[#111] bg-white p-5 space-y-2.5 pixel-shadow-sm">
-                <h3 className="font-px text-[10px] text-[#d62828]">
-                  01. Drawing &amp; Card Stability
-                </h3>
-                <p className="text-[18px] text-[#333] leading-snug">
-                  Every spell is drawn directly onto the 9-zone Spell Card before your turn timer
-                  expires. Higher Stability heals the cracks on your card and reduces misfire risk:
-                </p>
-                <ul className="space-y-1.5 text-[17px] text-[#222] tabular-nums">
-                  <li>
-                    <strong>Center Slot (C):</strong> Required Effector Sigil (such as Fire, Water,
-                    Earth, or Air) defining your phenomenon&apos;s effects (its element is a
-                    property of the effector) — adds <strong>+30%</strong> Stability.
-                  </li>
-                  <li>
-                    <strong>4 Cardinal Anchors (N, E, S, W):</strong> Draw Stationary glyphs for{' '}
-                    <strong>+7.5%</strong> each (up to <strong>+30%</strong>).
-                  </li>
-                  <li>
-                    <strong>Diagonal Form Pairs (NW+NE &amp; SW+SE):</strong> Matching pairs add{' '}
-                    <strong>+20%</strong> each (up to <strong>+40%</strong>, reaching 100% Pristine).
-                  </li>
-                </ul>
-              </section>
-
-              <section className="border-[3px] border-[#111] bg-white p-5 space-y-2.5 pixel-shadow-sm">
-                <h3 className="font-px text-[10px] text-[#1d4ed8]">
-                  02. Forms &amp; Two-Stage Chains
-                </h3>
-                <p className="text-[18px] text-[#333] leading-snug">
-                  Diagonal pairs must match horizontally across the top (Stage 1) and bottom (Stage
-                  2). Leaving forms blank defaults cleanly to neutral <strong>Bolt (×1.00)</strong>:
-                </p>
-                <ul className="space-y-1.5 text-[17px] text-[#222]">
-                  <li>
-                    <strong>Dash:</strong> High-velocity jet surge (×1.32 hit, ×1.48 speed, 2×
-                    pierce) that slices through Whirl waves.
-                  </li>
-                  <li>
-                    <strong>Whirl:</strong> Smaller initial hit (×0.45) followed by sustained multi-hit
-                    wave pulses and 2× duration.
-                  </li>
-                  <li>
-                    <strong>Condense:</strong> Piercing spear with highest initial hit (×1.65) plus
-                    Bleeding DoT.
-                  </li>
-                  <li>
-                    <strong>Compress:</strong> Pressurized sphere with ×1.25 hit and ×1.85 rapid
-                    elemental effect ticks.
-                  </li>
-                </ul>
-              </section>
-
-              <section className="border-[3px] border-[#111] bg-white p-5 space-y-2.5 pixel-shadow-sm">
-                <h3 className="font-px text-[10px] text-[#111]">
-                  03. Projectile vs. Stationary Guard
-                </h3>
-                <p className="text-[18px] text-[#333] leading-snug">
-                  Flip the card mode in the top-right corner of the Spell Card (resets to Projectile
-                  every turn):
-                </p>
-                <ul className="space-y-1.5 text-[17px] text-[#222]">
-                  <li>
-                    <strong>Projectile:</strong> Launches across the arena to damage and afflict the
-                    opponent.
-                  </li>
-                  <li>
-                    <strong>Stationary Guard:</strong> Gains <strong>×1.35</strong> clash defense
-                    both as a live Counter and while standing on future turns. Guards only nullify
-                    (0 DMG, zero effects applied) and shatter after blocking one spell.
-                  </li>
-                  <li>
-                    <strong>Anti-Stall:</strong> Casting walls back-to-back suffers -25% Wall
-                    Fatigue; spamming 3 in a row triggers Wall Overload backlash.
-                  </li>
-                </ul>
-              </section>
-
-              <section className="border-[3px] border-[#111] bg-white p-5 space-y-2.5 pixel-shadow-sm">
-                <h3 className="font-px text-[10px] text-[#b45309]">
-                  04. Counter Clashes &amp; Scaled Stun
-                </h3>
-                <p className="text-[18px] text-[#333] leading-snug">
-                  When a spell manifests, the Preview Card unleashes automatically after a short
-                  pause, then you can either{' '}
-                  <strong>Take Hit</strong> or draw a live <strong>Counter-Cast</strong>:
-                </p>
-                <ul className="space-y-1.5 text-[17px] text-[#222] tabular-nums">
-                  <li>
-                    <strong>Power Surge:</strong> Overpowering a rival Projectile grants{' '}
-                    <strong>+35% DMG</strong> and <strong>Surge Stun</strong> (breaching a Guard
-                    deals base 1.0× with no surge).
-                  </li>
-                  <li>
-                    <strong>Bracket-Scaled Stun:</strong> Stun scales with your Cast Time bracket
-                    (15s ×0.5 · 20s ×0.75 · 30s ×1.0 · 45s ×1.5 · 60s ×2.0). Currently{' '}
-                    <strong>
-                      {castTimeSec}s (×{getTimeBracketStunMultiplier(castTimeSec)})
-                    </strong>
-                    : Earth -
-                    {formatSecondsShort(computeElementStunPenaltySec('EARTH', 24, { castTimeSec }))}
-                    , Wind -
-                    {formatSecondsShort(computeElementStunPenaltySec('AIR', 24, { castTimeSec }))},
-                    Surge -
-                    {formatSecondsShort(
-                      computeElementStunPenaltySec('FIRE', 24, { boosted: true, castTimeSec }),
-                    )}
-                    +.
-                  </li>
-                  <li>
-                    <strong>Clean Effects:</strong> Elemental animations end right after damage is
-                    dealt and never play when blocked.
-                  </li>
-                </ul>
-              </section>
-            </div>
-          </div>
-        ) : (
-          <div className="max-w-6xl mx-auto space-y-8 pb-8">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-[20px] text-[#444]">
-                Select any sigil card to inspect its official cover, stroke guide, combat math, and
-                valid card slots.
-              </p>
-              <span className="text-[17px] text-[#555] tabular-nums">
-                {groupedSections.reduce((sum, s) => sum + s.entries.length, 0)} of{' '}
-                {CONCORDANCE_ENTRIES.length} shown
-              </span>
-            </div>
-
-            {groupedSections.map((section) => (
-              <section key={section.id} className="space-y-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b-2 border-[#111]">
-                  <h2 className="font-px text-[10.5px] md:text-[11.5px] text-[#111]">
-                    {section.title}
-                  </h2>
-                  <span className="text-[17px] text-[#555]">{section.subtitle}</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {section.entries.map((entry) => (
-                    <button
-                      key={entry.mlLabel}
-                      type="button"
-                      onClick={() => handleFocusEntry(entry.mlLabel)}
-                      className="group text-left border-[3px] border-[#111] bg-white pixel-shadow-sm hover:-translate-y-0.5 transition-transform flex flex-col justify-between p-4 gap-3.5"
-                    >
-                      {/* Top Clean Metadata Row */}
-                      <div className="w-full flex items-center justify-between gap-2 text-[16px] text-[#555]">
-                        <span className="tabular-nums">
-                          <span className="font-px text-[9px] text-[#111] mr-1.5">
-                            {entry.index}
-                          </span>
-                          {entry.categoryLabel} · {entry.validSlots.join('/')}
-                        </span>
-                        {entry.elementId ? (
-                          <ElementPixelIcon element={entry.elementId} className="w-4 h-4 shrink-0" />
-                        ) : entry.formKey ? (
-                          <FormPixelIcon formKey={entry.formKey} className="w-4 h-4 shrink-0" />
-                        ) : entry.category === 'position' ? (
-                          <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0" />
-                        ) : (
-                          <StationaryModeIcon className="w-4 h-4 shrink-0" />
-                        )}
-                      </div>
-
-                      {/* Official Symbol Cover Example + Name + Summary */}
-                      <div className="w-full flex items-center gap-4">
-                        <div className="shrink-0 w-[88px] h-[88px] border-[3px] border-[#111] bg-white p-2 flex items-center justify-center">
-                          <img
-                            src={entry.coverSrc}
-                            alt={`Symbol cover for ${entry.name}`}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-contain"
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div
-                            className="font-px text-[12px] leading-snug truncate"
-                            style={{ color: entry.accentColor }}
-                          >
-                            {entry.name}
-                          </div>
-                          <p className="mt-1 text-[17px] text-[#444] leading-snug line-clamp-3">
-                            {entry.description}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Icon-Driven Stats Summary */}
-                      <div className="w-full space-y-2.5">
-                        {renderCardStats(entry)}
-                        <div className="flex items-center justify-between text-[15px] text-[#555] pt-1">
-                          <span className="truncate">{entry.slotLabel}</span>
-                          <span className="font-px text-[8px] text-[#111] group-hover:underline whitespace-nowrap shrink-0">
-                            Inspect →
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
           </div>
         )}
       </div>
     </div>
   );
 };
+
+function itemHasFormIcon(entry: ConcordanceEntry): boolean {
+  return Boolean(entry.formKey);
+}

@@ -108,24 +108,24 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Match Setup"
-      className="fixed inset-0 z-40 bg-black/55 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-40 bg-[#0d0805]/75 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-[480px] max-h-[calc(100dvh-24px)] flex flex-col bg-white border-[4px] border-[#111] pixel-shadow text-[#111] my-auto overflow-hidden"
+        className="w-full max-w-[480px] max-h-[calc(100dvh-24px)] flex flex-col bg-[#efe0c2] border-[4px] border-[#1f150d] outline outline-2 outline-[#8b7257] pixel-shadow text-[#1f150d] my-auto overflow-hidden"
       >
         {/* Header */}
-        <div className="shrink-0 px-4 py-3 sm:px-5 sm:py-4 bg-[#111] text-white flex items-center justify-between gap-3">
+        <div className="shrink-0 px-4 py-3 sm:px-5 sm:py-4 bg-[#201710] text-[#f3e8d6] border-b-[3px] border-[#8b7257] flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h2 className="font-px text-[12px] md:text-[14px] leading-snug">
+              <h2 className="font-px text-[12px] md:text-[14px] leading-snug text-[#f4d18b]">
                 {step === 0 ? 'Duelists' : 'Match Settings'}
               </h2>
-              <span className="text-[15px] text-white/70 tabular-nums shrink-0">
+              <span className="text-[15px] text-[#cbb89d] tabular-nums shrink-0">
                 {step + 1} / 2
               </span>
             </div>
-            <p className="text-[15px] sm:text-[17px] text-white/80 mt-0.5 leading-snug">
+            <p className="text-[15px] sm:text-[17px] text-[#cbb89d] mt-0.5 leading-snug">
               {step === 0
                 ? 'Name both wizards entering the arena.'
                 : 'Configure timers, health, and reaction window.'}
@@ -136,7 +136,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
               <button
                 type="button"
                 onClick={onGoHome}
-                className="font-px text-[8px] px-2.5 py-2 border-2 border-white/70 text-white hover:bg-white hover:text-[#111] whitespace-nowrap cursor-pointer"
+                className="font-px text-[8px] px-2.5 py-2 border-2 border-[#8b7257] bg-[#2a2118] text-[#f3e8d6] hover:border-[#f4d18b] hover:text-[#f4d18b] whitespace-nowrap cursor-pointer"
               >
                 Home
               </button>
@@ -145,7 +145,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
               <button
                 type="button"
                 onClick={onCancel}
-                className="font-px text-[8px] px-2.5 py-2 border-2 border-white text-white hover:bg-white hover:text-[#111] whitespace-nowrap cursor-pointer"
+                className="font-px text-[8px] px-2.5 py-2 border-2 border-[#c6984b] bg-[#34261a] text-[#f4d18b] hover:bg-[#4f3a26] whitespace-nowrap cursor-pointer"
               >
                 {cancelLabel}
               </button>
@@ -166,10 +166,12 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
               }`}
             >
               <div className="space-y-4">
-                <div className="border-[3px] border-[#111] bg-[#fafafa] p-3 flex items-center gap-3">
-                  <WizardSprite playerIndex={0} className="w-10 h-14 shrink-0" />
+                <div className="border-[3px] border-[#4f3a26] bg-[#fbf4e4] p-3 flex items-center gap-3 pixel-shadow-sm">
+                  <div className="p-1 bg-[#241a11] border-2 border-[#991b1b] shrink-0">
+                    <WizardSprite playerIndex={0} className="w-10 h-14 block" />
+                  </div>
                   <label className="block flex-1 min-w-0 space-y-1">
-                    <span className="font-px text-[8.5px] text-[#d62828] block">Player 1</span>
+                    <span className="font-px text-[8.5px] text-[#b91c1c] block">Player 1</span>
                     <input
                       type="text"
                       maxLength={16}
@@ -177,13 +179,15 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                       onChange={(e) => setP1Name(e.target.value)}
                       placeholder="Player 1"
                       disabled={step !== 0}
-                      className="w-full border-[3px] border-[#111] px-3 py-1.5 text-[20px] bg-white text-[#111] focus:outline-none focus:bg-[#fff]"
+                      className="w-full border-[3px] border-[#4f3a26] px-3 py-1.5 text-[20px] bg-[#fffaf0] text-[#1f150d] placeholder:text-[#8b7257] focus:outline-none focus:border-[#991b1b]"
                     />
                   </label>
                 </div>
 
-                <div className="border-[3px] border-[#111] bg-[#fafafa] p-3 flex items-center gap-3">
-                  <WizardSprite playerIndex={1} className="w-10 h-14 shrink-0" />
+                <div className="border-[3px] border-[#4f3a26] bg-[#fbf4e4] p-3 flex items-center gap-3 pixel-shadow-sm">
+                  <div className="p-1 bg-[#241a11] border-2 border-[#1e3a8a] shrink-0">
+                    <WizardSprite playerIndex={1} className="w-10 h-14 block" />
+                  </div>
                   <label className="block flex-1 min-w-0 space-y-1">
                     <span className="font-px text-[8.5px] text-[#1d4ed8] block">Player 2</span>
                     <input
@@ -193,7 +197,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                       onChange={(e) => setP2Name(e.target.value)}
                       placeholder="Player 2"
                       disabled={step !== 0}
-                      className="w-full border-[3px] border-[#111] px-3 py-1.5 text-[20px] bg-white text-[#111] focus:outline-none focus:bg-[#fff]"
+                      className="w-full border-[3px] border-[#4f3a26] px-3 py-1.5 text-[20px] bg-[#fffaf0] text-[#1f150d] placeholder:text-[#8b7257] focus:outline-none focus:border-[#1d4ed8]"
                     />
                   </label>
                 </div>
@@ -202,7 +206,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
               <button
                 type="submit"
                 disabled={step !== 0}
-                className="pixel-btn w-full bg-[#111] text-white hover:bg-[#27272a] text-[10px] min-h-[50px] px-4 whitespace-nowrap"
+                className="pixel-btn w-full bg-[#241a11] text-[#f4d18b] border-[#1f150d] hover:bg-[#34261a] text-[10px] min-h-[50px] px-4 whitespace-nowrap cursor-pointer"
               >
                 Next: Match Settings →
               </button>
@@ -217,13 +221,13 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
               {/* Turn Cast Timer Setting */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 font-px text-[9px] text-[#111]">
-                    <DurationPixelIcon className="w-4 h-4 shrink-0" />
+                  <span className="flex items-center gap-2 font-px text-[9px] text-[#1f150d]">
+                    <DurationPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
                     <span>Cast Time per Turn</span>
                   </span>
-                  <span className="text-[17px] text-[#555] tabular-nums whitespace-nowrap">
+                  <span className="text-[17px] text-[#5e4730] tabular-nums whitespace-nowrap">
                     {castTimeSec}s ·{' '}
-                    <strong className="text-[#d62828]">
+                    <strong className="text-[#b91c1c]">
                       Stun ×{getTimeBracketStunMultiplier(castTimeSec)}
                     </strong>
                   </span>
@@ -238,10 +242,10 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                         type="button"
                         disabled={step !== 1}
                         onClick={() => setCastTimeSec(sec)}
-                        className={`py-1.5 border-[3px] border-[#111] tabular-nums whitespace-nowrap transition-colors flex flex-col items-center leading-tight ${
+                        className={`py-1.5 border-[3px] tabular-nums whitespace-nowrap transition-colors flex flex-col items-center leading-tight cursor-pointer ${
                           active
-                            ? 'bg-[#111] text-white'
-                            : 'bg-white text-[#111] hover:bg-[#f4f4f5]'
+                            ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'
+                            : 'bg-[#fbf4e4] text-[#1f150d] border-[#4f3a26] hover:bg-[#e7d4b0]'
                         }`}
                       >
                         <span className="font-px text-[9px]">{sec}s</span>
@@ -261,11 +265,11 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
               {/* Counter Cast Draw Time Setting */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 font-px text-[9px] text-[#111]">
-                    <DurationPixelIcon className="w-4 h-4 shrink-0" />
+                  <span className="flex items-center gap-2 font-px text-[9px] text-[#1f150d]">
+                    <DurationPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
                     <span>Counter Draw Time</span>
                   </span>
-                  <span className="text-[18px] text-[#555] tabular-nums">
+                  <span className="text-[18px] text-[#5e4730] tabular-nums">
                     {counterTimeSec}s to counter
                   </span>
                 </div>
@@ -278,10 +282,10 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                         type="button"
                         disabled={step !== 1}
                         onClick={() => setCounterTimeSec(sec)}
-                        className={`font-px text-[9px] py-2 border-[3px] border-[#111] tabular-nums whitespace-nowrap transition-colors ${
+                        className={`font-px text-[9px] py-2 border-[3px] tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
                           active
-                            ? 'bg-[#111] text-white'
-                            : 'bg-white text-[#111] hover:bg-[#f4f4f5]'
+                            ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'
+                            : 'bg-[#fbf4e4] text-[#1f150d] border-[#4f3a26] hover:bg-[#e7d4b0]'
                         }`}
                       >
                         {sec}s
@@ -294,8 +298,8 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
               {/* Starting HP & Reaction Window */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
-                  <span className="flex items-center gap-2 min-h-[18px] font-px text-[8.5px] text-[#111]">
-                    <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0" />
+                  <span className="flex items-center gap-2 min-h-[18px] font-px text-[8.5px] text-[#1f150d]">
+                    <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
                     <span>Starting Health</span>
                   </span>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -307,10 +311,10 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                           type="button"
                           disabled={step !== 1}
                           onClick={() => setStartingHp(hp)}
-                          className={`font-px text-[8.5px] py-2 border-[3px] border-[#111] tabular-nums whitespace-nowrap transition-colors ${
+                          className={`font-px text-[8.5px] py-2 border-[3px] tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
                             active
-                              ? 'bg-[#111] text-white'
-                              : 'bg-white text-[#111] hover:bg-[#f4f4f5]'
+                              ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'
+                              : 'bg-[#fbf4e4] text-[#1f150d] border-[#4f3a26] hover:bg-[#e7d4b0]'
                           }`}
                         >
                           {hp}
@@ -321,8 +325,8 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <span className="flex items-center gap-2 min-h-[18px] font-px text-[8.5px] text-[#111]">
-                    <DurationPixelIcon className="w-4 h-4 shrink-0" />
+                  <span className="flex items-center gap-2 min-h-[18px] font-px text-[8.5px] text-[#1f150d]">
+                    <DurationPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
                     <span>Reaction Window</span>
                   </span>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -334,10 +338,10 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                           type="button"
                           disabled={step !== 1}
                           onClick={() => setDefendWindowSec(sec)}
-                          className={`font-px text-[8.5px] py-2 border-[3px] border-[#111] tabular-nums whitespace-nowrap transition-colors ${
+                          className={`font-px text-[8.5px] py-2 border-[3px] tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
                             active
-                              ? 'bg-[#111] text-white'
-                              : 'bg-white text-[#111] hover:bg-[#f4f4f5]'
+                              ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'
+                              : 'bg-[#fbf4e4] text-[#1f150d] border-[#4f3a26] hover:bg-[#e7d4b0]'
                           }`}
                         >
                           {sec}s
@@ -351,8 +355,8 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
               {/* Quick Stamp Assist Mode */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-px text-[8.5px] text-[#111]">Quick Stamps Mode</span>
-                  <span className="text-[16px] text-[#555]">
+                  <span className="font-px text-[8.5px] text-[#1f150d]">Quick Stamps Mode</span>
+                  <span className="text-[16px] text-[#5e4730]">
                     {stampMode === 'stamp'
                       ? 'Auto-stamps ink'
                       : stampMode === 'preview'
@@ -369,10 +373,10 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                         type="button"
                         disabled={step !== 1}
                         onClick={() => setStampMode(opt.value)}
-                        className={`py-2 px-1.5 border-[3px] border-[#111] transition-colors flex flex-col items-center leading-tight cursor-pointer ${
+                        className={`py-2 px-1.5 border-[3px] transition-colors flex flex-col items-center leading-tight cursor-pointer ${
                           active
-                            ? 'bg-[#111] text-white'
-                            : 'bg-white text-[#111] hover:bg-[#f4f4f5]'
+                            ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'
+                            : 'bg-[#fbf4e4] text-[#1f150d] border-[#4f3a26] hover:bg-[#e7d4b0]'
                         }`}
                       >
                         <span className="font-px text-[7.5px] sm:text-[8px] whitespace-nowrap">
@@ -380,7 +384,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                         </span>
                         <span
                           className={`text-[12px] mt-0.5 leading-none ${
-                            active ? 'text-[#d4d4d8]' : 'text-[#666]'
+                            active ? 'text-[#cbb89d]' : 'text-[#5e4730]'
                           }`}
                         >
                           {opt.sub}
@@ -397,19 +401,19 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 disabled={step !== 1}
                 aria-expanded={rulesExpanded}
                 onClick={() => setRulesExpanded((v) => !v)}
-                className="w-full text-left border-2 border-[#111] bg-[#fafafa] hover:bg-[#f4f4f5] p-3 flex items-start gap-2.5 text-[17px] leading-snug text-[#333] transition-colors cursor-pointer"
+                className="w-full text-left border-2 border-[#4f3a26] bg-[#e7d5b2] hover:bg-[#dec79c] p-3 flex items-start gap-2.5 text-[17px] leading-snug text-[#2d1e12] transition-colors cursor-pointer"
               >
                 <StatusEffectPixelIcon effectType="STUNNED" className="w-5 h-5 shrink-0 mt-0.5" />
                 <div className="min-w-0 flex-1">
                   <p className={rulesExpanded ? '' : 'line-clamp-2'}>
-                    <strong className="text-[#111]">Counter Clashes &amp; Stun:</strong> Read the
+                    <strong className="text-[#1f150d]">Counter Clashes &amp; Stun:</strong> Read the
                     pre-cast banner to plan a Counter against any Projectile or Stationary phenomenon.
                     Stuns scale with your Cast Time bracket (currently{' '}
-                    <span className="font-bold text-[#d62828]">
+                    <span className="font-bold text-[#b91c1c]">
                       ×{getTimeBracketStunMultiplier(castTimeSec)}
                     </span>
                     ). Winning Projectile clashes trigger{' '}
-                    <span className="font-bold text-[#d97706]">+35% Power Surge + Surge Stun</span>{' '}
+                    <span className="font-bold text-[#9a3412]">+35% Power Surge + Surge Stun</span>{' '}
                     (all Surge hits stun at least -
                     {formatSecondsShort(
                       computeElementStunPenaltySec('FIRE', 24, { boosted: true, castTimeSec }),
@@ -418,7 +422,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                     <span className="font-bold text-[#1e3a8a]">×1.35</span> clash defense (both as
                     live Counters and standing guards), nullify cleanly with zero effects, and break
                     after blocking one spell; breaching them deals base 1.0× power. Earth deals{' '}
-                    <span className="font-bold text-[#d62828]">
+                    <span className="font-bold text-[#b91c1c]">
                       -
                       {formatSecondsShort(
                         computeElementStunPenaltySec('EARTH', 24, { castTimeSec }),
@@ -431,26 +435,26 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                     </span>{' '}
                     base Stun + pushback.
                   </p>
-                  <span className="mt-1 inline-block font-px text-[8px] text-[#111] underline">
+                  <span className="mt-1 inline-block font-px text-[8px] text-[#1f150d] underline">
                     {rulesExpanded ? 'Show less' : 'Show more'}
                   </span>
                 </div>
               </button>
 
               {/* Back + Start Match CTA Row (sticky when rules expand on short mobile screens) */}
-              <div className="sticky bottom-0 bg-white pt-2.5 pb-1 -mx-4 px-4 sm:-mx-5 sm:px-5 border-t-2 border-[#e5e5e5] flex items-center gap-2.5">
+              <div className="sticky bottom-0 bg-[#e7d5b2] pt-2.5 pb-2 -mx-4 px-4 sm:-mx-5 sm:px-5 border-t-2 border-[#8b7257] flex items-center gap-2.5">
                 <button
                   type="button"
                   disabled={step !== 1}
                   onClick={() => setStep(0)}
-                  className="pixel-btn bg-white text-[#111] hover:bg-[#f4f4f5] text-[9px] min-h-[50px] px-3 whitespace-nowrap shrink-0"
+                  className="pixel-btn bg-[#fbf4e4] text-[#1f150d] hover:bg-[#dcc39a] text-[9px] min-h-[50px] px-3 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   ← Back
                 </button>
                 <button
                   type="submit"
                   disabled={step !== 1}
-                  className="pixel-btn flex-1 bg-[#111] text-white hover:bg-[#27272a] text-[10px] min-h-[50px] px-4 whitespace-nowrap"
+                  className="pixel-btn flex-1 bg-[#241a11] text-[#f4d18b] hover:bg-[#34261a] text-[10px] min-h-[50px] px-4 whitespace-nowrap cursor-pointer"
                 >
                   Start Match
                 </button>

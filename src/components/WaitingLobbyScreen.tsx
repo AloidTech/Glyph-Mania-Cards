@@ -99,7 +99,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
       : `?room=${snapshot.code}`;
 
   return (
-    <div className="min-h-[100dvh] w-full bg-[#f4f4f5] text-[#111] flex flex-col">
+    <div className="min-h-[100dvh] w-full bg-[#14100c] text-[#1f150d] flex flex-col">
       {/* Incoming Duel Challenge Popup */}
       <ChallengePopupModal
         challenge={activeIncomingChallenge}
@@ -108,52 +108,46 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
         onDecline={(cid) => onRespondChallenge(cid, false)}
       />
 
-      {/* Split P1/P2 Top Bar */}
-      <div aria-hidden="true" className="w-full h-1.5 flex shrink-0">
-        <div className="w-1/2 h-full bg-[#d62828]" />
-        <div className="w-1/2 h-full bg-[#1d4ed8]" />
-      </div>
-
       {/* Header */}
-      <header className="w-full border-b-[3px] border-[#111] bg-white px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <header className="w-full border-b-[3px] border-[#8b7257] bg-[#201710] text-[#f3e8d6] px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={onLeaveLobby}
-            className="font-px text-[8px] px-2.5 py-2 border-[3px] border-[#111] bg-white hover:bg-[#fef2f2] text-[#991b1b] pixel-shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="font-px text-[8px] px-2.5 py-2 border-[3px] border-[#8b7257] bg-[#2a1f15] hover:bg-[#3f1919] text-[#fecaca] pixel-shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Leave Room</span>
           </button>
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-px text-[12px] sm:text-[14px] text-[#111] tracking-[0.14em]">
+              <span className="font-px text-[12px] sm:text-[14px] text-[#f4d18b] tracking-[0.14em]">
                 ROOM {snapshot.code}
               </span>
-              <span className="font-px text-[7.5px] px-1.5 py-0.5 border-2 border-[#111] bg-[#fafafa] text-[#333] inline-flex items-center gap-1">
+              <span className="font-px text-[7.5px] px-1.5 py-0.5 border-2 border-[#8b7257] bg-[#2a1f15] text-[#f3e8d6] inline-flex items-center gap-1">
                 {settings.privacy === 'public' ? (
                   <>
-                    <Globe className="w-3 h-3 text-[#15803d]" /> PUBLIC
+                    <Globe className="w-3 h-3 text-[#4ade80]" /> PUBLIC
                   </>
                 ) : (
                   <>
-                    <Lock className="w-3 h-3 text-[#1d4ed8]" /> PRIVATE
+                    <Lock className="w-3 h-3 text-[#93c5fd]" /> PRIVATE
                   </>
                 )}
               </span>
-              <span className="hidden sm:inline-flex font-px text-[7.5px] px-1.5 py-0.5 border-2 border-[#111] bg-[#eff6ff] text-[#1d4ed8] tabular-nums">
-                {members.length}/{settings.maxPlayers} PLAYERS
+              <span className="hidden sm:inline-flex font-px text-[7.5px] text-[#cbb89d] tabular-nums">
+                · {members.length}/{settings.maxPlayers} PLAYERS
               </span>
             </div>
-            <div className="text-[15px] text-[#555] flex items-center gap-1.5 mt-0.5">
+            <div className="text-[15px] text-[#cbb89d] flex items-center gap-1.5 mt-0.5">
               {connectionState === 'connected' ? (
                 <>
-                  <Wifi className="w-3.5 h-3.5 text-[#15803d]" />
+                  <Wifi className="w-3.5 h-3.5 text-[#4ade80]" />
                   <span>Connected · Challenge any Ready member below</span>
                 </>
               ) : (
                 <>
-                  <WifiOff className="w-3.5 h-3.5 text-[#b45309]" />
+                  <WifiOff className="w-3.5 h-3.5 text-[#fbbf24]" />
                   <span>
                     {connectionState === 'reconnecting'
                       ? 'Reconnecting to server…'
@@ -170,7 +164,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
           <button
             type="button"
             onClick={() => void copyText(snapshot.code, 'code')}
-            className="font-px text-[8px] px-2.5 py-2 border-2 border-[#111] bg-[#fafafa] hover:bg-[#eff6ff] text-[#111] inline-flex items-center gap-1.5 cursor-pointer"
+            className="font-px text-[8px] px-2.5 py-2 border-2 border-[#8b7257] bg-[#fbf4e4] hover:bg-[#efe0c2] text-[#1f150d] inline-flex items-center gap-1.5 cursor-pointer"
           >
             {copiedType === 'code' ? (
               <Check className="w-3.5 h-3.5 text-[#15803d]" />
@@ -182,7 +176,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
           <button
             type="button"
             onClick={() => void copyText(inviteUrl, 'link')}
-            className="font-px text-[8px] px-2.5 py-2 border-2 border-[#111] bg-[#111] hover:bg-[#1d4ed8] text-white inline-flex items-center gap-1.5 cursor-pointer"
+            className="font-px text-[8px] px-2.5 py-2 border-2 border-[#c6984b] bg-[#2a1f15] hover:bg-[#38291c] text-[#f4d18b] hover:text-[#fff8e6] inline-flex items-center gap-1.5 cursor-pointer"
           >
             {copiedType === 'link' ? (
               <Check className="w-3.5 h-3.5 text-[#86efac]" />
@@ -196,22 +190,22 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
 
       <main className="flex-1 w-full max-w-[980px] mx-auto px-3 sm:px-5 py-4 flex flex-col gap-4">
         {noticeMessage && (
-          <div className="border-[3px] border-[#1d4ed8] bg-[#eff6ff] px-3.5 py-2 text-[18px] text-[#1e3a8a]">
+          <div className="border-[3px] border-[#c6984b] bg-[#fbf4e4] px-3.5 py-2 text-[18px] text-[#1f150d] pixel-shadow-sm">
             {noticeMessage}
           </div>
         )}
 
         {/* Top 2 Duelist Cards: LEFT = YOU, RIGHT = RESERVED FOR LAST ACCEPTED OPPONENT */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* LEFT CARD: YOU (Crimson) */}
-          <div className="border-[3px] border-[#b91c1c] bg-[#fff5f5] p-4 pixel-shadow-red-sm flex flex-col justify-between gap-3">
+          {/* LEFT CARD: YOU (Warm Burnt Sienna on Parchment) */}
+          <div className="border-[3px] border-[#7c2d12] bg-[#f8ede4] p-4 pixel-shadow-sm flex flex-col justify-between gap-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <span className="font-px text-[8px] px-2 py-0.5 bg-[#d62828] text-white">
+                <span className="font-px text-[8px] px-2 py-0.5 bg-[#7c2d12] text-[#fff6e8]">
                   YOU
                 </span>
                 {isHost && (
-                  <span className="font-px text-[7.5px] px-1.5 py-0.5 bg-[#111] text-[#fde047] inline-flex items-center gap-1">
+                  <span className="font-px text-[7.5px] px-1.5 py-0.5 bg-[#201710] text-[#f4d18b] border border-[#c6984b] inline-flex items-center gap-1">
                     <Crown className="w-3 h-3" />
                     HOST
                   </span>
@@ -228,14 +222,14 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
             </div>
 
             <div className="flex items-center gap-4">
-              <div className="w-16 h-20 shrink-0 flex items-center justify-center">
+              <div className="w-16 h-20 shrink-0 flex items-center justify-center border-2 border-[#7c2d12]/45 bg-[#fbf4e4]">
                 <WizardSprite playerIndex={0} className="w-14 h-20" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="font-px text-[12px] text-[#111] truncate">
+                <div className="font-px text-[12px] text-[#1f150d] truncate">
                   {myMember?.nickname ?? 'Scribe'}
                 </div>
-                <div className="text-[16px] text-[#555] mt-1 leading-snug">
+                <div className="text-[16px] text-[#5e4730] mt-1 leading-snug">
                   {myMember?.status === 'matching'
                     ? `Match starting vs ${myMember.activeOpponentName ?? 'opponent'}!`
                     : myMember?.ready
@@ -246,8 +240,8 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
             </div>
 
             {/* Ready Toggle Right on Your Card */}
-            <div className="pt-1 border-t-2 border-[#fecaca] flex items-center justify-between gap-2">
-              <span className="text-[15px] text-[#7f1d1d]">
+            <div className="pt-2 border-t-2 border-[#dfc3b1] flex items-center justify-between gap-2">
+              <span className="text-[15px] text-[#7c2d12] font-semibold">
                 {myMember?.ready ? 'Open for challenges' : 'Sitting out'}
               </span>
               <button
@@ -256,8 +250,8 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                 onClick={() => onToggleReady(!myMember?.ready)}
                 className={`pixel-btn text-[8.5px] px-3.5 py-2 cursor-pointer disabled:opacity-50 ${
                   myMember?.ready
-                    ? 'bg-white hover:bg-[#fee2e2] text-[#991b1b] border-[#991b1b]'
-                    : 'bg-[#15803d] hover:bg-[#166534] text-white'
+                    ? 'bg-[#fbf4e4] hover:bg-[#f6e4bc] text-[#7c2d12] border-[#7c2d12]'
+                    : 'bg-[#166534] hover:bg-[#14532d] text-[#f5f0e1]'
                 }`}
               >
                 {myMember?.ready ? 'SET NOT READY' : 'MARK READY'}
@@ -265,10 +259,10 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
             </div>
           </div>
 
-          {/* RIGHT CARD: RESERVED FOR WHOEVER ACCEPTED YOUR CHALLENGE LAST (Cobalt) */}
-          <div className="border-[3px] border-[#1d4ed8] bg-[#eff6ff] p-4 pixel-shadow-blue-sm flex flex-col justify-between gap-3">
+          {/* RIGHT CARD: RESERVED FOR WHOEVER ACCEPTED YOUR CHALLENGE LAST (Jewel Teal on Parchment) */}
+          <div className="border-[3px] border-[#1f4e45] bg-[#ebf2ef] p-4 pixel-shadow-sm flex flex-col justify-between gap-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-px text-[8px] px-2 py-0.5 bg-[#1d4ed8] text-white">
+              <span className="font-px text-[8px] px-2 py-0.5 bg-[#1f4e45] text-[#f5f0e1]">
                 {pairedMember ? 'LAST DUEL PARTNER' : 'OPPONENT SLOT'}
               </span>
 
@@ -284,11 +278,11 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                   {pairedStatus.label}
                 </span>
               ) : snapshot.lastPairedNickname ? (
-                <span className="font-px text-[7.5px] px-2 py-0.5 border border-[#71717a] bg-[#f4f4f5] text-[#52525b]">
+                <span className="font-px text-[7.5px] px-2 py-0.5 border border-[#8b7257] bg-[#efe0c2] text-[#5e4730]">
                   LEFT ROOM
                 </span>
               ) : (
-                <span className="font-px text-[7.5px] px-2 py-0.5 border border-[#93c5fd] bg-white text-[#1d4ed8]">
+                <span className="font-px text-[7.5px] px-2 py-0.5 border border-[#1f4e45] bg-[#fbf4e4] text-[#1f4e45]">
                   RESERVED
                 </span>
               )}
@@ -297,16 +291,16 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
             {pairedMember ? (
               <>
                 <div className="flex items-center gap-4">
-                  <div className="w-16 h-20 shrink-0 flex items-center justify-center">
+                  <div className="w-16 h-20 shrink-0 flex items-center justify-center border-2 border-[#1f4e45]/45 bg-[#fbf4e4]">
                     <WizardSprite playerIndex={1} className="w-14 h-20" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-px text-[12px] text-[#111] truncate">
+                      <span className="font-px text-[12px] text-[#1f150d] truncate">
                         {pairedMember.nickname}
                       </span>
                       {pairedMember.isHost && (
-                        <Crown className="w-3.5 h-3.5 text-[#b45309] shrink-0" />
+                        <Crown className="w-3.5 h-3.5 text-[#8c5214] shrink-0" />
                       )}
                     </div>
                     <div className="text-[16px] text-[#334155] mt-1 leading-snug">
@@ -323,8 +317,8 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-1 border-t-2 border-[#bfdbfe] flex items-center justify-between gap-2">
-                  <span className="text-[15px] text-[#1e3a8a]">
+                <div className="pt-2 border-t-2 border-[#c2d4cd] flex items-center justify-between gap-2">
+                  <span className="text-[15px] text-[#1f4e45] font-semibold">
                     {outgoingToPaired
                       ? 'Waiting for response…'
                       : incomingFromPaired
@@ -335,7 +329,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => onRespondChallenge(incomingFromPaired.challengeId, true)}
-                      className="pixel-btn bg-[#15803d] hover:bg-[#166534] text-white text-[8px] px-3 py-2 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="pixel-btn bg-[#166534] hover:bg-[#14532d] text-[#f5f0e1] text-[8px] px-3 py-2 inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>ACCEPT</span>
@@ -344,7 +338,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => onCancelChallenge(snapshot.outgoingChallenge!.challengeId)}
-                      className="font-px text-[8px] px-3 py-2 border-2 border-[#1d4ed8] bg-white hover:bg-[#fee2e2] text-[#1d4ed8] inline-flex items-center gap-1 cursor-pointer"
+                      className="font-px text-[8px] px-3 py-2 border-2 border-[#1f4e45] bg-[#fbf4e4] hover:bg-[#f5e3d8] text-[#1f4e45] inline-flex items-center gap-1 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                       <span>CANCEL</span>
@@ -354,7 +348,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                       type="button"
                       disabled={!canChallengePaired}
                       onClick={() => onChallengeMember(pairedMember.memberId)}
-                      className="pixel-btn bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[8px] px-3 py-2 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                      className="pixel-btn bg-[#14100c] hover:bg-[#2a1f15] text-[#f3e8d6] text-[8px] px-3 py-2 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                     >
                       <Swords className="w-3.5 h-3.5" />
                       <span>REMATCH</span>
@@ -366,16 +360,16 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
               <div className="flex-1 flex flex-col items-center justify-center text-center py-3 gap-1.5">
                 {snapshot.lastPairedNickname ? (
                   <>
-                    <div className="font-px text-[10px] text-[#475569]">
+                    <div className="font-px text-[10px] text-[#5e4730]">
                       {snapshot.lastPairedNickname} LEFT THE ROOM
                     </div>
-                    <p className="text-[16px] text-[#64748b] max-w-[280px]">
+                    <p className="text-[16px] text-[#5e4730] max-w-[280px]">
                       Challenge any Ready member in the roster below to lock in a new rival here.
                     </p>
                   </>
                 ) : (
                   <>
-                    <div className="font-px text-[10px] text-[#1d4ed8]">
+                    <div className="font-px text-[10px] text-[#1f4e45]">
                       RESERVED FOR CHALLENGER
                     </div>
                     <p className="text-[16px] text-[#475569] max-w-[290px]">
@@ -406,21 +400,21 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
         />
 
         {/* Room Rules Panel */}
-        <section className="border-[3px] border-[#111] bg-white p-4 pixel-shadow space-y-3">
-          <div className="flex items-center justify-between border-b-2 border-[#e5e5e5] pb-2">
-            <h2 className="font-px text-[10px] sm:text-[11px] text-[#111] flex items-center gap-2">
-              <Settings className="w-4 h-4 text-[#d62828]" />
+        <section className="border-[3px] border-[#8b7257] bg-[#efe0c2] p-4 pixel-shadow space-y-3">
+          <div className="flex items-center justify-between border-b-2 border-[#c4aa88] pb-2">
+            <h2 className="font-px text-[10px] sm:text-[11px] text-[#1f150d] flex items-center gap-2">
+              <Settings className="w-4 h-4 text-[#4f3a26]" />
               ROOM RULES {isHost ? '(HOST CONTROLS)' : '(HOST CONTROLLED)'}
             </h2>
             {!isHost && (
-              <span className="text-[15px] text-[#666]">Only the host can edit rules</span>
+              <span className="text-[15px] text-[#5e4730]">Only the host can edit rules</span>
             )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {/* Room Capacity */}
             <div className="space-y-1.5">
-              <div className="font-px text-[8px] text-[#555]">ROOM CAPACITY</div>
+              <div className="font-px text-[8px] text-[#5e4730]">ROOM CAPACITY</div>
               <div className="flex flex-wrap gap-1.5">
                 {([2, 4, 6, 8] as RoomMaxPlayers[]).map((cap) => {
                   const tooSmall = cap < members.length;
@@ -435,10 +429,10 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                           ? `Room already has ${members.length} members`
                           : `Allow up to ${cap} members`
                       }
-                      className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#111] cursor-pointer disabled:cursor-default ${
+                      className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
                         settings.maxPlayers === cap
-                          ? 'bg-[#111] text-white'
-                          : 'bg-white text-[#111] disabled:opacity-45'
+                          ? 'bg-[#201710] text-[#f4d18b]'
+                          : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-45'
                       }`}
                     >
                       {cap}P
@@ -450,7 +444,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
 
             {/* Privacy */}
             <div className="space-y-1.5">
-              <div className="font-px text-[8px] text-[#555]">ROOM VISIBILITY</div>
+              <div className="font-px text-[8px] text-[#5e4730]">ROOM VISIBILITY</div>
               <div className="flex gap-1.5">
                 {(['public', 'private'] as const).map((p) => (
                   <button
@@ -458,10 +452,10 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                     type="button"
                     disabled={!isHost}
                     onClick={() => onUpdateSettings({ privacy: p })}
-                    className={`flex-1 font-px text-[8px] py-1.5 px-2 border-2 border-[#111] cursor-pointer disabled:cursor-default ${
+                    className={`flex-1 font-px text-[8px] py-1.5 px-2 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
                       settings.privacy === p
-                        ? 'bg-[#111] text-white'
-                        : 'bg-white text-[#111] disabled:opacity-60'
+                        ? 'bg-[#201710] text-[#f4d18b]'
+                        : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
                     }`}
                   >
                     {p.toUpperCase()}
@@ -472,7 +466,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
 
             {/* Max HP */}
             <div className="space-y-1.5">
-              <div className="font-px text-[8px] text-[#555]">STARTING HP</div>
+              <div className="font-px text-[8px] text-[#5e4730]">STARTING HP</div>
               <div className="flex gap-1.5">
                 {([60, 100, 150] as const).map((hp) => (
                   <button
@@ -480,10 +474,10 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                     type="button"
                     disabled={!isHost}
                     onClick={() => onUpdateSettings({ maxHp: hp })}
-                    className={`flex-1 font-px text-[8px] py-1.5 px-2 border-2 border-[#111] cursor-pointer disabled:cursor-default ${
+                    className={`flex-1 font-px text-[8px] py-1.5 px-2 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
                       settings.maxHp === hp
-                        ? 'bg-[#d62828] text-white'
-                        : 'bg-white text-[#111] disabled:opacity-60'
+                        ? 'bg-[#14100c] text-[#f3e8d6]'
+                        : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
                     }`}
                   >
                     {hp} HP
@@ -494,7 +488,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
 
             {/* Cast Time */}
             <div className="space-y-1.5">
-              <div className="font-px text-[8px] text-[#555]">
+              <div className="font-px text-[8px] text-[#5e4730]">
                 CAST TIMER ({getTimeBracketStunMultiplier(settings.castTimeSec)}× STUN)
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -504,10 +498,10 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                     type="button"
                     disabled={!isHost}
                     onClick={() => onUpdateSettings({ castTimeSec: sec })}
-                    className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#111] cursor-pointer disabled:cursor-default ${
+                    className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
                       settings.castTimeSec === sec
-                        ? 'bg-[#1d4ed8] text-white'
-                        : 'bg-white text-[#111] disabled:opacity-60'
+                        ? 'bg-[#14100c] text-[#f3e8d6]'
+                        : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
                     }`}
                   >
                     {sec}s
@@ -518,7 +512,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
 
             {/* Counter Time */}
             <div className="space-y-1.5">
-              <div className="font-px text-[8px] text-[#555]">COUNTER DRAW TIME</div>
+              <div className="font-px text-[8px] text-[#5e4730]">COUNTER DRAW TIME</div>
               <div className="flex flex-wrap gap-1.5">
                 {([10, 15, 20, 30] as const).map((sec) => (
                   <button
@@ -526,10 +520,10 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                     type="button"
                     disabled={!isHost}
                     onClick={() => onUpdateSettings({ counterTimeSec: sec })}
-                    className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#111] cursor-pointer disabled:cursor-default ${
+                    className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
                       settings.counterTimeSec === sec
-                        ? 'bg-[#111] text-white'
-                        : 'bg-white text-[#111] disabled:opacity-60'
+                        ? 'bg-[#201710] text-[#f4d18b]'
+                        : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
                     }`}
                   >
                     {sec}s
@@ -540,7 +534,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
 
             {/* Reaction Window */}
             <div className="space-y-1.5">
-              <div className="font-px text-[8px] text-[#555]">REACTION WINDOW</div>
+              <div className="font-px text-[8px] text-[#5e4730]">REACTION WINDOW</div>
               <div className="flex gap-1.5">
                 {([10, 15, 20] as const).map((sec) => (
                   <button
@@ -548,10 +542,10 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                     type="button"
                     disabled={!isHost}
                     onClick={() => onUpdateSettings({ reactionWindowSec: sec })}
-                    className={`flex-1 font-px text-[8px] py-1.5 px-2 border-2 border-[#111] cursor-pointer disabled:cursor-default ${
+                    className={`flex-1 font-px text-[8px] py-1.5 px-2 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
                       settings.reactionWindowSec === sec
-                        ? 'bg-[#111] text-white'
-                        : 'bg-white text-[#111] disabled:opacity-60'
+                        ? 'bg-[#201710] text-[#f4d18b]'
+                        : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
                     }`}
                   >
                     {sec}s
@@ -562,7 +556,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
 
             {/* Quick Stamps Mode */}
             <div className="space-y-1.5 sm:col-span-2">
-              <div className="font-px text-[8px] text-[#555]">QUICK STAMPS</div>
+              <div className="font-px text-[8px] text-[#5e4730]">QUICK STAMPS</div>
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
@@ -576,10 +570,10 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                     type="button"
                     disabled={!isHost}
                     onClick={() => onUpdateSettings({ stampMode: opt.value })}
-                    className={`font-px text-[7.5px] px-2.5 py-1.5 border-2 border-[#111] cursor-pointer disabled:cursor-default ${
+                    className={`font-px text-[7.5px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
                       (settings.stampMode ?? 'stamp') === opt.value
-                        ? 'bg-[#111] text-white'
-                        : 'bg-white text-[#111] disabled:opacity-60'
+                        ? 'bg-[#201710] text-[#f4d18b]'
+                        : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
                     }`}
                   >
                     {opt.label}

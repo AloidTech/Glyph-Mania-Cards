@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { retroAudio } from '../engine/audio';
 import { ELEMENT_VISUALS } from '../engine/sigilRegistry';
 import type { ElementId } from '../engine/types';
@@ -8,6 +8,7 @@ import {
   PhenoPreviewCard,
   type PhenoFlashData,
 } from './PhenoFlashOverlay';
+import { PIXEL_CARD_CLIP_PATH, PixelCardRingOverlay } from './PixelCardFrame';
 import { WizardSprite } from './PixelIcons';
 
 interface FluidMote {
@@ -952,10 +953,41 @@ type SceneStage =
   | 'zoom-in'
   | 'preview-ready';
 
-const DEFAULT_UNLOCK_DELAY_SEC = 4;
-const DEFAULT_AUTO_SKIP_SEC = 10;
+const DEFAULT_UNLOCK_DELAY_SEC = 1.5;
+const DEFAULT_AUTO_SKIP_SEC = 5;
 const SWIPE_FLING_MS = 280;
 const TABLETOP_SCALE = 0.91;
+
+interface RandomSlamPose {
+  dir: 1 | -1;
+  entryX: number;
+  entryY: number;
+  entryZ: number;
+  entryRotX: number;
+  entryRotY: number;
+  entryRotZ: number;
+  liftX: number;
+  liftY: number;
+  liftZ: number;
+  liftRotX: number;
+  liftRotY: number;
+  liftRotZ: number;
+  apexX: number;
+  apexY: number;
+  apexZ: number;
+  apexRotX: number;
+  apexRotY: number;
+  apexRotZ: number;
+  impactRotX: number;
+  impactRotY: number;
+  impactRotZ: number;
+  restRotZ: number;
+  camLiftRotX: number;
+  camLiftRotY: number;
+  camLiftRotZ: number;
+  camImpactRotY: number;
+  camImpactRotZ: number;
+}
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
@@ -996,9 +1028,46 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const autoSkipTotalSec = Math.max(lockTotalSec, autoSkipSec);
 
   const [stage, setStage] = useState<SceneStage>('entry');
+  const [hasLanded, setHasLanded] = useState<boolean>(Boolean(data?.skipToPreview));
   const [impactShakeKey, setImpactShakeKey] = useState(0);
   const [showImpactBurst, setShowImpactBurst] = useState(false);
   const [morphStarted, setMorphStarted] = useState(false);
+
+  // Fresh random 3D raise & slam tilt angles for every single played card
+  const slamPose: RandomSlamPose = useMemo(() => {
+    const dir: 1 | -1 = Math.random() < 0.5 ? -1 : 1;
+    const rand = (min: number, max: number) => min + Math.random() * (max - min);
+    return {
+      dir,
+      entryX: dir * rand(22, 46),
+      entryY: rand(38, 60),
+      entryZ: rand(180, 204),
+      entryRotX: -rand(19, 31),
+      entryRotY: -dir * rand(14, 30),
+      entryRotZ: dir * rand(8, 22),
+      liftX: dir * rand(6, 18),
+      liftY: -rand(78, 108),
+      liftZ: rand(174, 200),
+      liftRotX: -rand(11, 22),
+      liftRotY: -dir * rand(7, 19),
+      liftRotZ: dir * rand(6, 20),
+      apexX: dir * rand(2, 10),
+      apexY: -rand(86, 112),
+      apexZ: rand(182, 206),
+      apexRotX: -rand(7, 15),
+      apexRotY: -dir * rand(3, 12),
+      apexRotZ: dir * rand(4, 15),
+      impactRotX: (Math.random() - 0.5) * 8,
+      impactRotY: -dir * rand(1.5, 5.5),
+      impactRotZ: dir * rand(2.5, 9.5),
+      restRotZ: dir * rand(0.5, 2.0),
+      camLiftRotX: rand(47, 56),
+      camLiftRotY: -dir * rand(18, 29),
+      camLiftRotZ: dir * rand(8, 16),
+      camImpactRotY: -dir * rand(8, 15),
+      camImpactRotZ: dir * rand(3.5, 8.5),
+    };
+  }, [data?.id]);
   const [leaving, setLeaving] = useState(false);
   const [launchVec, setLaunchVec] = useState<{ x: number; y: number; ux: number; uy: number }>({
     x: 0,
@@ -1116,6 +1185,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     if (!data) {
       dismissedRef.current = false;
       setLeaving(false);
+      setHasLanded(false);
       setShowImpactBurst(false);
       setMorphStarted(false);
       setStage('entry');
@@ -1124,6 +1194,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
 
     dismissedRef.current = false;
     setLeaving(false);
+    setHasLanded(Boolean(data.skipToPreview));
     setShowImpactBurst(false);
     setMorphStarted(Boolean(data.skipToPreview || data.originFace === 'sealed-back'));
     setLocalRemainingMs(lockTotalSec * 1000);
@@ -1136,6 +1207,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
 
     if ((prefersReducedMotion || data.skipToPreview) && !data.shattered) {
       setMorphStarted(true);
+      setHasLanded(true);
       setStage('preview-ready');
       return;
     }
@@ -1150,12 +1222,13 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     if (prefersReducedMotion && data.shattered) {
       retroAudio.playShatter();
       setMorphStarted(true);
+      setHasLanded(true);
       setStage('shattered');
       schedule(() => onShatterCompleteRef.current?.(), 1900);
       return () => timers.forEach((t) => window.clearTimeout(t));
     }
 
-    // Frame 0: Normal Draft Card enters at steep hand angle
+    // Frame 0: Normal Draft Card enters at randomized steep hand angle
     setStage('entry');
     raf1 = window.requestAnimationFrame(() => {
       raf2 = window.requestAnimationFrame(() => {
@@ -1164,23 +1237,25 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       });
     });
 
-    // While the card is rising aloft, cleanly slide-transition from Normal Card -> Preview Card (from opposite side, no light bar!)
+    // While the card is rising aloft, cleanly slide-transition from Normal Card -> Preview Card
     schedule(() => {
       setMorphStarted(true);
     }, 520);
 
-    // Pause briefly at the elevated apex so the transformed Preview Card has room to breathe before slamming down
+    // Pause briefly at the elevated apex before slamming down
     schedule(() => {
       setStage('morph-hold');
     }, 1020);
 
-    // Slam the already-transformed Preview Card powerfully onto the Card Stand
+    // Slam the Preview Card powerfully onto the Card Stand
     schedule(() => {
       setStage('slam-impact');
     }, 1520);
 
+    // Exact touch-down moment: ignite card text in its element's color & emit shockwave
     schedule(() => {
       retroAudio.playCardSlam();
+      setHasLanded(true);
       setImpactShakeKey((k) => k + 1);
       setShowImpactBurst(true);
     }, 1900);
@@ -1198,10 +1273,10 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       schedule(() => {
         setShowImpactBurst(false);
         setStage('zoom-in');
-      }, 2520);
+      }, 2180);
       schedule(() => {
         setStage('preview-ready');
-      }, 3360);
+      }, 2680);
     }
 
     return () => {
@@ -1436,33 +1511,41 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
           ? 1
           : clamp(0.16 + (1 - timeProgressPct / 100) * 0.84, 0.16, 1);
 
-  // Dramatic 3D camera turn: steep side angle -> lift -> slam -> zoomed tabletop read
-  let cameraTransform = `rotateX(62deg) rotateY(-32deg) rotateZ(16deg) translate3d(-22px, 42px, -70px) scale(${(
-    0.76 * sceneFitScale
-  ).toFixed(3)})`;
+  // Dramatic 3D camera turn matching the randomized card angle -> lift -> slam -> zoomed tabletop read
+  let cameraTransform = `rotateX(62deg) rotateY(${(-slamPose.dir * 30).toFixed(1)}deg) rotateZ(${(slamPose.dir * 15).toFixed(
+    1,
+  )}deg) translate3d(${(-slamPose.dir * 20).toFixed(1)}px, 42px, -70px) scale(${(0.76 * sceneFitScale).toFixed(3)})`;
   let cameraTransition = 'transform 880ms cubic-bezier(0.22, 1, 0.36, 1)';
 
   if (stage === 'entry') {
     cameraTransition = 'none';
   } else if (stage === 'lift') {
-    cameraTransform = `rotateX(52deg) rotateY(-24deg) rotateZ(12deg) translate3d(-12px, 26px, -42px) scale(${(
-      0.81 * sceneFitScale
-    ).toFixed(3)})`;
+    cameraTransform = `rotateX(${slamPose.camLiftRotX.toFixed(1)}deg) rotateY(${slamPose.camLiftRotY.toFixed(
+      1,
+    )}deg) rotateZ(${slamPose.camLiftRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 12).toFixed(
+      1,
+    )}px, 26px, -42px) scale(${(0.81 * sceneFitScale).toFixed(3)})`;
     cameraTransition = 'transform 960ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'morph-hold') {
-    cameraTransform = `rotateX(46deg) rotateY(-18deg) rotateZ(9deg) translate3d(-8px, 20px, -30px) scale(${(
-      0.84 * sceneFitScale
-    ).toFixed(3)})`;
+    cameraTransform = `rotateX(${(slamPose.camLiftRotX - 5).toFixed(1)}deg) rotateY(${(
+      slamPose.camLiftRotY * 0.75
+    ).toFixed(1)}deg) rotateZ(${(slamPose.camLiftRotZ * 0.75).toFixed(1)}deg) translate3d(${(
+      -slamPose.dir * 8
+    ).toFixed(1)}px, 20px, -30px) scale(${(0.84 * sceneFitScale).toFixed(3)})`;
     cameraTransition = 'transform 520ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'slam-impact') {
-    cameraTransform = `rotateX(36deg) rotateY(-11deg) rotateZ(5.5deg) translate3d(-5px, 14px, -18px) scale(${(
-      0.85 * sceneFitScale
-    ).toFixed(3)})`;
-    cameraTransition = 'transform 440ms cubic-bezier(0.22, 1, 0.36, 1)';
+    cameraTransform = `rotateX(36deg) rotateY(${slamPose.camImpactRotY.toFixed(
+      1,
+    )}deg) rotateZ(${slamPose.camImpactRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 5).toFixed(
+      1,
+    )}px, 14px, -18px) scale(${(0.85 * sceneFitScale).toFixed(3)})`;
+    cameraTransition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'shattered' || stage === 'zoom-in' || stage === 'preview-ready') {
     const restRotX = isMobileLandscape ? 10 : 16;
     const restY = isMobileLandscape ? 6 : 14;
-    cameraTransform = `rotateX(${restRotX}deg) rotateY(-2deg) rotateZ(0.8deg) translate3d(0, ${restY}px, 0px) scale(${effectiveTabletopScale.toFixed(
+    cameraTransform = `rotateX(${restRotX}deg) rotateY(${(-slamPose.dir * 1.8).toFixed(
+      1,
+    )}deg) rotateZ(${(slamPose.dir * 0.8).toFixed(1)}deg) translate3d(0, ${restY}px, 0px) scale(${effectiveTabletopScale.toFixed(
       3,
     )})`;
     cameraTransition =
@@ -1470,33 +1553,49 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
         ? 'transform 760ms cubic-bezier(0.16, 1, 0.3, 1)'
         : stage === 'preview-ready'
           ? 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)'
-          : 'transform 860ms cubic-bezier(0.22, 1, 0.36, 1)';
+          : 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)';
   }
 
-  // Physical card lift -> elevated morph-hold -> slam -> settle -> free 360° swipe drag
-  let cardTransform = `translate3d(-32px, 48px, 190px) rotateX(-24deg) rotateY(${
-    showBackFaceFlip ? 198 : 18
-  }deg) rotateZ(-10deg) scale(1.04)`;
+  // Randomized 3D card raise -> elevated apex -> randomized slam -> settle -> free 360° swipe drag
+  let cardTransform = `translate3d(${slamPose.entryX.toFixed(1)}px, ${slamPose.entryY.toFixed(
+    1,
+  )}px, ${slamPose.entryZ.toFixed(1)}px) rotateX(${slamPose.entryRotX.toFixed(1)}deg) rotateY(${(
+    (showBackFaceFlip ? 180 : 0) + slamPose.entryRotY
+  ).toFixed(1)}deg) rotateZ(${slamPose.entryRotZ.toFixed(1)}deg) scale(1.04)`;
   let cardTransition = 'none';
 
   const dragDist = Math.hypot(dragOffset.x, dragOffset.y);
 
   if (stage === 'lift') {
-    cardTransform =
-      'translate3d(-14px, -90px, 178px) rotateX(-16deg) rotateY(10deg) rotateZ(-6deg) scale(1.05)';
+    cardTransform = `translate3d(${slamPose.liftX.toFixed(1)}px, ${slamPose.liftY.toFixed(
+      1,
+    )}px, ${slamPose.liftZ.toFixed(1)}px) rotateX(${slamPose.liftRotX.toFixed(
+      1,
+    )}deg) rotateY(${slamPose.liftRotY.toFixed(1)}deg) rotateZ(${slamPose.liftRotZ.toFixed(
+      1,
+    )}deg) scale(1.05)`;
     cardTransition = 'transform 940ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'morph-hold') {
-    cardTransform =
-      'translate3d(-6px, -98px, 186px) rotateX(-11deg) rotateY(5deg) rotateZ(-3.5deg) scale(1.07)';
+    cardTransform = `translate3d(${slamPose.apexX.toFixed(1)}px, ${slamPose.apexY.toFixed(
+      1,
+    )}px, ${slamPose.apexZ.toFixed(1)}px) rotateX(${slamPose.apexRotX.toFixed(
+      1,
+    )}deg) rotateY(${slamPose.apexRotY.toFixed(1)}deg) rotateZ(${slamPose.apexRotZ.toFixed(
+      1,
+    )}deg) scale(1.07)`;
     cardTransition = 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'slam-impact' || stage === 'shattered') {
-    cardTransform =
-      'translate3d(0, -10px, 6px) rotateX(0deg) rotateY(0deg) rotateZ(-2.2deg) scale(0.96)';
+    cardTransform = `translate3d(0, -10px, 6px) rotateX(${slamPose.impactRotX.toFixed(
+      1,
+    )}deg) rotateY(${slamPose.impactRotY.toFixed(1)}deg) rotateZ(${slamPose.impactRotZ.toFixed(
+      1,
+    )}deg) scale(0.96)`;
     cardTransition = 'transform 380ms cubic-bezier(0.32, 0, 0.67, 0)';
   } else if (stage === 'zoom-in') {
-    cardTransform =
-      'translate3d(0, -10px, 6px) rotateX(0deg) rotateY(0deg) rotateZ(-0.8deg) scale(1)';
-    cardTransition = 'transform 860ms cubic-bezier(0.22, 1, 0.36, 1)';
+    cardTransform = `translate3d(0, -10px, 6px) rotateX(0deg) rotateY(0deg) rotateZ(${slamPose.restRotZ.toFixed(
+      1,
+    )}deg) scale(1)`;
+    cardTransition = 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'preview-ready') {
     if (leaving) {
       const flingRotX = clamp(-launchVec.uy * 28, -32, 32);
@@ -1521,8 +1620,9 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       )}deg) rotateZ(${tiltZ.toFixed(1)}deg) scale(${dragScale.toFixed(3)})`;
       cardTransition = 'none';
     } else {
-      cardTransform =
-        'translate3d(0px, -10px, 7px) rotateX(0deg) rotateY(0deg) rotateZ(-0.8deg) scale(1)';
+      cardTransform = `translate3d(0px, -10px, 7px) rotateX(0deg) rotateY(0deg) rotateZ(${slamPose.restRotZ.toFixed(
+        1,
+      )}deg) scale(1)`;
       cardTransition = 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)';
     }
   }
@@ -1555,14 +1655,14 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             : 0.44;
 
   const deckBackBg = isStatic
-    ? 'bg-white'
+    ? 'bg-[#fdf8ea]'
     : isCrimsonCaster
-      ? 'bg-[#2b1014]'
-      : 'bg-[#0f1d3a]';
+      ? 'bg-[#2a1412]'
+      : 'bg-[#151e34]';
   const deckHeaderBg = isStatic
-    ? ''
+    ? 'bg-[#201710]'
     : isCrimsonCaster
-      ? 'bg-[#d62828]'
+      ? 'bg-[#b91c1c]'
       : 'bg-[#1d4ed8]';
 
   const casterWaitLabel = (waitingForCasterName || data.casterName || 'Caster').toUpperCase();
@@ -1593,16 +1693,16 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       }`}
       style={{ perspective: '920px', height: 'var(--app-h, 100%)' }}
     >
-      {/* Base Tabletop Backdrop: White Sanctuary Theme for Static Spells, Dark Felt/Wood for Projectile Spells */}
+      {/* Base Tabletop Backdrop: Illuminated Parchment Desk for Static Spells, Candlelit Espresso Velvet for Projectile Spells */}
       <div
         className="pointer-events-none absolute inset-0 transition-opacity duration-200 ease-out"
         style={{
           opacity: leaving ? 0 : 1,
           background: isStatic
-            ? `repeating-linear-gradient(90deg, rgba(15,23,42,0.035) 0px, rgba(15,23,42,0.035) 2px, transparent 2px, transparent 56px), repeating-linear-gradient(0deg, rgba(15,23,42,0.03) 0px, rgba(15,23,42,0.03) 2px, transparent 2px, transparent 56px), radial-gradient(circle at 50% 42%, #ffffff 0%, #f1f5f9 55%, #dce5f1 100%)`
+            ? `repeating-linear-gradient(90deg, rgba(139,114,87,0.08) 0px, rgba(139,114,87,0.08) 2px, transparent 2px, transparent 56px), repeating-linear-gradient(0deg, rgba(139,114,87,0.07) 0px, rgba(139,114,87,0.07) 2px, transparent 2px, transparent 56px), radial-gradient(circle at 50% 42%, #fbf4e4 0%, #efe0c2 56%, #d9c095 100%)`
             : isCrimsonCaster
-              ? 'repeating-linear-gradient(90deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 2px, transparent 2px, transparent 74px), radial-gradient(circle at 50% 44%, #3c1c20 0%, #171316 62%, #09090b 100%)'
-              : 'repeating-linear-gradient(90deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 2px, transparent 2px, transparent 74px), radial-gradient(circle at 50% 44%, #182745 0%, #11131a 62%, #09090b 100%)',
+              ? 'repeating-linear-gradient(90deg, rgba(244,209,139,0.025) 0px, rgba(244,209,139,0.025) 2px, transparent 2px, transparent 74px), radial-gradient(circle at 50% 44%, #361b17 0%, #1d120d 62%, #0d0805 100%)'
+              : 'repeating-linear-gradient(90deg, rgba(244,209,139,0.025) 0px, rgba(244,209,139,0.025) 2px, transparent 2px, transparent 74px), radial-gradient(circle at 50% 44%, #172034 0%, #14100c 62%, #0d0805 100%)',
         }}
       />
 
@@ -1626,7 +1726,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
           {/* Ultra-thin top-edge progress filament */}
           <div
             className={`w-full h-[2.5px] transition-opacity duration-500 ${
-              isStatic ? 'bg-[#0f172a]/10' : 'bg-white/10'
+              isStatic ? 'bg-[#8b7257]/20' : 'bg-[#fbf4e4]/12'
             }`}
             style={{ opacity: isUnlocked ? 0.55 : 0.85 }}
           >
@@ -1637,9 +1737,9 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                 background: isUnlocked
                   ? isStatic
                     ? vis.primaryColor
-                    : '#86efac'
+                    : '#f4d18b'
                   : `linear-gradient(90deg, ${vis.primaryColor}, ${vis.secondaryColor})`,
-                boxShadow: `0 0 8px ${isUnlocked ? '#86efac' : vis.secondaryColor}`,
+                boxShadow: `0 0 8px ${isUnlocked ? '#f4d18b' : vis.secondaryColor}`,
               }}
             />
           </div>
@@ -1647,11 +1747,11 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
           {/* Whisper-quiet minimal timer readout */}
           <div
             className={`mt-1.5 mland:mt-1 flex items-center gap-1.5 transition-opacity duration-300 ${
-              isStatic ? 'text-[#111]/55' : 'text-white/55'
+              isStatic ? 'text-[#1f150d]/65' : 'text-[#fbf4e4]/65'
             }`}
             style={{
-              opacity: isUnlocked ? 0.62 : 0.72,
-              textShadow: isStatic ? '0 1px 2px rgba(255,255,255,0.85)' : '0 1px 4px rgba(0,0,0,0.8)',
+              opacity: isUnlocked ? 0.65 : 0.75,
+              textShadow: isStatic ? '0 1px 2px rgba(251,244,228,0.85)' : '0 1px 4px rgba(13,8,5,0.85)',
             }}
           >
             <span
@@ -1697,30 +1797,30 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
               borderColor: isStatic
                 ? vis.primaryColor
                 : isCrimsonCaster
-                  ? '#d62828'
+                  ? '#b91c1c'
                   : '#1d4ed8',
               background: isStatic
-                ? 'linear-gradient(180deg, #ffffff 0%, #f8fafc 58%, #e2e8f0 100%)'
+                ? 'linear-gradient(180deg, #fdf8ea 0%, #efe0c2 62%, #e5d2af 100%)'
                 : isCrimsonCaster
-                  ? 'linear-gradient(180deg, #2d181a 0%, #181416 100%)'
-                  : 'linear-gradient(180deg, #162238 0%, #12151e 100%)',
+                  ? 'linear-gradient(180deg, #2b1812 0%, #18100b 100%)'
+                  : 'linear-gradient(180deg, #161e2f 0%, #12100d 100%)',
               boxShadow: isUnlocked
-                ? `0 0 0 4px #09090b, 0 12px 0 #09090b, 0 0 28px ${vis.secondaryColor}`
-                : '0 0 0 4px #09090b, 0 12px 0 #09090b',
+                ? `0 0 0 4px #0d0805, 0 12px 0 #0d0805, 0 0 28px ${vis.secondaryColor}`
+                : '0 0 0 4px #0d0805, 0 12px 0 #0d0805',
             }}
           >
             <div
               className="pointer-events-none absolute inset-3 rounded-[14px] border-2 border-dashed"
               style={{
                 borderColor: isStatic
-                  ? `color-mix(in srgb, ${vis.primaryColor} 40%, #cbd5e1)`
-                  : 'rgba(255,255,255,0.2)',
+                  ? `color-mix(in srgb, ${vis.primaryColor} 38%, #8b7257)`
+                  : 'rgba(244,209,139,0.28)',
               }}
             />
             <div
               className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 font-px text-[7px] tracking-widest whitespace-nowrap"
               style={{
-                color: isStatic ? vis.primaryColor : 'rgba(255,255,255,0.42)',
+                color: isStatic ? vis.primaryColor : 'rgba(244,209,139,0.58)',
               }}
             >
               {isStatic
@@ -1738,7 +1838,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                 <div
                   aria-hidden="true"
                   className={`pointer-events-none absolute top-7 left-1/2 -translate-x-1/2 font-px text-[10px] animate-pulse ${
-                    isStatic ? 'text-[#111]/60' : 'text-white/55'
+                    isStatic ? 'text-[#5a422d]/65' : 'text-[#f4d18b]/60'
                   }`}
                 >
                   ▲
@@ -1746,7 +1846,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                 <div
                   aria-hidden="true"
                   className={`pointer-events-none absolute bottom-12 left-1/2 -translate-x-1/2 font-px text-[10px] animate-pulse ${
-                    isStatic ? 'text-[#111]/60' : 'text-white/55'
+                    isStatic ? 'text-[#5a422d]/65' : 'text-[#f4d18b]/60'
                   }`}
                 >
                   ▼
@@ -1754,7 +1854,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                 <div
                   aria-hidden="true"
                   className={`pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-px text-[10px] animate-pulse ${
-                    isStatic ? 'text-[#111]/60' : 'text-white/55'
+                    isStatic ? 'text-[#5a422d]/65' : 'text-[#f4d18b]/60'
                   }`}
                 >
                   ◄
@@ -1762,7 +1862,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                 <div
                   aria-hidden="true"
                   className={`pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-px text-[10px] animate-pulse ${
-                    isStatic ? 'text-[#111]/60' : 'text-white/55'
+                    isStatic ? 'text-[#5a422d]/65' : 'text-[#f4d18b]/60'
                   }`}
                 >
                   ►
@@ -1778,7 +1878,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
               {isUnlocked && (
                 <div
                   className="h-[3px] w-24 rounded-full animate-pulse"
-                  style={{ backgroundColor: isStatic ? vis.primaryColor : '#86efac' }}
+                  style={{ backgroundColor: isStatic ? vis.primaryColor : '#f4d18b' }}
                 />
               )}
               <div
@@ -1790,7 +1890,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                       : vis.primaryColor
                     : leaving || isUnlocked
                       ? '#86efac'
-                      : '#fde047',
+                      : '#f4d18b',
                 }}
               >
                 {statusLabel}
@@ -1809,28 +1909,28 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             {[0, 1, 2, 3].map((layer) => (
               <div
                 key={layer}
-                className={`absolute top-0 left-0 w-[112px] h-[158px] border-[3px] border-[#111] overflow-hidden ${deckBackBg}`}
+                className={`absolute top-0 left-0 w-[112px] h-[158px] border-[3px] border-[#120b06] overflow-hidden ${deckBackBg}`}
                 style={{
                   transform: `translate(${-layer * 3}px, ${-layer * 4}px)`,
-                  boxShadow: layer === 0 ? '6px 8px 0 #09090b' : undefined,
+                  boxShadow: layer === 0 ? '6px 8px 0 #0d0805' : undefined,
                 }}
               >
                 <div
-                  className={`h-5 w-full border-b-2 border-[#111] ${deckHeaderBg}`}
+                  className={`h-5 w-full border-b-2 border-[#120b06] ${deckHeaderBg}`}
                   style={isStatic ? { backgroundColor: vis.primaryColor } : undefined}
                 />
                 {layer === 3 && (
                   <div className="p-2 h-[calc(100%-20px)] flex flex-col items-center justify-center gap-1.5">
                     <div
                       className={`w-10 h-10 border-2 flex items-center justify-center ${
-                        isStatic ? 'border-[#111] bg-[#f8fafc]' : 'border-white/80 bg-[#111]'
+                        isStatic ? 'border-[#8b7257] bg-[#faf3e2]' : 'border-[#c6984b] bg-[#201710]'
                       }`}
                     >
                       <WizardSprite playerIndex={data.casterSeat ?? 0} className="w-7 h-9" />
                     </div>
                     <div
                       className={`font-px text-[6px] text-center leading-tight ${
-                        isStatic ? 'text-[#111]' : 'text-white/85'
+                        isStatic ? 'text-[#1f150d]' : 'text-[#f4d18b]'
                       }`}
                     >
                       {isStatic ? (
@@ -1860,7 +1960,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             className="pointer-events-none absolute -inset-2 rounded-[14px]"
             style={{
               background:
-                'radial-gradient(ellipse at center, rgba(0,0,0,0.78) 0%, rgba(0,0,0,0.36) 55%, transparent 78%)',
+                'radial-gradient(ellipse at center, rgba(13,8,5,0.78) 0%, rgba(13,8,5,0.36) 55%, transparent 78%)',
               transform: shadowTransform,
               opacity: shadowOpacity,
               transition: isDragging
@@ -1880,8 +1980,8 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                 className="animate-table-shockwave-ring pointer-events-none absolute -inset-4 border-[5px]"
                 style={{
                   transform: 'translateZ(-4px)',
-                  borderColor: isStatic ? accentColor : '#ffffff',
-                  boxShadow: `0 0 0 3px ${isStatic ? '#111111' : accentColor}`,
+                  borderColor: isStatic ? accentColor : '#fbf4e4',
+                  boxShadow: `0 0 0 3px ${isStatic ? '#1f150d' : accentColor}`,
                 }}
               />
               <svg
@@ -1901,10 +2001,10 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                       isStatic
                         ? idx % 2 === 0
                           ? accentColor
-                          : '#111111'
+                          : '#1f150d'
                         : idx % 3 === 0
                           ? accentColor
-                          : '#ffffff'
+                          : '#fbf4e4'
                     }
                     strokeWidth={ray.width}
                     strokeLinecap="square"
@@ -1933,6 +2033,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
               <PhenoPreviewCard
                 data={data}
                 tabletopMode
+                elementLit={hasLanded}
                 showFooter={false}
                 showProgressBar={false}
                 style={{ opacity: stage === 'shattered' || showNormalDraftOverlay ? 0 : 1 }}
@@ -1948,6 +2049,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                     <NormalDraftCardFace
                       data={data}
                       tabletopMode
+                      elementLit={false}
                       className="h-full"
                     />
                   </div>
@@ -1967,6 +2069,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                     <PhenoPreviewCard
                       data={data}
                       tabletopMode
+                      elementLit={hasLanded}
                       showFooter={false}
                       showProgressBar={false}
                     />
@@ -1987,6 +2090,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                     <PhenoPreviewCard
                       data={data}
                       tabletopMode
+                      elementLit={hasLanded}
                       showFooter={false}
                       showProgressBar={false}
                     />
@@ -1999,37 +2103,48 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             {isSealedBack && (
               <div
                 aria-hidden="true"
-                className={`pointer-events-none absolute inset-0 flex flex-col border-[4px] overflow-hidden ${
-                  isStatic ? 'border-[#111] bg-white text-[#111]' : `border-white ${deckBackBg} text-white`
+                className={`pointer-events-none absolute inset-0 p-[3px] flex flex-col overflow-hidden ${
+                  isStatic
+                    ? 'bg-[#fdf8ea] text-[#1f150d]'
+                    : `${deckBackBg} text-[#fbf4e4]`
                 }`}
                 style={{
+                  clipPath: PIXEL_CARD_CLIP_PATH,
                   backfaceVisibility: 'hidden',
                   WebkitBackfaceVisibility: 'hidden',
                   transform: 'rotateY(180deg)',
                 }}
               >
+                <PixelCardRingOverlay
+                  outerColor="#120b06"
+                  midColor={isStatic ? '#c6984b' : isCrimsonCaster ? '#b91c1c' : '#2563eb'}
+                  innerColor={isStatic ? '#6c5136' : isCrimsonCaster ? '#5c1814' : '#172554'}
+                  pipColor="#f4d18b"
+                />
                 <div
-                  className={`px-3 py-2.5 flex items-center justify-between border-b-[3px] border-[#111] ${deckHeaderBg}`}
-                  style={isStatic ? { backgroundColor: vis.primaryColor, color: '#ffffff' } : undefined}
+                  className={`relative z-10 px-3 py-2.5 flex items-center justify-between border-b-[2px] border-[#120b06] ${deckHeaderBg}`}
+                  style={isStatic ? { backgroundColor: vis.primaryColor, color: '#fbf4e4' } : undefined}
                 >
-                  <span className="font-px text-[8.5px] text-white truncate">
+                  <span className="font-px text-[8.5px] text-[#fbf4e4] truncate">
                     {data.casterName}&apos;s CARD
                   </span>
-                  <span className="font-px text-[7.5px] text-white/90">
+                  <span className="font-px text-[7.5px] text-[#f4d18b]">
                     {data.isCounter ? 'COUNTER' : isStatic ? 'STATIC' : 'SEALED'}
                   </span>
                 </div>
-                <div className="flex-1 flex flex-col items-center justify-center gap-3 p-4">
+                <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-3 p-4">
                   <div
                     className={`w-16 h-16 border-[3px] flex items-center justify-center ${
-                      isStatic ? 'border-[#111] bg-[#f8fafc]' : `border-white ${deckHeaderBg}`
+                      isStatic
+                        ? 'border-[#8b7257] bg-[#faf3e2]'
+                        : `border-[#c6984b] ${deckHeaderBg}`
                     }`}
                   >
                     <WizardSprite playerIndex={data.casterSeat ?? 0} className="w-10 h-14" />
                   </div>
                   <div
                     className={`font-px text-[11px] tracking-wider ${
-                      isStatic ? 'text-[#111]' : 'text-white'
+                      isStatic ? 'text-[#1f150d]' : 'text-[#f4d18b]'
                     }`}
                   >
                     GLYPH MANIA

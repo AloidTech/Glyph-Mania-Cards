@@ -595,7 +595,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
     renderer.toneMappingExposure = 1.02;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setClearColor('#d6ebfa', 1);
+    renderer.setClearColor('#3d281e', 1);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';

@@ -5,6 +5,7 @@ import {
   getStabilityCrackMeta,
 } from '../engine/sigilRegistry';
 import type { ElementId, FormKey, MovementMode, Stroke } from '../engine/types';
+import { PIXEL_CARD_CLIP_PATH, PixelCardRingOverlay } from './PixelCardFrame';
 import {
   ElementPixelIcon,
   ProjectileModeIcon,
@@ -117,11 +118,11 @@ export function drawInvertedGlyphStrokes(
   traceAll();
   ctx.restore();
 
-  // Crisp primary glyph stroke (dark ink on pure white Stationary cards, white on dark Projectile cards)
+  // Crisp primary glyph stroke (espresso ink on vellum Stationary cards, warm ivory on dark Projectile cards)
   ctx.save();
   ctx.globalAlpha = 1;
-  ctx.strokeStyle = lightSurface ? '#111111' : '#ffffff';
-  ctx.fillStyle = lightSurface ? '#111111' : '#ffffff';
+  ctx.strokeStyle = lightSurface ? '#1f150d' : '#fbf4e4';
+  ctx.fillStyle = lightSurface ? '#1f150d' : '#fbf4e4';
   ctx.lineWidth = baseWidth;
   traceAll();
   ctx.restore();
@@ -131,12 +132,51 @@ export function drawInvertedGlyphStrokes(
  * Normal Drafting Card Face used as the starting visual before morphing into PhenoPreviewCard
  * when a player slams a card onto the duel tabletop.
  */
+const ELEMENT_LANDED_TEXT: Record<
+  ElementId,
+  { lightColor: string; lightSub: string; lightGlow: string; darkColor: string; darkSub: string; darkGlow: string }
+> = {
+  FIRE: {
+    lightColor: '#b91c1c',
+    lightSub: '#9a3412',
+    lightGlow: '0 0 10px rgba(249,115,22,0.75), 0 0 22px rgba(220,38,38,0.48), 1.5px 1.5px 0 rgba(254,215,170,0.9)',
+    darkColor: '#fdba74',
+    darkSub: '#fb923c',
+    darkGlow: '0 0 12px rgba(249,115,22,0.96), 0 0 26px rgba(220,38,38,0.82), 2px 2px 0 #7c2d12',
+  },
+  WATER: {
+    lightColor: '#1d4ed8',
+    lightSub: '#0369a1',
+    lightGlow: '0 0 10px rgba(59,130,246,0.74), 0 0 22px rgba(14,165,233,0.48), 1.5px 1.5px 0 rgba(191,219,254,0.9)',
+    darkColor: '#93c5fd',
+    darkSub: '#60a5fa',
+    darkGlow: '0 0 12px rgba(56,189,248,0.96), 0 0 26px rgba(29,78,216,0.82), 2px 2px 0 #1e3a8a',
+  },
+  EARTH: {
+    lightColor: '#854d0e',
+    lightSub: '#713f12',
+    lightGlow: '0 0 10px rgba(234,179,8,0.74), 0 0 22px rgba(161,98,7,0.48), 1.5px 1.5px 0 rgba(254,240,138,0.9)',
+    darkColor: '#fde047',
+    darkSub: '#facc15',
+    darkGlow: '0 0 12px rgba(234,179,8,0.94), 0 0 26px rgba(161,98,7,0.78), 2px 2px 0 #451a03',
+  },
+  AIR: {
+    lightColor: '#0f766e',
+    lightSub: '#115e59',
+    lightGlow: '0 0 10px rgba(20,184,166,0.74), 0 0 22px rgba(15,118,110,0.48), 1.5px 1.5px 0 rgba(204,251,241,0.9)',
+    darkColor: '#99f6e4',
+    darkSub: '#5eead4',
+    darkGlow: '0 0 12px rgba(45,212,191,0.94), 0 0 26px rgba(15,118,110,0.78), 2px 2px 0 #134e4a',
+  },
+};
+
 export const NormalDraftCardFace: React.FC<{
   data: PhenoFlashData;
   tabletopMode?: boolean;
+  elementLit?: boolean;
   className?: string;
   style?: React.CSSProperties;
-}> = ({ data, tabletopMode = false, className = '', style }) => {
+}> = ({ data, tabletopMode = false, elementLit = true, className = '', style }) => {
   const glyphCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const isWall = data.isWall || data.mode === 'STATIONARY';
   const isCrimsonCaster = (data.casterSeat ?? 0) === 0;
@@ -163,8 +203,8 @@ export const NormalDraftCardFace: React.FC<{
     const baseWidth = Math.max(2.2, side * 0.017);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#111111';
-    ctx.fillStyle = '#111111';
+    ctx.strokeStyle = '#1f150d';
+    ctx.fillStyle = '#1f150d';
     ctx.lineWidth = baseWidth;
     for (const stroke of data.strokes) {
       const pts = stroke.points.map((q) => ({ x: q.x * side, y: q.y * side }));
@@ -191,26 +231,34 @@ export const NormalDraftCardFace: React.FC<{
     }
   }, [data.id, data.strokes]);
 
+  const draftRing = isWall
+    ? { outer: '#120b06', mid: '#c6984b', inner: '#6c5136', pip: '#f4d18b' }
+    : isCrimsonCaster
+      ? { outer: '#120b06', mid: '#b91c1c', inner: '#5c1814', pip: '#f4d18b' }
+      : { outer: '#120b06', mid: '#2563eb', inner: '#172554', pip: '#f4d18b' };
+
   return (
     <div
       className={`relative ${
         tabletopMode ? 'w-[336px]' : 'w-[min(90vw,356px)]'
-      } flex flex-col border-[4px] overflow-hidden select-none ${
+      } flex flex-col p-[3px] overflow-hidden select-none ${
         isWall
-          ? 'border-[#111] bg-white text-[#111]'
+          ? 'bg-[#fdf8ea] text-[#1f150d]'
           : isCrimsonCaster
-            ? 'border-[#991b1b] bg-[#fff5f5] text-[#111]'
-            : 'border-[#1e3a8a] bg-[#eff6ff] text-[#111]'
+            ? 'bg-[#f8ece4] text-[#1f150d]'
+            : 'bg-[#ebeef4] text-[#1f150d]'
       } ${className}`}
       style={{
-        boxShadow: isWall
-          ? '0 0 0 3px #111, 0 5px 0 #d4d4d8, 0 8px 0 #09090b'
-          : isCrimsonCaster
-            ? '0 0 0 3px #111, 0 5px 0 #991b1b, 0 8px 0 #09090b'
-            : '0 0 0 3px #111, 0 5px 0 #1e3a8a, 0 8px 0 #09090b',
+        clipPath: PIXEL_CARD_CLIP_PATH,
         ...style,
       }}
     >
+      <PixelCardRingOverlay
+        outerColor={draftRing.outer}
+        midColor={draftRing.mid}
+        innerColor={draftRing.inner}
+        pipColor={draftRing.pip}
+      />
       <StabilityCrackOverlay
         stabilityPercent={data.requiredStability}
         variant="card"
@@ -220,12 +268,14 @@ export const NormalDraftCardFace: React.FC<{
 
       {/* Normal Drafting Card Header */}
       <div
-        className={`relative z-10 border-b-[3px] px-3 py-2 flex items-center justify-between gap-2 shrink-0 ${
-          isWall
-            ? 'border-[#111] bg-white text-[#111]'
-            : isCrimsonCaster
-              ? 'border-[#7f1d1d] bg-[#d62828] text-white'
-              : 'border-[#1e3a8a] bg-[#1d4ed8] text-white'
+        className={`relative z-10 border-b-[3px] px-3.5 pt-2.5 pb-2 flex items-center justify-between gap-2 shrink-0 ${
+          !elementLit
+            ? 'border-[#8b7257] bg-[#efe0c2] text-[#0a0704]'
+            : isWall
+              ? 'border-[#8b7257] bg-[#201710] text-[#f4d18b]'
+              : isCrimsonCaster
+                ? 'border-[#7f1d1d] bg-[#b91c1c] text-[#fbf4e4]'
+                : 'border-[#1e3a8a] bg-[#1d4ed8] text-[#fbf4e4]'
         }`}
       >
         <span className="font-px text-[9px] truncate">
@@ -237,15 +287,15 @@ export const NormalDraftCardFace: React.FC<{
         </span>
       </div>
 
-      {/* Normal White Drawing Pad */}
+      {/* Normal Vellum Drawing Pad */}
       <div className="relative z-10 p-3 pb-2 shrink-0">
         <div
           className={`relative mx-auto ${
             tabletopMode
               ? 'w-[228px] h-[228px]'
               : 'w-[min(76vw,264px,31dvh)] h-[min(76vw,264px,31dvh)]'
-          } border-[3px] bg-white overflow-hidden ${
-            isWall ? 'border-[#111]' : isCrimsonCaster ? 'border-[#7f1d1d]' : 'border-[#1e3a8a]'
+          } border-[3px] bg-[#faf3e2] overflow-hidden ${
+            isWall ? 'border-[#1f150d]' : isCrimsonCaster ? 'border-[#7f1d1d]' : 'border-[#1e3a8a]'
           }`}
         >
           <svg
@@ -254,7 +304,7 @@ export const NormalDraftCardFace: React.FC<{
             fill="none"
             aria-hidden="true"
           >
-            <g stroke="rgba(17,17,17,0.16)" strokeWidth="1.2">
+            <g stroke="rgba(108,81,54,0.2)" strokeWidth="1.2">
               <rect x="36" y="36" width="28" height="28" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
               <rect x="46" y="6" width="8" height="8" vectorEffect="non-scaling-stroke" />
               <rect x="86" y="46" width="8" height="8" vectorEffect="non-scaling-stroke" />
@@ -276,39 +326,41 @@ export const NormalDraftCardFace: React.FC<{
       <div className="relative z-10 px-3 pb-3 shrink-0">
         <div
           className={`border-[2.5px] overflow-hidden ${
-            isWall ? 'border-[#111]' : isCrimsonCaster ? 'border-[#7f1d1d]' : 'border-[#1e3a8a]'
+            isWall ? 'border-[#1f150d]' : isCrimsonCaster ? 'border-[#7f1d1d]' : 'border-[#1e3a8a]'
           }`}
         >
           <div
             className={`px-2.5 py-1.5 flex items-center justify-between gap-2 border-b-[2px] ${
-              isWall
-                ? 'border-[#111] bg-[#111] text-white'
-                : isCrimsonCaster
-                  ? 'border-[#7f1d1d] bg-[#991b1b] text-white'
-                  : 'border-[#1e3a8a] bg-[#1d4ed8] text-white'
+              !elementLit
+                ? 'border-[#8b7257] bg-[#efe0c2] text-[#0a0704]'
+                : isWall
+                  ? 'border-[#8b7257] bg-[#201710] text-[#f4d18b]'
+                  : isCrimsonCaster
+                    ? 'border-[#7f1d1d] bg-[#7f1d1d] text-[#fbf4e4]'
+                    : 'border-[#1e3a8a] bg-[#1d4ed8] text-[#fbf4e4]'
             }`}
           >
             <span className="flex items-center gap-1.5 font-px text-[8px] tracking-wider">
-              {isWall ? <StationaryModeIcon className="w-4 h-4 bg-white p-0.5" /> : <ProjectileModeIcon className="w-4 h-4 bg-white p-0.5" />}
+              {isWall ? <StationaryModeIcon className="w-4 h-4 bg-[#faf3e2] p-0.5" /> : <ProjectileModeIcon className="w-4 h-4 bg-[#faf3e2] p-0.5" />}
               <span>{isWall ? 'STATIONARY' : 'PROJECTILE'}</span>
             </span>
             <span className="font-px text-[7px] opacity-85">CASTING…</span>
           </div>
-          <div className="px-2.5 py-2 flex items-center justify-between gap-2 bg-white">
+          <div className="px-2.5 py-2 flex items-center justify-between gap-2 bg-[#faf3e2]">
             <div className="flex items-start gap-3">
               <div className="flex flex-col">
-                <span className="text-[12.5px] leading-none text-[#52525b]">1st Form</span>
-                <span className="font-px text-[8.5px] mt-1 text-[#111]">{stage1Label}</span>
+                <span className={`text-[12.5px] leading-none ${!elementLit ? 'text-[#0a0704]' : 'text-[#5a422d]'}`}>1st Form</span>
+                <span className={`font-px text-[8.5px] mt-1 ${!elementLit ? 'text-[#0a0704]' : 'text-[#1f150d]'}`}>{stage1Label}</span>
               </div>
               <div className="flex flex-col">
-                <span className="text-[12.5px] leading-none text-[#52525b]">2nd Form</span>
-                <span className="font-px text-[8.5px] mt-1 text-[#111]">{stage2Label ?? '—'}</span>
+                <span className={`text-[12.5px] leading-none ${!elementLit ? 'text-[#0a0704]' : 'text-[#5a422d]'}`}>2nd Form</span>
+                <span className={`font-px text-[8.5px] mt-1 ${!elementLit ? 'text-[#0a0704]' : 'text-[#1f150d]'}`}>{stage2Label ?? '—'}</span>
               </div>
             </div>
             <div className="text-right leading-tight">
-              <div className="font-px text-[8.5px] text-[#15803d]">SOLID</div>
-              <div className="text-[13.5px] text-[#444] tabular-nums">
-                <strong style={{ color: crackMeta.color }}>{data.requiredStability}%</strong>
+              <div className={`font-px text-[8.5px] ${!elementLit ? 'text-[#0a0704]' : 'text-[#15803d]'}`}>SOLID</div>
+              <div className={`text-[13.5px] tabular-nums ${!elementLit ? 'text-[#0a0704]' : 'text-[#5a422d]'}`}>
+                <strong style={!elementLit ? { color: '#0a0704' } : { color: crackMeta.color }}>{data.requiredStability}%</strong>
               </div>
             </div>
           </div>
@@ -321,6 +373,8 @@ export const NormalDraftCardFace: React.FC<{
 export interface PhenoPreviewCardProps {
   data: PhenoFlashData;
   tabletopMode?: boolean;
+  /** False while card is airborne before tabletop slam impact; true once landed so text ignites into the element's color & glow. */
+  elementLit?: boolean;
   showFooter?: boolean;
   footerContent?: React.ReactNode;
   showProgressBar?: boolean;
@@ -345,6 +399,7 @@ export interface PhenoPreviewCardProps {
 export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
   data,
   tabletopMode = false,
+  elementLit = true,
   showFooter = false,
   footerContent,
   showProgressBar = false,
@@ -362,6 +417,15 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
   const glyphCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const isWall = data.isWall || data.mode === 'STATIONARY';
+  const elText = ELEMENT_LANDED_TEXT[data.element];
+  const elHeroColor = isWall ? elText.lightColor : elText.darkColor;
+  const elSubColor = isWall ? elText.lightSub : elText.darkSub;
+  const elHeroGlow = isWall ? elText.lightGlow : elText.darkGlow;
+  const unlitDarkEdge =
+    !elementLit && !isWall
+      ? '-1px 0 0 rgba(251,244,228,0.68), 1px 0 0 rgba(251,244,228,0.68), 0 -1px 0 rgba(251,244,228,0.68), 0 1px 0 rgba(251,244,228,0.68)'
+      : 'none';
+  const litTextTransition = 'color 340ms ease-out, text-shadow 380ms ease-out';
 
   useEffect(() => {
     if (lightweightClone && glyphSnapshotUrl) return;
@@ -395,11 +459,32 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         ? '#fde047'
         : '#86efac';
   const isCrimsonCaster = (data.casterSeat ?? 0) === 0;
-  const playerTintColor = isCrimsonCaster ? '#d62828' : '#1d4ed8';
+  const playerTintColor = isCrimsonCaster ? '#b91c1c' : '#1d4ed8';
   const staticTrimColor = data.shattered ? '#dc2626' : vis.primaryColor;
-  const staticAccentSoft = data.shattered ? '#fef2f2' : `color-mix(in srgb, ${vis.primaryColor} 12%, #ffffff)`;
-  const staticAccentMid = data.shattered ? '#fecaca' : `color-mix(in srgb, ${vis.primaryColor} 28%, #ffffff)`;
+  const staticAccentSoft = data.shattered ? '#fee2e2' : `color-mix(in srgb, ${vis.primaryColor} 12%, #fbf4e4)`;
+  const staticAccentMid = data.shattered ? '#fecaca' : `color-mix(in srgb, ${vis.primaryColor} 28%, #efe0c2)`;
   const filledSegments = Math.max(1, Math.min(10, Math.round(data.requiredStability / 10)));
+
+  const previewRing = isWall
+    ? {
+        outer: '#120b06',
+        mid: data.shattered ? '#dc2626' : '#c6984b',
+        inner: '#6c5136',
+        pip: '#f4d18b',
+      }
+    : isCrimsonCaster
+      ? {
+          outer: '#120b06',
+          mid: data.shattered ? '#ef4444' : '#c6984b',
+          inner: '#7f1d1d',
+          pip: '#f4d18b',
+        }
+      : {
+          outer: '#120b06',
+          mid: data.shattered ? '#ef4444' : '#c6984b',
+          inner: '#1e3a8a',
+          pip: '#f4d18b',
+        };
 
   return (
     <div
@@ -411,23 +496,25 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
       onPointerCancel={onPointerCancel}
       className={`relative ${
         tabletopMode ? 'w-[336px]' : 'w-[min(90vw,356px)] max-h-[95dvh]'
-      } flex flex-col border-[4px] ${
+      } flex flex-col p-[3px] ${
         isWall
-          ? 'border-[#111] bg-gradient-to-b from-white via-[#fcfdff] to-[#f1f5f9] text-[#111]'
-          : `border-white ${isCrimsonCaster ? 'bg-[#1a0d10]' : 'bg-[#0d1526]'} text-white`
+          ? 'bg-gradient-to-b from-[#fdf8ea] via-[#fbf4e4] to-[#efe0c2] text-[#1f150d]'
+          : `${isCrimsonCaster ? 'bg-[#1d120d]' : 'bg-[#131622]'} text-[#fbf4e4]`
       } overflow-hidden touch-none select-none ${className}`}
       style={{
-        boxShadow: isWall
-          ? tabletopMode
-            ? `0 0 0 3px ${staticTrimColor}, 0 0 0 6px #111, 0 8px 0 ${data.shattered ? '#991b1b' : '#cbd5e1'}, 0 11px 0 #09090b`
-            : `0 0 0 3px ${staticTrimColor}, 0 0 0 6px #111, 9px 9px 0 ${data.shattered ? '#d62828' : '#111'}`
-          : tabletopMode
-            ? `0 0 0 3px #111, 0 5px 0 ${data.shattered ? '#991b1b' : playerTintColor}, 0 8px 0 #09090b`
-            : `0 0 0 4px #111, 8px 8px 0 ${data.shattered ? '#d62828' : playerTintColor}`,
+        ...(lightweightClone ? undefined : { clipPath: PIXEL_CARD_CLIP_PATH }),
         ...style,
       }}
     >
-      {/* Subtle porcelain diamond-ward lattice watermark exclusive to White Static Cards */}
+      {!lightweightClone && (
+        <PixelCardRingOverlay
+          outerColor={previewRing.outer}
+          midColor={previewRing.mid}
+          innerColor={previewRing.inner}
+          pipColor={previewRing.pip}
+        />
+      )}
+      {/* Subtle vellum diamond-ward lattice watermark exclusive to Static Cards */}
       {isWall && (
         <div
           aria-hidden="true"
@@ -448,9 +535,9 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         />
       )}
 
-      {/* Top colored pixel accent stripe (Elemental prism trim on White Static cards; Player hue on Projectile cards) */}
+      {/* Top colored pixel accent stripe */}
       {isWall ? (
-        <div className="relative z-10 flex h-[6px] w-full shrink-0 border-b border-[#111]/40">
+        <div className="relative z-10 flex h-[6px] w-full shrink-0 border-b border-[#8b7257]/45">
           <div className="flex-1" style={{ backgroundColor: staticTrimColor }} />
           <div className="w-16" style={{ backgroundColor: vis.secondaryColor }} />
           <div className="flex-1" style={{ backgroundColor: staticTrimColor }} />
@@ -458,30 +545,30 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
       ) : (
         <div
           className="h-[5px] w-full shrink-0"
-          style={{ backgroundColor: data.shattered ? '#d62828' : playerTintColor }}
+          style={{ backgroundColor: data.shattered ? '#dc2626' : playerTintColor }}
         />
       )}
 
       {/* Card Header Strip (Caster · Mode | Element · Stability Tier) */}
       <div
-        className={`relative z-10 border-b-[3px] px-3 py-2 flex items-center justify-between gap-2 shrink-0 ${
+        className={`relative z-10 border-b-[3px] px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 ${
           isWall
-            ? 'border-[#111] text-[#111]'
-            : `border-white/85 ${isCrimsonCaster ? 'bg-[#2b1014]' : 'bg-[#12203f]'} text-white`
+            ? 'border-[#8b7257] text-[#1f150d]'
+            : `border-[#8b7257]/70 ${isCrimsonCaster ? 'bg-[#2a1412]' : 'bg-[#172138]'} text-[#fbf4e4]`
         }`}
         style={
           isWall
             ? {
-                background: `linear-gradient(90deg, ${staticAccentSoft} 0%, #ffffff 52%, ${staticAccentSoft} 100%)`,
+                background: `linear-gradient(90deg, ${staticAccentSoft} 0%, #fdf8ea 52%, ${staticAccentSoft} 100%)`,
               }
             : undefined
         }
       >
         <div className="flex items-center gap-2 min-w-0">
           <div
-            className="shrink-0 w-7 h-7 border-2 flex items-center justify-center bg-white"
+            className="shrink-0 w-7 h-7 border-2 flex items-center justify-center bg-[#faf3e2]"
             style={{
-              borderColor: isWall ? staticTrimColor : '#ffffff',
+              borderColor: isWall ? staticTrimColor : '#f4d18b',
               boxShadow: isWall ? `2px 2px 0 ${staticAccentMid}` : undefined,
             }}
           >
@@ -493,16 +580,23 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
           </div>
           <div className="min-w-0 leading-tight">
             <div
-              className={`font-px text-[8px] truncate ${isWall ? 'text-[#111]' : 'text-white'}`}
+              className="font-px text-[8px] truncate"
+              style={{
+                color: !elementLit ? '#0a0704' : isWall ? elHeroColor : elHeroColor,
+                textShadow: !elementLit ? unlitDarkEdge : isWall ? 'none' : `0 0 8px ${vis.secondaryColor}`,
+                transition: litTextTransition,
+              }}
             >
               {data.isCounter ? 'COUNTER · ' : ''}
               {data.casterName}
             </div>
             <div
-              className={`text-[13.5px] leading-none mt-0.5 truncate font-bold ${
-                isWall ? '' : 'text-white/75 font-normal'
-              }`}
-              style={isWall ? { color: staticTrimColor } : undefined}
+              className="text-[13.5px] leading-none mt-0.5 truncate font-bold"
+              style={{
+                color: !elementLit ? '#0a0704' : elSubColor,
+                textShadow: !elementLit ? unlitDarkEdge : 'none',
+                transition: litTextTransition,
+              }}
             >
               {isWall ? 'STATIC WARD · ×1.35' : 'Projectile Cast'}
             </div>
@@ -510,17 +604,32 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         </div>
 
         <div className="shrink-0 text-right leading-tight">
-          <div
-            className={`flex items-center justify-end gap-1.5 font-px text-[8px] ${
-              isWall ? 'text-[#111]' : 'text-white'
-            }`}
-          >
+          <div className="flex items-center justify-end gap-1.5 font-px text-[8px]">
             <ElementPixelIcon element={data.element} className="w-3.5 h-3.5 shrink-0" />
-            <span style={isWall ? { color: staticTrimColor } : undefined}>{vis.name}</span>
+            <span
+              className={elementLit ? 'animate-card-text-element-ignite inline-block' : 'inline-block'}
+              style={{
+                color: !elementLit ? '#0a0704' : elHeroColor,
+                textShadow: !elementLit ? unlitDarkEdge : elHeroGlow,
+                transition: litTextTransition,
+              }}
+            >
+              {vis.name}
+            </span>
           </div>
           <div
             className="font-px text-[7px] whitespace-nowrap mt-0.5"
-            style={{ color: data.shattered ? (isWall ? '#b91c1c' : '#fca5a5') : tierColor }}
+            style={{
+              color: !elementLit
+                ? '#0a0704'
+                : data.shattered
+                  ? isWall
+                    ? '#b91c1c'
+                    : '#fca5a5'
+                  : elSubColor,
+              textShadow: !elementLit ? unlitDarkEdge : 'none',
+              transition: litTextTransition,
+            }}
           >
             {data.shattered ? 'UNSTABLE' : crackMeta.label.toUpperCase()}
           </div>
@@ -532,22 +641,34 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         <h2
           className={`font-px ${
             tabletopMode ? 'text-[12.5px] sm:text-[14.5px]' : 'text-[13px] sm:text-[16px]'
-          } leading-snug tracking-tight break-words ${isWall ? 'text-[#111]' : 'text-white'}`}
+          } leading-snug tracking-tight break-words origin-left ${
+            elementLit ? 'animate-card-text-element-ignite' : ''
+          }`}
           style={{
-            textShadow: isWall
-              ? `2px 2px 0 ${staticAccentMid}`
-              : `3px 3px 0 ${data.shattered ? '#d62828' : vis.primaryColor}`,
+            color: !elementLit ? '#0a0704' : data.shattered ? (isWall ? '#b91c1c' : '#fca5a5') : elHeroColor,
+            textShadow: !elementLit
+              ? unlitDarkEdge
+              : data.shattered
+                ? isWall
+                  ? '2px 2px 0 rgba(254,202,202,0.85)'
+                  : '0 0 14px rgba(239,68,68,0.85), 2px 2px 0 #7f1d1d'
+                : elHeroGlow,
+            transition: litTextTransition,
           }}
         >
           {data.spellName}
         </h2>
         {isWall && (
           <span
-            className="shrink-0 font-px text-[6.5px] px-1.5 py-0.5 border-2 uppercase tracking-wider bg-white"
+            className={`shrink-0 font-px text-[6.5px] px-1.5 py-0.5 border-2 uppercase tracking-wider bg-[#faf3e2] ${
+              elementLit ? 'animate-card-text-element-ignite' : ''
+            }`}
             style={{
-              borderColor: staticTrimColor,
-              color: staticTrimColor,
-              boxShadow: `2px 2px 0 ${staticAccentMid}`,
+              borderColor: !elementLit ? '#0a0704' : staticTrimColor,
+              color: !elementLit ? '#0a0704' : elHeroColor,
+              boxShadow: !elementLit ? 'none' : `2px 2px 0 ${staticAccentMid}`,
+              textShadow: !elementLit ? 'none' : elHeroGlow,
+              transition: litTextTransition,
             }}
           >
             STATIC
@@ -555,7 +676,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         )}
       </div>
 
-      {/* Square Drawn-Glyph Box (pure radiant white with elemental corner brackets for Stationary; inverted dark for Projectile) */}
+      {/* Square Drawn-Glyph Box */}
       <div className="relative z-10 px-3.5 shrink-0">
         <div
           className={`relative mx-auto ${
@@ -563,18 +684,18 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
               ? 'w-[228px] h-[228px]'
               : 'w-[min(76vw,264px,31dvh)] h-[min(76vw,264px,31dvh)]'
           } border-[3px] overflow-hidden ${
-            isWall ? 'bg-white' : 'border-white bg-[#09090b]'
+            isWall ? 'bg-[#faf3e2]' : 'border-[#c6984b] bg-[#0f0a06]'
           }`}
           style={
             isWall
               ? {
-                  borderColor: '#111111',
+                  borderColor: '#1f150d',
                   boxShadow: `inset 0 0 0 2px ${staticAccentMid}, 0 0 0 2px ${staticTrimColor}`,
                 }
               : undefined
           }
         >
-          {/* Elemental 2D Ward Corner Brackets on Static White Cards */}
+          {/* Elemental 2D Ward Corner Brackets on Static Vellum Cards */}
           {isWall && (
             <>
               <span aria-hidden="true" className="pointer-events-none absolute top-1 left-1 w-3 h-3 border-t-[3px] border-l-[3px] z-20" style={{ borderColor: staticTrimColor }} />
@@ -591,7 +712,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
             fill="none"
             aria-hidden="true"
           >
-            <g stroke={isWall ? 'rgba(17,17,17,0.18)' : 'rgba(255,255,255,0.16)'} strokeWidth="1.2">
+            <g stroke={isWall ? 'rgba(108,81,54,0.2)' : 'rgba(244,209,139,0.2)'} strokeWidth="1.2">
               <rect
                 x="36"
                 y="36"
@@ -613,7 +734,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
                 y1="50"
                 x2="24"
                 y2="50"
-                stroke={isWall ? 'rgba(17,17,17,0.1)' : 'rgba(255,255,255,0.09)'}
+                stroke={isWall ? 'rgba(108,81,54,0.12)' : 'rgba(244,209,139,0.12)'}
                 strokeDasharray="2 3"
                 vectorEffect="non-scaling-stroke"
               />
@@ -622,7 +743,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
                 y1="50"
                 x2="94"
                 y2="50"
-                stroke={isWall ? 'rgba(17,17,17,0.1)' : 'rgba(255,255,255,0.09)'}
+                stroke={isWall ? 'rgba(108,81,54,0.12)' : 'rgba(244,209,139,0.12)'}
                 strokeDasharray="2 3"
                 vectorEffect="non-scaling-stroke"
               />
@@ -655,23 +776,32 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
       {/* 2x2 Card Stats Grid */}
       <div
         className={`relative z-10 px-3.5 pt-2.5 mt-2.5 border-t-2 grid grid-cols-2 gap-x-3 gap-y-2 tabular-nums shrink-0 ${
-          isWall ? 'border-[#111]/20' : 'border-white/25'
+          isWall ? 'border-[#8b7257]/30' : 'border-[#8b7257]/35'
         }`}
       >
         <div className="min-w-0">
-          <div className={`text-[13px] leading-none ${isWall ? 'text-[#52525b]' : 'text-white/65'}`}>
+          <div
+            className="text-[13px] leading-none"
+            style={{
+              color: !elementLit ? '#0a0704' : isWall ? '#5a422d' : 'rgba(229,210,175,0.78)',
+              textShadow: !elementLit ? unlitDarkEdge : 'none',
+              transition: litTextTransition,
+            }}
+          >
             {isWall ? 'Guard Fortification' : 'Direct Impact'}
           </div>
           <div
-            className="font-px text-[13px] mt-1"
+            className={`font-px text-[13px] mt-1 origin-left ${elementLit ? 'animate-card-text-element-ignite' : ''}`}
             style={{
-              color: data.shattered
-                ? isWall
-                  ? '#b91c1c'
-                  : '#fca5a5'
-                : isWall
-                  ? staticTrimColor
-                  : vis.palette[2] ?? '#fde047',
+              color: !elementLit
+                ? '#0a0704'
+                : data.shattered
+                  ? isWall
+                    ? '#b91c1c'
+                    : '#fca5a5'
+                  : elHeroColor,
+              textShadow: !elementLit ? unlitDarkEdge : elHeroGlow,
+              transition: litTextTransition,
             }}
           >
             {data.shattered ? 'FAILED' : isWall ? `PWR ${data.clashPower}` : `${data.totalDamage} DMG`}
@@ -679,38 +809,69 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         </div>
 
         <div className="min-w-0">
-          <div className={`text-[13px] leading-none ${isWall ? 'text-[#52525b]' : 'text-white/65'}`}>
+          <div
+            className="text-[13px] leading-none"
+            style={{
+              color: !elementLit ? '#0a0704' : isWall ? '#5a422d' : 'rgba(229,210,175,0.78)',
+              textShadow: !elementLit ? unlitDarkEdge : 'none',
+              transition: litTextTransition,
+            }}
+          >
             Clash Power
           </div>
           <div
-            className={`font-px text-[13px] mt-1 ${isWall ? '' : 'text-[#fde047]'}`}
-            style={isWall ? { color: '#111111', textShadow: `1.5px 1.5px 0 ${staticAccentMid}` } : undefined}
+            className={`font-px text-[13px] mt-1 origin-left ${elementLit ? 'animate-card-text-element-ignite' : ''}`}
+            style={{
+              color: !elementLit ? '#0a0704' : elHeroColor,
+              textShadow: !elementLit ? unlitDarkEdge : elHeroGlow,
+              transition: litTextTransition,
+            }}
           >
             {data.shattered ? '—' : `PWR ${data.clashPower}${isWall ? ' ×1.35' : ''}`}
           </div>
         </div>
 
         <div className="min-w-0">
-          <div className={`text-[13px] leading-none ${isWall ? 'text-[#52525b]' : 'text-white/65'}`}>
+          <div
+            className="text-[13px] leading-none"
+            style={{
+              color: !elementLit ? '#0a0704' : isWall ? '#5a422d' : 'rgba(229,210,175,0.78)',
+              textShadow: !elementLit ? unlitDarkEdge : 'none',
+              transition: litTextTransition,
+            }}
+          >
             Form Config
           </div>
           <div
-            className={`font-px text-[9.5px] mt-1 leading-snug break-words ${
-              isWall ? 'text-[#111]' : 'text-white'
-            }`}
+            className="font-px text-[9.5px] mt-1 leading-snug break-words"
+            style={{
+              color: !elementLit ? '#0a0704' : elSubColor,
+              textShadow: !elementLit ? unlitDarkEdge : isWall ? 'none' : `0 0 8px ${vis.primaryColor}`,
+              transition: litTextTransition,
+            }}
           >
             {stage2Label ? `${stage1Label} → ${stage2Label}` : stage1Label}
           </div>
         </div>
 
         <div className="min-w-0">
-          <div className={`text-[13px] leading-none ${isWall ? 'text-[#52525b]' : 'text-white/65'}`}>
+          <div
+            className="text-[13px] leading-none"
+            style={{
+              color: !elementLit ? '#0a0704' : isWall ? '#5a422d' : 'rgba(229,210,175,0.78)',
+              textShadow: !elementLit ? unlitDarkEdge : 'none',
+              transition: litTextTransition,
+            }}
+          >
             {isWall ? 'Stationary Rule' : 'Effects'}
           </div>
           <div
-            className={`text-[16px] mt-0.5 leading-tight truncate ${
-              isWall ? 'text-[#111]' : 'text-white'
-            }`}
+            className="text-[16px] mt-0.5 leading-tight truncate"
+            style={{
+              color: !elementLit ? '#0a0704' : elSubColor,
+              textShadow: !elementLit ? unlitDarkEdge : isWall ? 'none' : `0 0 8px ${vis.primaryColor}`,
+              transition: litTextTransition,
+            }}
           >
             {isWall ? '1-Hit Block · 2 Rounds' : data.statusLabel}
           </div>
@@ -719,31 +880,49 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
 
       {/* Stability Integrity Gauge Bar */}
       <div
-        className={`relative z-10 px-3.5 pt-2 mt-2 pb-2.5 border-t-2 space-y-1 tabular-nums shrink-0 ${
-          isWall ? 'border-[#111]/15' : 'border-white/20'
+        className={`relative z-10 px-3.5 pt-2 mt-2 pb-3 border-t-2 space-y-1 tabular-nums shrink-0 ${
+          isWall ? 'border-[#8b7257]/25' : 'border-[#8b7257]/30'
         }`}
       >
         <div className="flex items-center justify-between gap-2 text-[14px]">
           <span
-            className={`font-px text-[7.5px] whitespace-nowrap ${
-              isWall ? 'text-[#111]' : 'text-white'
-            }`}
+            className="font-px text-[7.5px] whitespace-nowrap"
+            style={{
+              color: !elementLit ? '#0a0704' : isWall ? '#1f150d' : '#fbf4e4',
+              textShadow: !elementLit ? unlitDarkEdge : 'none',
+              transition: litTextTransition,
+            }}
           >
             STABILITY {data.requiredStability}% ·{' '}
-            <span style={{ color: data.shattered ? (isWall ? '#b91c1c' : '#fca5a5') : tierColor }}>
+            <span
+              style={{
+                color: !elementLit
+                  ? '#0a0704'
+                  : data.shattered
+                    ? isWall
+                      ? '#b91c1c'
+                      : '#fca5a5'
+                    : tierColor,
+                transition: litTextTransition,
+              }}
+            >
               {data.shattered ? 'FAILED' : crackMeta.label}
             </span>
           </span>
           <span
             className="whitespace-nowrap"
             style={{
-              color: data.shattered
-                ? isWall
-                  ? '#b91c1c'
-                  : '#fca5a5'
-                : isWall
-                  ? '#52525b'
-                  : 'rgba(255,255,255,0.8)',
+              color: !elementLit
+                ? '#0a0704'
+                : data.shattered
+                  ? isWall
+                    ? '#b91c1c'
+                    : '#fca5a5'
+                  : isWall
+                    ? '#5a422d'
+                    : '#e5d2af',
+              textShadow: !elementLit ? unlitDarkEdge : 'none',
+              transition: litTextTransition,
             }}
           >
             {data.shattered
@@ -765,13 +944,13 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
             return (
               <div
                 key={idx}
-                className={`h-2.5 border ${isWall ? 'border-[#111]/75' : 'border-white/65'}`}
+                className={`h-2.5 border ${isWall ? 'border-[#1f150d]/75' : 'border-[#8b7257]/80'}`}
                 style={{
                   backgroundColor: active
                     ? segBg
                     : isWall
-                      ? '#f4f4f5'
-                      : 'rgba(255,255,255,0.14)',
+                      ? '#e5d2af'
+                      : 'rgba(15,10,6,0.65)',
                 }}
               />
             );
@@ -783,7 +962,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
       {showFooter && (
         <div
           className={`relative z-10 px-3.5 py-2 border-t text-center text-[15px] tabular-nums shrink-0 ${
-            isWall ? 'border-[#111]/15 text-[#111]' : 'border-white/20 text-white'
+            isWall ? 'border-[#8b7257]/30 text-[#1f150d]' : 'border-[#8b7257]/35 text-[#fbf4e4]'
           }`}
         >
           {footerContent}
@@ -794,7 +973,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
       {showProgressBar && (
         <div
           className={`relative z-10 h-[4px] w-full shrink-0 ${
-            isWall ? 'bg-[#e4e4e7]' : 'bg-white/15'
+            isWall ? 'bg-[#e5d2af]' : 'bg-[#0f0a06]'
           }`}
         >
           <div
@@ -1000,7 +1179,7 @@ export const PhenoFlashOverlay: React.FC<PhenoFlashOverlayProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden p-3 select-none"
     >
       <div
-        className="absolute inset-0 bg-[#111]/45 transition-opacity duration-150 ease-out"
+        className="absolute inset-0 bg-[#14100c]/60 transition-opacity duration-150 ease-out"
         style={{ opacity: exitDir !== null ? 0 : 1 }}
         onClick={() => {
           if (isInteractiveNow && performance.now() - openedAtRef.current >= 260) {

@@ -8,25 +8,36 @@
 }
 
 :root {
-  --paper: #ffffff;
-  --ink: #111111;
-  --grey: #e9e9e9;
-  --mid: #9a9a9a;
-  --dim: #555555;
+  --paper: #14100c;
+  --ink: #1f150d;
+  --grey: #efe0c2;
+  --mid: #9e876c;
+  --dim: #5e4730;
   --ok: #15803d;
   --warn: #b45309;
   --red: #d62828;
   --blue: #1d4ed8;
-  /* Dark beige homepage theme tokens */
+  /* Dark beige & parchment theme tokens */
   --be-bg: #14100c;
-  --be-surface: #2a2118;
-  --be-surface-hi: #3a2e22;
+  --be-surface: #241a11;
+  --be-surface-hi: #34261a;
   --be-border: #8b7257;
   --be-border-hi: #c4aa88;
   --be-ivory: #f3e8d6;
   --be-muted: #cbb89d;
   --be-gold: #f4d18b;
   --be-gold-bright: #fff4d1;
+  --parchment-hi: #fbf4e4;
+  --parchment: #efe0c2;
+  --parchment-lo: #dcc39a;
+  --ink-espresso: #1f150d;
+  --ink-umber: #5e4730;
+  --brass-dark: #4f3a26;
+  --brass-mid: #8b7257;
+  --brass-gold: #c6984b;
+  --hud-espresso: #201710;
+  --hud-recessed: #0f0a06;
+  --shadow-espresso: #0d0805;
 }
 
 * {
@@ -38,8 +49,8 @@ body,
 #root {
   margin: 0;
   height: 100%;
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--be-bg);
+  color: var(--be-ivory);
   font-family: var(--font-vt);
   font-size: 20px;
   line-height: 1.2;
@@ -52,7 +63,7 @@ svg {
 
 button:focus-visible,
 summary.expandable-summary:focus-visible {
-  outline: 3px solid var(--red);
+  outline: 3px solid var(--be-gold);
   outline-offset: 2px;
 }
 
@@ -73,39 +84,43 @@ summary.expandable-summary::-webkit-details-marker {
 }
 
 .pixel-shadow {
-  box-shadow: 6px 6px 0 var(--ink);
+  box-shadow: 6px 6px 0 var(--shadow-espresso);
+}
+
+.pixel-shadow-lg {
+  box-shadow: 8px 8px 0 var(--shadow-espresso);
 }
 
 .pixel-shadow-sm {
-  box-shadow: 4px 4px 0 var(--ink);
+  box-shadow: 4px 4px 0 var(--shadow-espresso);
 }
 
 .pixel-shadow-blue {
-  box-shadow: 6px 6px 0 #1e3a8a;
+  box-shadow: 6px 6px 0 #172554;
 }
 
 .pixel-shadow-blue-sm {
-  box-shadow: 4px 4px 0 #1e3a8a;
+  box-shadow: 4px 4px 0 #172554;
 }
 
 .pixel-shadow-red {
-  box-shadow: 6px 6px 0 #7f1d1d;
+  box-shadow: 6px 6px 0 #5c1010;
 }
 
 .pixel-shadow-red-sm {
-  box-shadow: 4px 4px 0 #7f1d1d;
+  box-shadow: 4px 4px 0 #5c1010;
 }
 
 .pixel-btn {
   font-family: var(--font-px);
-  border: 3px solid var(--ink);
-  box-shadow: 4px 4px 0 var(--ink);
-  transition: transform 80ms steps(2), box-shadow 80ms steps(2), background-color 120ms ease;
+  border: 3px solid var(--ink-espresso);
+  box-shadow: 4px 4px 0 var(--shadow-espresso);
+  transition: transform 80ms steps(2), box-shadow 80ms steps(2), background-color 120ms ease, border-color 120ms ease;
 }
 
 .pixel-btn:active:not(:disabled) {
   transform: translate(4px, 4px);
-  box-shadow: 0 0 0 var(--ink);
+  box-shadow: 0 0 0 var(--shadow-espresso);
 }
 
 .pixel-btn:disabled {
@@ -914,6 +929,25 @@ summary.expandable-summary::-webkit-details-marker {
   animation: table-slam-shake 540ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes card-text-element-ignite {
+  0% {
+    transform: scale(0.96);
+    filter: brightness(0.85);
+  }
+  42% {
+    transform: scale(1.06);
+    filter: brightness(1.38);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+.animate-card-text-element-ignite {
+  animation: card-text-element-ignite 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .animate-table-burst-rays {
   animation: table-burst-rays 880ms ease-out forwards;
 }
@@ -979,23 +1013,23 @@ summary.expandable-summary::-webkit-details-marker {
 }
 
 .bg-drafting-p1 {
-  background-color: #fff2f2;
+  background-color: #ecddd0;
   background-image:
-    radial-gradient(rgba(185, 28, 28, 0.14) 1px, transparent 1px),
-    linear-gradient(to right, rgba(214, 40, 40, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(214, 40, 40, 0.055) 1px, transparent 1px),
-    radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.65), rgba(254, 226, 226, 0.25) 75%);
+    radial-gradient(rgba(153, 27, 27, 0.14) 1px, transparent 1px),
+    linear-gradient(to right, rgba(139, 114, 87, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(139, 114, 87, 0.11) 1px, transparent 1px),
+    radial-gradient(ellipse at 50% 0%, rgba(251, 244, 228, 0.65), rgba(185, 28, 28, 0.09) 75%);
   background-size: 16px 16px, 48px 48px, 48px 48px, 100% 100%;
   background-position: 0 0, 0 0, 0 0, center;
 }
 
 .bg-drafting-p2 {
-  background-color: #eef5ff;
+  background-color: #e3ded3;
   background-image:
     radial-gradient(rgba(29, 78, 216, 0.14) 1px, transparent 1px),
-    linear-gradient(to right, rgba(29, 78, 216, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(29, 78, 216, 0.055) 1px, transparent 1px),
-    radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.65), rgba(219, 234, 254, 0.25) 75%);
+    linear-gradient(to right, rgba(139, 114, 87, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(139, 114, 87, 0.11) 1px, transparent 1px),
+    radial-gradient(ellipse at 50% 0%, rgba(251, 244, 228, 0.65), rgba(30, 58, 138, 0.09) 75%);
   background-size: 16px 16px, 48px 48px, 48px 48px, 100% 100%;
   background-position: 0 0, 0 0, 0 0, center;
 }
@@ -1335,6 +1369,113 @@ summary.expandable-summary::-webkit-details-marker {
   animation: home-card-passive-peek 8200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes home-card-flip {
+  0% {
+    transform: translate3d(0, 0, 0) rotateY(var(--flip-from, 0deg));
+  }
+  42% {
+    transform: translate3d(0, -16px, 60px) rotateY(var(--flip-mid, 108deg));
+  }
+  78% {
+    transform: translate3d(0, -4px, 16px) rotateY(var(--flip-to, 180deg));
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotateY(var(--flip-to, 180deg));
+  }
+}
+
+.animate-home-card-flip {
+  animation: home-card-flip 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+@keyframes home-card-activate {
+  0% {
+    transform: translate3d(0, 0, 0) rotateY(var(--card-deg, 180deg)) scale(1);
+  }
+  42% {
+    transform: translate3d(0, -28px, 86px) rotateY(var(--card-deg, 180deg)) scale(1.09);
+  }
+  100% {
+    transform: translate3d(0, -22px, 76px) rotateY(var(--card-deg, 180deg)) scale(1.07);
+  }
+}
+
+.animate-home-card-activate {
+  animation: home-card-activate 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+@keyframes home-card-text-ignite {
+  0% {
+    transform: scale(1);
+    color: #fff4d8;
+    text-shadow: 0 2px 0 #2b1f14;
+  }
+  38% {
+    transform: scale(1.13);
+    color: #ffffff;
+    text-shadow:
+      0 0 8px #ffffff,
+      0 0 18px #ffd97d,
+      0 0 32px rgba(244, 198, 106, 0.95),
+      0 2px 0 #3b240c;
+  }
+  100% {
+    transform: scale(1.08);
+    color: #fffef6;
+    text-shadow:
+      0 0 10px #ffffff,
+      0 0 22px #ffd97d,
+      0 0 38px rgba(244, 198, 106, 0.92),
+      0 2px 0 #3b240c;
+  }
+}
+
+.animate-home-card-text-ignite {
+  animation: home-card-text-ignite 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+@keyframes home-activate-particle {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.5);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(calc(var(--px, 0px) * 0.35), calc(var(--py, -26px) * 0.35), 24px) scale(1.25);
+  }
+  70% {
+    opacity: 0.95;
+    transform: translate3d(calc(var(--px, 0px) * 0.85), calc(var(--py, -26px) * 0.85), 52px) scale(1);
+  }
+  100% {
+    transform: translate3d(var(--px, 0px), var(--py, -26px), 74px) scale(0.35);
+    opacity: 0;
+  }
+}
+
+.animate-home-activate-particle {
+  animation: home-activate-particle var(--p-dur, 580ms) cubic-bezier(0.16, 1, 0.3, 1) var(--p-delay, 0ms) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes home-load-pip {
+  0%, 100% {
+    opacity: 0.22;
+    transform: scaleY(0.75);
+  }
+  40%, 60% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.animate-home-load-pip {
+  animation: home-load-pip 1.05s steps(2, end) infinite;
+}
+
 @keyframes home-card-flip-to-front {
   0% {
     transform: translate3d(0, 0, 0) rotateY(0deg);
@@ -1622,6 +1763,155 @@ summary.expandable-summary::-webkit-details-marker {
   outline-offset: 2px;
 }
 
+/* ── Interactive Parchment Book / PDF Reader (Sigil Concordance) ───────────── */
+
+.book-parchment-page {
+  background-color: #efe0c2;
+  background-image:
+    radial-gradient(ellipse 86% 78% at 50% 42%, rgba(251, 244, 228, 0.85) 0%, rgba(239, 224, 194, 0.65) 58%, rgba(208, 179, 134, 0.72) 100%),
+    radial-gradient(rgba(94, 71, 48, 0.08) 1px, transparent 1px),
+    repeating-linear-gradient(0deg, rgba(139, 114, 87, 0.035) 0px, rgba(139, 114, 87, 0.035) 1px, transparent 1px, transparent 28px);
+  background-size: 100% 100%, 14px 14px, 100% 28px;
+}
+
+.book-perspective-stage {
+  perspective: 1800px;
+}
+
+@keyframes book-page-enter-next {
+  0% {
+    opacity: 0.45;
+    transform: translate3d(28px, 0, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes book-page-enter-prev {
+  0% {
+    opacity: 0.45;
+    transform: translate3d(-28px, 0, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes book-leaf-sweep-forward {
+  0% {
+    transform-origin: left center;
+    transform: rotateY(0deg);
+    opacity: 0.96;
+  }
+  55% {
+    transform-origin: left center;
+    transform: rotateY(-102deg) skewY(-2deg);
+    opacity: 0.92;
+  }
+  100% {
+    transform-origin: left center;
+    transform: rotateY(-176deg);
+    opacity: 0;
+  }
+}
+
+@keyframes book-leaf-sweep-backward {
+  0% {
+    transform-origin: right center;
+    transform: rotateY(0deg);
+    opacity: 0.96;
+  }
+  55% {
+    transform-origin: right center;
+    transform: rotateY(102deg) skewY(2deg);
+    opacity: 0.92;
+  }
+  100% {
+    transform-origin: right center;
+    transform: rotateY(176deg);
+    opacity: 0;
+  }
+}
+
+@keyframes book-detail-morph {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.988);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes book-cover-shut {
+  0% {
+    transform-origin: left center;
+    transform: perspective(1600px) rotateY(-118deg) scale(0.98);
+    opacity: 0.4;
+  }
+  60% {
+    transform-origin: left center;
+    transform: perspective(1600px) rotateY(-14deg) scale(0.97);
+    opacity: 1;
+  }
+  100% {
+    transform-origin: left center;
+    transform: perspective(1600px) rotateY(0deg) scale(0.94);
+    opacity: 1;
+  }
+}
+
+@keyframes book-popup-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 12px, 0) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+}
+
+.animate-book-page-next {
+  animation: book-page-enter-next 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-book-page-prev {
+  animation: book-page-enter-prev 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-book-leaf-forward {
+  transform-style: preserve-3d;
+  animation: book-leaf-sweep-forward 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-book-leaf-backward {
+  transform-style: preserve-3d;
+  animation: book-leaf-sweep-backward 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-book-leaf-rewind {
+  transform-style: preserve-3d;
+  animation: book-leaf-sweep-backward 140ms linear forwards;
+}
+
+.animate-book-detail-morph {
+  animation: book-detail-morph 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-book-cover-shut {
+  transform-style: preserve-3d;
+  animation: book-cover-shut 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-book-popup-in {
+  animation: book-popup-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .home-v4-seal-btn {
     transition-duration: 1ms;
@@ -1691,6 +1981,7 @@ summary.expandable-summary::-webkit-details-marker {
   .animate-scene-cut-label,
   .animate-card-charge-sheen,
   .animate-table-slam-shake,
+  .animate-card-text-element-ignite,
   .animate-table-burst-rays,
   .animate-table-shockwave-ring,
   .animate-clash-word-1,
@@ -1710,6 +2001,10 @@ summary.expandable-summary::-webkit-details-marker {
   .animate-shatter-debris,
   .animate-shatter-banner-in,
   .animate-home-card-nudge,
+  .animate-home-card-flip,
+  .animate-home-card-activate,
+  .animate-home-card-text-ignite,
+  .animate-home-activate-particle,
   .animate-home-card-flip-front,
   .animate-home-card-flip-back,
   .animate-home-label-ignite,
@@ -1717,7 +2012,15 @@ summary.expandable-summary::-webkit-details-marker {
   .animate-home-book-light-burst,
   .animate-home-hint-fade,
   .home-book-page-turn-1,
-  .home-book-page-turn-2 {
+  .home-book-page-turn-2,
+  .animate-book-page-next,
+  .animate-book-page-prev,
+  .animate-book-leaf-forward,
+  .animate-book-leaf-backward,
+  .animate-book-leaf-rewind,
+  .animate-book-detail-morph,
+  .animate-book-cover-shut,
+  .animate-book-popup-in {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }

@@ -1,4 +1,16 @@
-import * as tf from '@tensorflow/tfjs';
+import {
+  fetchWithAssetFallback,
+  MODEL_FILENAMES,
+  resolveModelAssetUrls,
+} from './assetUrlResolver';
+import {
+  compilePureGlyphModels,
+  computeExpectedWeightBytes,
+  runPureGlyphInference,
+  type CnnModelJson,
+  type CompiledGlyphModels,
+  type MlpModelFile,
+} from './pureCnnInference';
 import {
   shouldRotateSigilForSlot,
   SIGIL_TABLE,
@@ -92,27 +104,10 @@ function getScratchCanvas(
   return c;
 }
 
-interface MlpWeightEntry {
-  name: string;
-  shape: number[];
-  values?: number[];
-  data?: number[];
-}
-
-interface MlpModelFile {
-  name?: string;
-  classLabels: string[];
-  weights: MlpWeightEntry[];
-}
-
 interface RecognizerState {
   mode: 'loading' | 'tfjs' | 'geometric-fallback';
   note: string;
-  embeddingModel: tf.LayersModel | null;
-  mlpW0: tf.Tensor2D | null;
-  mlpB0: tf.Tensor1D | null;
-  mlpW1: tf.Tensor2D | null;
-  mlpB1: tf.Tensor1D | null;
+  compiledModels: CompiledGlyphModels | null;
   classLabels: string[];
 }
 
@@ -129,32 +124,12 @@ const DEFAULT_CLASS_LABELS = [
   'aug-form-compress',
 ];
 
-const MODEL_JSON_URL = '/assets/aistudio/model_b652eae4.json';
-const SHARD_BIN_URL = '/assets/aistudio/group1-shard1of1.bin';
-const SHARD_B64_URL = '/assets/aistudio/group1-shard1of1_base64_9c44ecce.txt';
-const MLP_JSON_URL = '/assets/aistudio/condense_classifier_v4_model_02c5a057.json';
+const MODEL_JSON_URLS = resolveModelAssetUrls(MODEL_FILENAMES.modelJson);
+const SHARD_BIN_URLS = resolveModelAssetUrls(MODEL_FILENAMES.shardBin);
+const MLP_JSON_URLS = resolveModelAssetUrls(MODEL_FILENAMES.mlpJson);
 const IDB_NAME = 'glyph-mania-ml-cache';
 const IDB_STORE = 'shards';
 const IDB_SHARD_KEY = 'quickdraw-group1-shard1of1';
-
-/**
- * Strips the redundant Keras v2.2.4 `batch_input_shape` from interior Conv2D layers
- * (e.g. `conv2d_1`) so TF.js builds the Sequential graph without shape-mismatch warnings.
- */
-function sanitizeModelTopology(topology: Record<string, unknown>): Record<string, unknown> {
-  const cloned = JSON.parse(JSON.stringify(topology)) as {
-    model_config?: { config?: { layers?: Array<{ config?: Record<string, unknown> }> } };
-  };
-  const layers = cloned.model_config?.config?.layers;
-  if (Array.isArray(layers)) {
-    for (let i = 1; i < layers.length; i++) {
-      if (layers[i]?.config && 'batch_input_shape' in layers[i].config!) {
-        delete layers[i].config!.batch_input_shape;
-      }
-    }
-  }
-  return cloned as Record<string, unknown>;
-}
 
 function openShardDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -596,11 +571,7 @@ export class GlyphRecognizer {
   private state: RecognizerState = {
     mode: 'loading',
     note: 'Initializing recognizer…',
-    embeddingModel: null,
-    mlpW0: null,
-    mlpB0: null,
-    mlpW1: null,
-    mlpB1: null,
+    compiledModels: null,
     classLabels: DEFAULT_CLASS_LABELS,
   };
 
@@ -620,118 +591,37 @@ export class GlyphRecognizer {
 
   private async ensureMlpJson(): Promise<MlpModelFile> {
     if (this.cachedMlpJson) return this.cachedMlpJson;
-    const mlpRes = await fetch(MLP_JSON_URL);
-    if (!mlpRes.ok) throw new Error(`MLP JSON fetch failed (${mlpRes.status})`);
+    const mlpRes = await fetchWithAssetFallback(MLP_JSON_URLS);
     const parsed = (await mlpRes.json()) as MlpModelFile;
     this.cachedMlpJson = parsed;
     return parsed;
-  }
-
-  private bindLoadedModels(cnn: tf.LayersModel, mlpJson: MlpModelFile, sourceNote: string): void {
-    const denseLayer = cnn.getLayer('dense');
-    const embeddingModel = tf.model({
-      inputs: cnn.inputs,
-      outputs: denseLayer.output as tf.SymbolicTensor,
-    });
-
-    const w0 = mlpJson.weights[0];
-    const b0 = mlpJson.weights[1];
-    const w1 = mlpJson.weights[2];
-    const b1 = mlpJson.weights[3];
-
-    const v0 = w0?.values ?? w0?.data;
-    const v1 = b0?.values ?? b0?.data;
-    const v2 = w1?.values ?? w1?.data;
-    const v3 = b1?.values ?? b1?.data;
-
-    if (!v0 || !v1 || !v2 || !v3) {
-      throw new Error('Condense MLP weights JSON is missing values/data arrays.');
-    }
-
-    // Dispose any previously loaded tensors
-    this.state.mlpW0?.dispose();
-    this.state.mlpB0?.dispose();
-    this.state.mlpW1?.dispose();
-    this.state.mlpB1?.dispose();
-
-    const labels = mlpJson.classLabels?.length ? mlpJson.classLabels : DEFAULT_CLASS_LABELS;
-
-    this.state = {
-      mode: 'tfjs',
-      note: sourceNote,
-      embeddingModel,
-      mlpW0: tf.tensor2d(v0, [w0.shape[0], w0.shape[1]]),
-      mlpB0: tf.tensor1d(v1),
-      mlpW1: tf.tensor2d(v2, [w1.shape[0], w1.shape[1]]),
-      mlpB1: tf.tensor1d(v3),
-      classLabels: labels,
-    };
-  }
-
-  private async ensureTfBackend(): Promise<void> {
-    // Use TF.js deterministic FP32 CPU backend for our lightweight 28×28 CNN + MLP:
-    // avoids WebGL2 context contention with PixiJS v8 and prevents mobile GPU FP16
-    // precision drift / webglcontextlost errors that crush prediction confidence.
-    if (tf.getBackend() !== 'cpu') {
-      try {
-        await tf.setBackend('cpu');
-      } catch {
-        // Keep current backend if cpu switch is unavailable
-      }
-    }
-    await tf.ready();
   }
 
   private async loadFromBuffer(
     rawBuffer: ArrayBuffer,
     labelName: string,
   ): Promise<{ bytes: number; buffer: ArrayBuffer }> {
-    await this.ensureTfBackend();
     const [modelJsonRes, mlpJson] = await Promise.all([
-      fetch(MODEL_JSON_URL),
+      fetchWithAssetFallback(MODEL_JSON_URLS),
       this.ensureMlpJson(),
     ]);
 
-    if (!modelJsonRes.ok) {
-      throw new Error(`Could not fetch model topology (${modelJsonRes.status})`);
-    }
-
-    const modelJson = (await modelJsonRes.json()) as {
-      modelTopology: Record<string, unknown>;
-      format?: string;
-      generatedBy?: string;
-      convertedBy?: string;
-      weightsManifest: Array<{
-        paths: string[];
-        weights: tf.io.WeightsManifestEntry[];
-      }>;
-    };
-
-    const weightSpecs = modelJson.weightsManifest.flatMap((g) => g.weights);
-    const expectedBytes = weightSpecs.reduce((sum, spec) => {
-      const elems = spec.shape.reduce((a, b) => a * b, 1);
-      const bpe = spec.dtype === 'float32' || spec.dtype === 'int32' ? 4 : 1;
-      return sum + elems * bpe;
-    }, 0);
-
+    const modelJson = (await modelJsonRes.json()) as CnnModelJson;
+    const expectedBytes = computeExpectedWeightBytes(modelJson);
     const weightData = decodeMaybeBase64Shard(rawBuffer, expectedBytes);
-    if (weightData.byteLength !== expectedBytes) {
-      throw new Error(
-        `Shard byte mismatch: got ${weightData.byteLength} bytes, expected ${expectedBytes} bytes.`,
-      );
-    }
-
-    const ioHandler = tf.io.fromMemory({
-      modelTopology: sanitizeModelTopology(modelJson.modelTopology),
-      format: modelJson.format,
-      generatedBy: modelJson.generatedBy,
-      convertedBy: modelJson.convertedBy,
-      weightSpecs,
+    const compiledModels = compilePureGlyphModels(
+      modelJson,
       weightData,
-    });
+      mlpJson,
+      DEFAULT_CLASS_LABELS,
+    );
 
-    const cnn = await tf.loadLayersModel(ioHandler);
-    this.bindLoadedModels(cnn, mlpJson, `QuickDraw CNN + Condense v4 MLP (${labelName})`);
+    this.state = {
+      mode: 'tfjs',
+      note: `QuickDraw CNN + Condense v4 MLP (${labelName})`,
+      compiledModels,
+      classLabels: compiledModels.classLabels,
+    };
     return { bytes: weightData.byteLength, buffer: weightData };
   }
 
@@ -739,31 +629,17 @@ export class GlyphRecognizer {
     try {
       await this.ensureMlpJson();
 
-      // 1. Primary path: bundled binary shard decoded from group1-shard1of1_base64
+      // 1. Primary path: binary shard loaded from external CDN or local static asset
       try {
-        const binRes = await fetch(SHARD_BIN_URL);
-        if (binRes.ok) {
-          const buf = await binRes.arrayBuffer();
-          await this.loadFromBuffer(buf, 'Active');
-          return;
-        }
-      } catch {
-        // Fall through to bundled base64 text shard
-      }
-
-      // 2. Secondary path: bundled base64 text shard directly
-      try {
-        const b64Res = await fetch(SHARD_B64_URL);
-        if (b64Res.ok) {
-          const buf = await b64Res.arrayBuffer();
-          await this.loadFromBuffer(buf, 'Active · base64');
-          return;
-        }
+        const binRes = await fetchWithAssetFallback(SHARD_BIN_URLS);
+        const buf = await binRes.arrayBuffer();
+        await this.loadFromBuffer(buf, 'Active');
+        return;
       } catch {
         // Fall through to IndexedDB cached shard
       }
 
-      // 3. Fallback to previously saved local shard in IndexedDB
+      // 2. Fallback to previously saved local shard in IndexedDB
       const cached = await loadShardFromCache();
       if (cached && cached.buffer.byteLength > 0) {
         await this.loadFromBuffer(cached.buffer, `${cached.name} · cached`);
@@ -1375,14 +1251,7 @@ export class GlyphRecognizer {
     alternatives: Array<{ label: string; confidence: number }>;
   }> {
     // 1. Real QuickDraw CNN + Condense v4 MLP inference if loaded (strictly constrained to slot role)
-    if (
-      this.state.mode === 'tfjs' &&
-      this.state.embeddingModel &&
-      this.state.mlpW0 &&
-      this.state.mlpB0 &&
-      this.state.mlpW1 &&
-      this.state.mlpB1
-    ) {
+    if (this.state.mode === 'tfjs' && this.state.compiledModels) {
       return this.runTfjsInference(tensor28, slot);
     }
 
@@ -1438,13 +1307,7 @@ export class GlyphRecognizer {
     confidence: number;
     alternatives: Array<{ label: string; confidence: number }>;
   } {
-    const probs = tf.tidy(() => {
-      const input = tf.tensor4d(tensor28, [1, 28, 28, 1]);
-      const emb = this.state.embeddingModel!.predict(input) as tf.Tensor2D;
-      const hidden = tf.relu(tf.add(tf.matMul(emb, this.state.mlpW0!), this.state.mlpB0!));
-      const logits = tf.add(tf.matMul(hidden, this.state.mlpW1!), this.state.mlpB1!);
-      return Array.from(tf.softmax(logits).dataSync());
-    });
+    const probs = runPureGlyphInference(tensor28, this.state.compiledModels!);
 
     const role = SLOT_ROLE[slot];
     const allowedSet = new Set(ALLOWED_LABELS_BY_ROLE[role]);

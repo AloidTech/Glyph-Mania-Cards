@@ -418,29 +418,29 @@ export const ArenaFallbackSkySvg: React.FC = () => {
     <svg className="w-full h-full" viewBox="0 0 900 220" preserveAspectRatio="xMidYMax slice">
       <defs>
         <linearGradient id="fallback-sky-grad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#5b9bd5" />
-          <stop offset="32%" stopColor="#7eb6e6" />
-          <stop offset="65%" stopColor="#b0d6f5" />
-          <stop offset="88%" stopColor="#dcebf7" />
-          <stop offset="100%" stopColor="#efe7da" />
+          <stop offset="0%" stopColor="#2a1d17" />
+          <stop offset="28%" stopColor="#523626" />
+          <stop offset="60%" stopColor="#9c6e46" />
+          <stop offset="85%" stopColor="#d6a36b" />
+          <stop offset="100%" stopColor="#ead4b0" />
         </linearGradient>
         <radialGradient id="fallback-sun-halo" cx="73.5%" cy="22%" r="36%">
-          <stop offset="0%" stopColor="#fffdf4" stopOpacity="1" />
-          <stop offset="14%" stopColor="#fff4d1" stopOpacity="0.88" />
-          <stop offset="34%" stopColor="#f9e2b3" stopOpacity="0.42" />
-          <stop offset="64%" stopColor="#d9e4ee" stopOpacity="0.16" />
-          <stop offset="100%" stopColor="#a7cef0" stopOpacity="0" />
+          <stop offset="0%" stopColor="#fff9e8" stopOpacity="1" />
+          <stop offset="16%" stopColor="#fde4a9" stopOpacity="0.86" />
+          <stop offset="38%" stopColor="#ebb86f" stopOpacity="0.44" />
+          <stop offset="68%" stopColor="#b9834e" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="#7c5234" stopOpacity="0" />
         </radialGradient>
       </defs>
-      {/* Harmonious Blended Sky Gradient */}
+      {/* Harmonious Blended Warm Dusk Sky Gradient */}
       <rect x="0" y="0" width="900" height="220" fill="url(#fallback-sky-grad)" />
       {/* Smooth Sun Atmospheric Scatter + Circular Sun Disc */}
       <rect x="0" y="0" width="900" height="220" fill="url(#fallback-sun-halo)" />
-      <circle cx="662" cy="48" r="22" fill="#fff3c9" opacity="0.42" />
-      <circle cx="662" cy="48" r="14" fill="#fff8e1" opacity="0.88" />
-      <circle cx="662" cy="48" r="9.5" fill="#fffef7" />
+      <circle cx="662" cy="48" r="22" fill="#f7d794" opacity="0.42" />
+      <circle cx="662" cy="48" r="14" fill="#fde9b4" opacity="0.88" />
+      <circle cx="662" cy="48" r="9.5" fill="#fff9e8" />
 
-      {/* Sculpted Multi-Tone Pixel Clouds */}
+      {/* Sculpted Multi-Tone Warm Parchment Pixel Clouds */}
       <g>
         {[
           { x: 40, y: 34, s: 1 },
@@ -449,16 +449,16 @@ export const ArenaFallbackSkySvg: React.FC = () => {
           { x: 736, y: 54, s: 1 },
         ].map((cl, i) => (
           <g key={`fc-${i}`} transform={`translate(${cl.x},${cl.y}) scale(${cl.s})`}>
-            <rect x="0" y="14" width="88" height="8" fill="#c4dcf4" />
-            <rect x="8" y="4" width="72" height="12" fill="#f0f7ff" />
-            <rect x="20" y="-6" width="38" height="12" fill="#ffffff" />
-            <rect x="52" y="-2" width="22" height="8" fill="#ffffff" />
+            <rect x="0" y="14" width="88" height="8" fill="#b69168" />
+            <rect x="8" y="4" width="72" height="12" fill="#eddabf" />
+            <rect x="20" y="-6" width="38" height="12" fill="#fbf4e4" />
+            <rect x="52" y="-2" width="22" height="8" fill="#fbf4e4" />
           </g>
         ))}
       </g>
 
-      {/* Distant Snow-Capped Alpine Mountains */}
-      <g fill="#7c94b8">
+      {/* Distant Warm Umber-Slate Dusk Mountains */}
+      <g fill="#5a4a3f">
         <rect x="0" y="166" width="214" height="54" />
         <rect x="30" y="146" width="128" height="22" />
         <rect x="62" y="130" width="60" height="18" />
@@ -470,14 +470,14 @@ export const ArenaFallbackSkySvg: React.FC = () => {
         <rect x="738" y="142" width="122" height="22" />
         <rect x="772" y="126" width="54" height="18" />
       </g>
-      {/* Sunlit Mountain Facets & Snow Caps */}
-      <g fill="#91a8ca">
+      {/* Sunlit Mountain Facets & Warm Ivory Peaks */}
+      <g fill="#7a6554">
         <rect x="92" y="146" width="66" height="22" />
         <rect x="308" y="152" width="40" height="20" />
         <rect x="604" y="148" width="42" height="22" />
         <rect x="800" y="142" width="60" height="22" />
       </g>
-      <g fill="#f3f7fc">
+      <g fill="#e9dac1">
         <rect x="74" y="130" width="36" height="10" />
         <rect x="68" y="138" width="16" height="6" />
         <rect x="292" y="152" width="32" height="8" />
@@ -486,34 +486,34 @@ export const ArenaFallbackSkySvg: React.FC = () => {
         <rect x="776" y="134" width="16" height="6" />
       </g>
 
-      {/* Rolling Meadow-Green Terraced Foothills */}
+      {/* Rolling Warm Olive-Moss Terraced Foothills */}
       <g>
-        <rect x="0" y="190" width="260" height="30" fill="#789e69" />
-        <rect x="0" y="190" width="260" height="6" fill="#8db27b" />
-        <rect x="640" y="190" width="260" height="30" fill="#789e69" />
-        <rect x="640" y="190" width="260" height="6" fill="#8db27b" />
-        <rect x="240" y="198" width="420" height="22" fill="#6f9460" />
-        <rect x="240" y="198" width="420" height="4" fill="#82a672" />
+        <rect x="0" y="190" width="260" height="30" fill="#677647" />
+        <rect x="0" y="190" width="260" height="6" fill="#7b8b56" />
+        <rect x="640" y="190" width="260" height="30" fill="#677647" />
+        <rect x="640" y="190" width="260" height="6" fill="#7b8b56" />
+        <rect x="240" y="198" width="420" height="22" fill="#5a683d" />
+        <rect x="240" y="198" width="420" height="4" fill="#6f7f4d" />
       </g>
 
       {/* Forest-Green Cypress Trees Flanking the Ridge */}
       <g>
         {[46, 74, 186, 224, 338, 554, 672, 708, 822, 852].map((cx, i) => (
           <g key={`fcy-${i}`}>
-            <rect x={cx + 3} y="212" width="4" height="8" fill="#5c3c24" />
+            <rect x={cx + 3} y="212" width="4" height="8" fill="#462b18" />
             <rect
               x={cx}
               y={i % 2 === 0 ? 192 : 196}
               width="10"
               height={i % 2 === 0 ? 20 : 16}
-              fill={i % 2 === 0 ? '#2f6b47' : '#3c7e54'}
+              fill={i % 2 === 0 ? '#2b5537' : '#356643'}
             />
             <rect
               x={cx + 2}
               y={i % 2 === 0 ? 182 : 188}
               width="6"
               height="12"
-              fill={i % 2 === 0 ? '#3c7e54' : '#488d5f'}
+              fill={i % 2 === 0 ? '#356643' : '#40744e'}
             />
           </g>
         ))}

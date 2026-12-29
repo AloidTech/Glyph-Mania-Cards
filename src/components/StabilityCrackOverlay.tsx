@@ -55,50 +55,50 @@ const StabilityCrackOverlayInner: React.FC<StabilityCrackOverlayProps> = ({
   const useLightInk = isBanner || inverted;
   const tierRank = meta.tier === 'hairline' ? 1 : meta.tier === 'fractured' ? 2 : 3;
 
-  // Sleek geometric crystalline palette (refined contrast — evident without visual mud)
-  const primaryInk = useLightInk ? 'rgba(248, 250, 252, 0.88)' : 'rgba(24, 24, 34, 0.78)';
-  const hairlineInk = useLightInk ? 'rgba(226, 232, 240, 0.72)' : 'rgba(30, 41, 59, 0.56)';
-  const bevelHighlight = useLightInk ? 'rgba(186, 230, 253, 0.52)' : 'rgba(255, 255, 255, 0.72)';
+  // Warm espresso/amber fracture palette harmonized with parchment & dark leather cards
+  const primaryInk = useLightInk ? 'rgba(251, 244, 228, 0.90)' : 'rgba(31, 21, 13, 0.80)';
+  const hairlineInk = useLightInk ? 'rgba(229, 210, 175, 0.72)' : 'rgba(79, 58, 38, 0.56)';
+  const bevelHighlight = useLightInk ? 'rgba(244, 209, 139, 0.52)' : 'rgba(251, 244, 228, 0.75)';
 
-  // Image 3 chromatic circuit & crystalline facet tint that escalates gently with instability
+  // Crystalline facet tint that escalates gently with instability
   const facetTint =
     meta.tier === 'fragile'
       ? useLightInk
-        ? 'rgba(217, 70, 239, 0.17)'
-        : 'rgba(190, 24, 93, 0.10)'
+        ? 'rgba(239, 68, 68, 0.22)'
+        : 'rgba(185, 28, 28, 0.12)'
       : meta.tier === 'fractured'
         ? useLightInk
-          ? 'rgba(167, 139, 250, 0.15)'
-          : 'rgba(109, 40, 217, 0.08)'
+          ? 'rgba(245, 158, 11, 0.20)'
+          : 'rgba(198, 152, 75, 0.14)'
         : useLightInk
-          ? 'rgba(148, 163, 184, 0.14)'
-          : 'rgba(71, 85, 105, 0.07)';
+          ? 'rgba(198, 152, 75, 0.16)'
+          : 'rgba(108, 81, 54, 0.09)';
 
   const circuitColor =
     meta.tier === 'fragile'
       ? useLightInk
-        ? 'rgba(103, 232, 249, 0.82)'
-        : 'rgba(14, 116, 144, 0.58)'
+        ? 'rgba(252, 165, 165, 0.85)'
+        : 'rgba(185, 28, 28, 0.58)'
       : meta.tier === 'fractured'
         ? useLightInk
-          ? 'rgba(125, 211, 252, 0.72)'
-          : 'rgba(37, 99, 235, 0.46)'
+          ? 'rgba(244, 209, 139, 0.78)'
+          : 'rgba(180, 83, 9, 0.48)'
         : useLightInk
-          ? 'rgba(186, 230, 253, 0.58)'
-          : 'rgba(71, 85, 105, 0.44)';
+          ? 'rgba(229, 210, 175, 0.58)'
+          : 'rgba(108, 81, 54, 0.42)';
 
   const stressAccent =
     meta.tier === 'fragile'
       ? useLightInk
-        ? '#fb7185'
+        ? '#fca5a5'
         : '#dc2626'
       : meta.tier === 'fractured'
         ? useLightInk
-          ? '#c084fc'
-          : '#9333ea'
+          ? '#f4d18b'
+          : '#b45309'
         : useLightInk
-          ? '#67e8f9'
-          : '#0284c7';
+          ? '#e5d2af'
+          : '#8b7257';
 
   // Crisp straight-edge diagonal shards + orthogonal micro-circuit traces tailored to card framing
   const cardClusters: GeometricFractureCluster[] = [

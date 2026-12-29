@@ -49,8 +49,8 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
     <section
       className={`border-[3px] mland:border-2 p-3 mland:p-2 space-y-3 mland:space-y-1.5 transition-colors duration-200 ${
         isP1
-          ? 'border-[#991b1b] bg-[#fffafa] pixel-shadow-red-sm'
-          : 'border-[#1e3a8a] bg-[#f8fbff] pixel-shadow-blue-sm'
+          ? 'border-[#991b1b] bg-[#efe0c2] pixel-shadow-red-sm'
+          : 'border-[#1e3a8a] bg-[#efe0c2] pixel-shadow-blue-sm'
       }`}
     >
       {/* Header & Numeric Total */}
@@ -58,15 +58,15 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
         <div>
           <h2
             className={`font-px text-[10px] mland:text-[8px] ${
-              isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
+              isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
             }`}
           >
             Stability Stages
           </h2>
-          <p className="text-[16px] mland:text-[12.5px] text-[#555] leading-tight">{stability.stageLabel}</p>
+          <p className="text-[16px] mland:text-[12.5px] text-[#5a422d] leading-tight">{stability.stageLabel}</p>
         </div>
         <div className="text-right tabular-nums">
-          <div className="font-px text-[12px] mland:text-[9.5px] text-[#111]">{stability.totalPercent}%</div>
+          <div className="font-px text-[12px] mland:text-[9.5px] text-[#1f150d]">{stability.totalPercent}%</div>
           <div className="text-[15px] mland:text-[12px] text-[#b45309] leading-tight">
             Misfire risk: {stability.failChancePercent}%
           </div>
@@ -75,32 +75,32 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
 
       {/* 3-Stage Segmented Bar (30% / 30% / 40%) */}
       <div
-        className={`grid grid-cols-10 gap-1 h-4 mland:h-2.5 border-2 p-0.5 ${
-          isP1 ? 'border-[#7f1d1d] bg-[#fee2e2]' : 'border-[#1e3a8a] bg-[#dbeafe]'
+        className={`grid grid-cols-10 gap-1 h-4 mland:h-2.5 border-2 p-0.5 bg-[#201710] ${
+          isP1 ? 'border-[#7f1d1d]' : 'border-[#1e3a8a]'
         }`}
       >
         {/* Stage 1: Element (3 cols = 30%) */}
         <div
           className={`col-span-3 h-full transition-colors ${
-            stability.elementPercent > 0 ? 'bg-[#15803d]' : 'bg-transparent'
+            stability.elementPercent > 0 ? 'bg-[#22c55e]' : 'bg-[#fbf4e4]/15'
           }`}
           title="Stage 1: Center Effector (+30%)"
         />
         {/* Stage 2: Cardinals (3 cols = 30%, proportional width inside) */}
-        <div className="col-span-3 h-full bg-white/80 relative overflow-hidden">
+        <div className="col-span-3 h-full bg-[#fbf4e4]/15 relative overflow-hidden">
           <div
             className={`h-full transition-all duration-150 ${
-              isP1 ? 'bg-[#d62828]' : 'bg-[#1d4ed8]'
+              isP1 ? 'bg-[#d62828]' : 'bg-[#3b82f6]'
             }`}
             style={{ width: `${(stability.cardinalCount / 4) * 100}%` }}
             title={`Stage 2: Stationary Anchors (${stability.cardinalPercent}%)`}
           />
         </div>
         {/* Stage 3: Forms (4 cols = 40%) */}
-        <div className="col-span-4 h-full bg-white/80 relative overflow-hidden">
+        <div className="col-span-4 h-full bg-[#fbf4e4]/15 relative overflow-hidden">
           <div
             className={`h-full transition-all duration-150 ${
-              isP1 ? 'bg-[#991b1b]' : 'bg-[#1e3a8a]'
+              isP1 ? 'bg-[#f4d18b]' : 'bg-[#c6984b]'
             }`}
             style={{ width: `${(stability.formPercent / 40) * 100}%` }}
             title={`Stage 3: Diagonal Forms (${stability.formPercent}%)`}
@@ -111,21 +111,21 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
       {/* Stage Breakdown Details */}
       <div
         className={`grid grid-cols-3 gap-2 mland:gap-1.5 pt-1 border-t-2 text-[15px] mland:text-[12px] ${
-          isP1 ? 'border-[#fecaca]' : 'border-[#bfdbfe]'
+          isP1 ? 'border-[#c89f93]' : 'border-[#9fb2d1]'
         }`}
       >
         <div>
           <div
             className={`font-px text-[7px] sm:text-[7.5px] mland:text-[6px] whitespace-nowrap ${
-              isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
+              isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
             }`}
           >
             1. Effector
           </div>
-          <div className="tabular-nums font-bold text-[#111]">
+          <div className="tabular-nums font-bold text-[#1f150d]">
             +{stability.elementPercent}% / 30%
           </div>
-          <div className="text-[#555] leading-tight">
+          <div className="text-[#5a422d] leading-tight">
             {glyph.element ? ELEMENT_VISUALS[glyph.element].name : 'Empty'}
           </div>
         </div>
@@ -133,12 +133,12 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
         <div>
           <div
             className={`font-px text-[7px] sm:text-[7.5px] mland:text-[6px] whitespace-nowrap ${
-              isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
+              isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
             }`}
           >
             2. Anchors
           </div>
-          <div className="tabular-nums font-bold text-[#111]">
+          <div className="tabular-nums font-bold text-[#1f150d]">
             +{stability.cardinalPercent}% / 30%
           </div>
           <div className="flex flex-wrap gap-0.5 sm:gap-1 mt-0.5">
@@ -148,11 +148,11 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
                 className={`font-px text-[7px] mland:text-[5.5px] px-1 mland:px-0.5 py-0.5 border ${
                   cardSet.has(slot)
                     ? isP1
-                      ? 'border-[#7f1d1d] bg-[#d62828] text-white'
-                      : 'border-[#1e3a8a] bg-[#1d4ed8] text-white'
+                      ? 'border-[#7f1d1d] bg-[#b91c1c] text-[#fbf4e4]'
+                      : 'border-[#1e3a8a] bg-[#1d4ed8] text-[#fbf4e4]'
                     : isP1
-                      ? 'border-[#fca5a5] bg-white text-[#999]'
-                      : 'border-[#93c5fd] bg-white text-[#999]'
+                      ? 'border-[#c89f93] bg-[#fbf4e4] text-[#8b7257]'
+                      : 'border-[#9fb2d1] bg-[#fbf4e4] text-[#8b7257]'
                 }`}
               >
                 {slot}
@@ -164,15 +164,15 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
         <div>
           <div
             className={`font-px text-[7px] sm:text-[7.5px] mland:text-[6px] whitespace-nowrap ${
-              isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
+              isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
             }`}
           >
             3. Forms
           </div>
-          <div className="tabular-nums font-bold text-[#111]">
+          <div className="tabular-nums font-bold text-[#1f150d]">
             +{stability.formPercent}% / 40%
           </div>
-          <div className="text-[#555] leading-tight tabular-nums">
+          <div className="text-[#5a422d] leading-tight tabular-nums">
             {stability.validFormCount}/4 paired
           </div>
         </div>
@@ -187,12 +187,12 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
         <div className="flex items-center justify-between gap-2 mb-1.5 mland:mb-1">
           <span
             className={`font-px text-[8.5px] mland:text-[7px] ${
-              isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
+              isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
             }`}
           >
             Phenomenon Output
           </span>
-          <span className="text-[15px] mland:text-[12px] text-[#555]">{EMISSION_LABELS[glyph.emissionPattern]}</span>
+          <span className="text-[15px] mland:text-[12px] text-[#5a422d]">{EMISSION_LABELS[glyph.emissionPattern]}</span>
         </div>
 
         {preview ? (
@@ -200,14 +200,14 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
             <div
               className={`flex items-start justify-between border-2 px-2.5 py-1.5 mland:px-2 mland:py-1 gap-2 ${
                 isP1
-                  ? 'bg-[#fef2f2] border-[#991b1b]'
-                  : 'bg-[#eff6ff] border-[#1e3a8a]'
+                  ? 'bg-[#fbf4e4] border-[#991b1b]'
+                  : 'bg-[#fbf4e4] border-[#1e3a8a]'
               }`}
             >
               <div className="min-w-0 flex-1">
                 <ExpandableText
                   text={preview.blueprintSummary.spellName}
-                  className="font-px text-[8.5px] mland:text-[7px] text-[#111] leading-snug"
+                  className="font-px text-[8.5px] mland:text-[7px] text-[#1f150d] leading-snug"
                 />
               </div>
               {preview.blueprintSummary.isWall ? (
@@ -219,7 +219,7 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
                   +{preview.blueprintSummary.wallStrength} WALL
                 </span>
               ) : (
-                <span className="font-px text-[8.5px] mland:text-[7px] text-[#d62828] tabular-nums whitespace-nowrap shrink-0">
+                <span className="font-px text-[8.5px] mland:text-[7px] text-[#b91c1c] tabular-nums whitespace-nowrap shrink-0">
                   {preview.blueprintSummary.totalExpectedHitDamage} DMG
                 </span>
               )}
@@ -229,21 +229,21 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
               <div
                 className={`border p-1.5 ${
                   isP1
-                    ? 'border-[#fecaca] bg-[#fff5f5]'
-                    : 'border-[#bfdbfe] bg-[#eff6ff]'
+                    ? 'border-[#c89f93] bg-[#faf3e2]'
+                    : 'border-[#9fb2d1] bg-[#faf3e2]'
                 }`}
               >
                 <div
                   className={`font-px text-[7px] ${
-                    isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
+                    isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
                   }`}
                 >
                   Stage 1 (Top)
                 </div>
-                <div className="text-[#111] font-bold">
+                <div className="text-[#1f150d] font-bold">
                   {glyph.forms.first ? FORM_SPECS[glyph.forms.first].displayLabel : 'Bolt (Default)'}
                 </div>
-                <div className="text-[#555] leading-tight">
+                <div className="text-[#5a422d] leading-tight">
                   {glyph.forms.first
                     ? FORM_SPECS[glyph.forms.first].stage1Summary
                     : BASE_FORM_SPEC.stage1Summary}
@@ -253,21 +253,21 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
               <div
                 className={`border p-1.5 ${
                   isP1
-                    ? 'border-[#fecaca] bg-[#fff5f5]'
-                    : 'border-[#bfdbfe] bg-[#eff6ff]'
+                    ? 'border-[#c89f93] bg-[#faf3e2]'
+                    : 'border-[#9fb2d1] bg-[#faf3e2]'
                 }`}
               >
                 <div
                   className={`font-px text-[7px] ${
-                    isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
+                    isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
                   }`}
                 >
                   Stage 2 (Bottom)
                 </div>
-                <div className="text-[#111] font-bold">
+                <div className="text-[#1f150d] font-bold">
                   {glyph.forms.last ? FORM_SPECS[glyph.forms.last].displayLabel : 'None'}
                 </div>
-                <div className="text-[#555] leading-tight">
+                <div className="text-[#5a422d] leading-tight">
                   {glyph.forms.last
                     ? FORM_SPECS[glyph.forms.last].stage2Summary
                     : 'Add SW+SE pair for 2nd stage'}
@@ -275,7 +275,7 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[15px] text-[#555] tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[15px] text-[#5a422d] tabular-nums">
               {preview.blueprintSummary.isWall ? (
                 <>
                   <span>Role: Vertical Defensive Wall (0 DMG to opponent)</span>
@@ -303,7 +303,7 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
                         if (stunSec <= 0) return null;
                         const mult = getTimeBracketStunMultiplier(castTimeSec);
                         return (
-                          <strong className="text-[#d62828] ml-1.5">
+                          <strong className="text-[#b91c1c] ml-1.5">
                             · Stun -{formatSecondsShort(stunSec)} (×{mult})
                           </strong>
                         );
@@ -320,7 +320,7 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
             </div>
           </div>
         ) : (
-          <div className="text-[16px] text-[#b45309] border border-dashed border-[#b45309] bg-[#fffbeb] px-2.5 py-1.5">
+          <div className="text-[16px] text-[#8a4f0a] border border-dashed border-[#b45309] bg-[#fdf4dd] px-2.5 py-1.5">
             Resolve blocking issues in Fix Guide to assemble a solid phenomenon.
           </div>
         )}

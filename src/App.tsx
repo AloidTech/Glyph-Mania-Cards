@@ -14,9 +14,10 @@ import { DiagnosticsTabs } from './components/DiagnosticsTabs';
 import { ErrorToastPopup } from './components/ErrorToastPopup';
 import { FloatingDrawToolbar } from './components/FloatingDrawToolbar';
 import { HealthBar } from './components/HealthBar';
-import { HomeScreen } from './components/HomeScreen';
+import { HomeScreen, preloadHomeDeskAssets } from './components/HomeScreen';
 import { HudTimerBar } from './components/HudTimerBar';
 import { CardPlayScene } from './components/CardPlayScene';
+import { UniversalLoadingScreen } from './components/UniversalLoadingScreen';
 import { MatchIntroOverlay } from './components/MatchIntroOverlay';
 import {
   DEFAULT_MATCH_SETTINGS,
@@ -401,9 +402,30 @@ export default function App() {
   const [screen, setScreen] = useState<
     'home' | 'match' | 'online-hub' | 'online-lobby' | 'online-match'
   >('home');
+  const [homeLoading, setHomeLoading] = useState(true);
+  const [homeBootDone, setHomeBootDone] = useState(false);
   const [localConfirmAction, setLocalConfirmAction] = useState<'home' | 'reset' | null>(null);
   const [pauseOpen, setPauseOpen] = useState(false);
   const [turnCallout, setTurnCallout] = useState<TurnCalloutData | null>(null);
+
+  const handleHomeReady = useCallback(() => {
+    setHomeLoading(false);
+    setHomeBootDone(true);
+  }, []);
+
+  const navigateHomeWithLoading = useCallback(() => {
+    setHomeLoading(true);
+    void preloadHomeDeskAssets();
+    setSetupOpen(false);
+    setConcordanceOpen(false);
+    setScreen('home');
+  }, []);
+
+  useEffect(() => {
+    if (screen !== 'home') {
+      setHomeLoading(false);
+    }
+  }, [screen]);
 
   // Player identity (Guest Nickname + optional Google Sign-In & Firestore stats)
   const [nickname, setNickname] = useState<string>(() => loadLocalNickname());
@@ -1807,11 +1829,9 @@ export default function App() {
       tutorialClashOutcomeRef.current = null;
       setAtArena(false);
     }
-    setSetupOpen(false);
-    setConcordanceOpen(false);
-    setScreen('home');
+    navigateHomeWithLoading();
     retroAudio.playToggle();
-  }, [tutorialActive]);
+  }, [tutorialActive, navigateHomeWithLoading]);
 
   // Launch Guided Clash Challenge (Rival Fire Dash Projectile -> Untimed Counter-Cast)
   const startTutorialGuidedClash = useCallback(async () => {
@@ -4049,8 +4069,8 @@ export default function App() {
     <div
       className={
         screen === 'home' || screen === 'online-hub' || screen === 'online-lobby'
-          ? 'min-h-[100svh] w-full bg-white text-[#111]'
-          : 'fixed top-0 left-0 right-0 w-full overflow-clip bg-white text-[#111]'
+          ? 'min-h-[100svh] w-full bg-[#14100c] text-[#1f150d]'
+          : 'fixed top-0 left-0 right-0 w-full overflow-clip bg-[#14100c] text-[#1f150d]'
       }
       style={
         screen === 'home' || screen === 'online-hub' || screen === 'online-lobby'
@@ -4058,6 +4078,13 @@ export default function App() {
           : { height: 'var(--app-h, 100%)' }
       }
     >
+      {/* Universal Study Preloader (holds Home hidden until desk, fonts, and 3D tome draw cleanly) */}
+      <UniversalLoadingScreen
+        visible={screen === 'home' && homeLoading}
+        message={homeBootDone ? 'Returning to Study…' : 'Preparing Study…'}
+        detail="Warming candlelit desk, 3D tome & arcane cards"
+      />
+
       {/* Start Match Settings Modal */}
       <MatchSetupModal
         open={setupOpen}
@@ -4083,7 +4110,8 @@ export default function App() {
       <CardPlayScene
         data={screen === 'match' ? phenoFlash : null}
         canDismiss
-        unlockDelaySec={tutorialActive ? 2 : 4}
+        unlockDelaySec={1.5}
+        autoSkipSec={5}
         onDismiss={handleDismissPhenoFlash}
         onShatterComplete={handleDismissPhenoFlash}
       />
@@ -4283,6 +4311,7 @@ export default function App() {
           }}
           onToggleMute={handleToggleMute}
           onToggleFullscreen={handleToggleFullscreen}
+          onSceneReady={handleHomeReady}
         />
       ) : screen === 'online-hub' ? (
         <OnlineHubScreen
@@ -4306,7 +4335,7 @@ export default function App() {
           }}
           onBackHome={() => {
             retroAudio.playToggle();
-            setScreen('home');
+            navigateHomeWithLoading();
           }}
           onClearError={() => setOnlineError(null)}
         />
@@ -4386,26 +4415,22 @@ export default function App() {
             style={{ backgroundColor: activePlayer === 0 ? '#d62828' : '#1d4ed8' }}
           />
           <header
-            className={`w-full border-b-[3px] mland:border-b-2 transition-opacity duration-150 ${
+            className={`w-full border-b-[3px] mland:border-b-2 bg-[#201710] text-[#fbf4e4] transition-opacity duration-150 ${
               phenoFlash ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
             }${
               activePlayer === 0
-                ? 'border-[#b91c1c] bg-[#fee2e2]'
-                : 'border-[#1d4ed8] bg-[#dbeafe]'
+                ? 'border-[#b91c1c]'
+                : 'border-[#1d4ed8]'
             }`}
           >
             <div className="w-full max-w-6xl mx-auto px-2.5 sm:px-4 mland:px-2.5 py-1.5 sm:py-2 mland:py-1 flex items-center justify-between gap-2 sm:gap-3 mland:gap-2">
               <div className="flex items-center gap-2 sm:gap-3 mland:gap-1.5 min-w-0">
-                <span
-                  className={`font-px text-[9.5px] sm:text-[12px] mland:text-[8.5px] whitespace-nowrap shrink-0 ${
-                    activePlayer === 0 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
-                  }`}
-                >
+                <span className="font-px text-[9.5px] sm:text-[12px] mland:text-[8.5px] whitespace-nowrap shrink-0 text-[#f4d18b]">
                   Glyph Mania
                 </span>
                 <span
-                  className={`inline-flex font-px text-[7.5px] sm:text-[8px] mland:text-[6.5px] px-1.5 sm:px-2 mland:px-1.5 py-1 mland:py-0.5 text-white border-2 border-[#111] whitespace-nowrap shrink-0 ${
-                    activePlayer === 0 ? 'bg-[#d62828]' : 'bg-[#1d4ed8]'
+                  className={`inline-flex font-px text-[7.5px] sm:text-[8px] mland:text-[6.5px] px-1.5 sm:px-2 mland:px-1.5 py-1 mland:py-0.5 text-[#fbf4e4] border-2 border-[#0d0805] whitespace-nowrap shrink-0 ${
+                    activePlayer === 0 ? 'bg-[#b91c1c]' : 'bg-[#1d4ed8]'
                   }`}
                 >
                   {tutorialActive ? 'TUTORIAL' : `P${activePlayer + 1} TURN`}
@@ -4434,7 +4459,7 @@ export default function App() {
                 />
               </div>
 
-              {/* Right Controls: Dark Beveled Square Concordance & Pause Icon Buttons */}
+              {/* Right Controls: Candlelit Brass Beveled Square Concordance & Pause Icon Buttons */}
               <div className="flex items-center gap-2 mland:gap-1.5 shrink-0">
                 <button
                   type="button"
@@ -4456,10 +4481,10 @@ export default function App() {
                   }}
                   aria-label="Open Sigil Concordance"
                   title="Sigil Concordance"
-                  className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#161922] hover:bg-[#232837] active:translate-y-[1px] border-2 border-[#3f4656] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#312318] hover:bg-[#423022] active:translate-y-[1px] border-2 border-[#c6984b] text-[#f4d18b] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   style={{
                     boxShadow:
-                      '0 0 0 2px #090a0f, inset 0 2px 0 rgba(255,255,255,0.09), inset 0 -2px 0 rgba(0,0,0,0.45)',
+                      '0 0 0 2px #0d0805, inset 0 2px 0 rgba(244,209,139,0.16), inset 0 -2px 0 rgba(0,0,0,0.45)',
                   }}
                 >
                   <ConcordanceBookIcon monochrome className="w-5 h-5 mland:w-3.5 mland:h-3.5 shrink-0" />
@@ -4475,10 +4500,10 @@ export default function App() {
                     }}
                     aria-label="Open Pause Menu"
                     title="Pause Menu (SFX, Fullscreen, Reset, Exit)"
-                    className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#161922] hover:bg-[#232837] active:translate-y-[1px] border-2 border-[#3f4656] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#312318] hover:bg-[#423022] active:translate-y-[1px] border-2 border-[#c6984b] text-[#f4d18b] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                     style={{
                       boxShadow:
-                        '0 0 0 2px #090a0f, inset 0 2px 0 rgba(255,255,255,0.09), inset 0 -2px 0 rgba(0,0,0,0.45)',
+                        '0 0 0 2px #0d0805, inset 0 2px 0 rgba(244,209,139,0.16), inset 0 -2px 0 rgba(0,0,0,0.45)',
                     }}
                   >
                     <PausePixelIcon className="w-4 h-4 mland:w-3 mland:h-3 shrink-0" />
@@ -4521,24 +4546,24 @@ export default function App() {
                 <div
                   className={`w-full max-w-[316px] sm:max-w-[348px] mland:max-w-[244px] border-[3px] mland:border-2 px-3 py-2 mland:px-2 mland:py-1 ${
                     activePlayer === 0
-                      ? 'border-[#b91c1c] bg-[#fee2e2] pixel-shadow-red-sm'
-                      : 'border-[#1d4ed8] bg-[#dbeafe] pixel-shadow-blue-sm'
+                      ? 'border-[#b91c1c] bg-[#efe0c2] pixel-shadow-red-sm'
+                      : 'border-[#1d4ed8] bg-[#efe0c2] pixel-shadow-blue-sm'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
                       className={`font-px text-[8.5px] mland:text-[6.5px] whitespace-nowrap ${
-                        activePlayer === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
+                        activePlayer === 0 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
                       }`}
                     >
                       COUNTER MODE
                     </span>
-                    <span className="font-px text-[8px] mland:text-[6.5px] text-[#111] tabular-nums whitespace-nowrap">
+                    <span className="font-px text-[8px] mland:text-[6.5px] text-[#1f150d] tabular-nums whitespace-nowrap">
                       PWR {counterContext.incomingContender.baseClashPower}
                       {counterContext.incomingContender.mode === 'STATIONARY' ? ' ×1.35' : ''}
                     </span>
                   </div>
-                  <div className="mt-1 mland:mt-0.5 flex items-start gap-2 text-[17px] mland:text-[13px] leading-snug text-[#111]">
+                  <div className="mt-1 mland:mt-0.5 flex items-start gap-2 text-[17px] mland:text-[13px] leading-snug text-[#1f150d]">
                     <ElementPixelIcon
                       element={counterContext.incomingContender.element}
                       className="w-4 h-4 mland:w-3 mland:h-3 shrink-0 mt-0.5"
@@ -4550,7 +4575,7 @@ export default function App() {
                       />
                     </div>
                   </div>
-                  <div className="text-[15px] mland:text-[11.5px] text-[#444] mt-0.5 leading-tight">
+                  <div className="text-[15px] mland:text-[11.5px] text-[#5a422d] mt-0.5 leading-tight">
                     {ELEMENT_VISUALS[counterContext.incomingContender.element].name} ·{' '}
                     {ALL_FORM_SPECS[counterContext.incomingContender.stage1Form].displayLabel} ·{' '}
                     {counterContext.incomingContender.mode === 'STATIONARY'
@@ -4574,7 +4599,7 @@ export default function App() {
                     <div
                       key={stunNotice.id}
                       role="status"
-                      className="animate-stun-deduct-pop pointer-events-none absolute -top-4 right-2 z-20 font-px text-[11px] mland:text-[8.5px] bg-[#fef2f2] text-[#d62828] border-2 border-[#d62828] px-2.5 py-1 pixel-shadow-sm whitespace-nowrap"
+                      className="animate-stun-deduct-pop pointer-events-none absolute -top-4 right-2 z-20 font-px text-[11px] mland:text-[8.5px] bg-[#f8ece4] text-[#b91c1c] border-2 border-[#b91c1c] px-2.5 py-1 pixel-shadow-sm whitespace-nowrap"
                     >
                       -{formatSecondsShort(stunNotice.amountSec)} STUN
                     </div>

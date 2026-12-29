@@ -1691,10 +1691,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
 
   // Clear, unambiguous phase pill for header feedback under latency
   const phaseBadge = useMemo(() => {
-    if (match.phase === 'intro') return { label: 'MATCH INTRO', cls: 'bg-[#111] text-white' };
-    if (shatterSceneData) return { label: 'CARD SHATTERED!', cls: 'bg-[#fee2e2] text-[#991b1b]' };
-    if (casterBreakEvent) return { label: 'CARD SHATTERED!', cls: 'bg-[#fee2e2] text-[#991b1b]' };
-    if (effectiveFlipEvent) return { label: 'REVEALING CARD', cls: 'bg-[#fef3c7] text-[#92400e]' };
+    if (match.phase === 'intro') return { label: 'MATCH INTRO', cls: 'bg-[#14100c] text-[#f4d18b]' };
+    if (shatterSceneData) return { label: 'CARD SHATTERED!', cls: 'bg-[#f8ece4] text-[#991b1b]' };
+    if (casterBreakEvent) return { label: 'CARD SHATTERED!', cls: 'bg-[#f8ece4] text-[#991b1b]' };
+    if (effectiveFlipEvent) return { label: 'REVEALING CARD', cls: 'bg-[#f2e4c7] text-[#854d0e]' };
     if (isCardPlayHolding) {
       return {
         label: activePreview?.unlocked
@@ -1703,29 +1703,29 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             : 'OPP SWIPING'
           : 'SPELL PREVIEW',
         cls: activePreview?.unlocked
-          ? 'bg-[#dcfce7] text-[#15803d]'
-          : 'bg-[#fef3c7] text-[#92400e]',
+          ? 'bg-[#dcead5] text-[#14532d]'
+          : 'bg-[#f2e4c7] text-[#854d0e]',
       };
     }
-    if (isDeductionHolding) return { label: "TIME'S UP", cls: 'bg-[#fee2e2] text-[#991b1b]' };
-    if (match.phase === 'victory') return { label: 'DUEL OVER', cls: 'bg-[#111] text-white' };
-    if (isRoundConcluded) return { label: 'ROUND COMPLETE', cls: 'bg-[#dcfce7] text-[#15803d]' };
+    if (isDeductionHolding) return { label: "TIME'S UP", cls: 'bg-[#f8ece4] text-[#991b1b]' };
+    if (match.phase === 'victory') return { label: 'DUEL OVER', cls: 'bg-[#14100c] text-[#f4d18b]' };
+    if (isRoundConcluded) return { label: 'ROUND COMPLETE', cls: 'bg-[#dcead5] text-[#14532d]' };
     if (isReactionWindow) {
       return amIReacting
-        ? { label: 'COUNTER WINDOW', cls: 'bg-[#fee2e2] text-[#991b1b]' }
-        : { label: 'OPP REACTING', cls: 'bg-[#fef3c7] text-[#92400e]' };
+        ? { label: 'COUNTER WINDOW', cls: 'bg-[#f8ece4] text-[#991b1b]' }
+        : { label: 'OPP REACTING', cls: 'bg-[#f2e4c7] text-[#854d0e]' };
     }
     if (isMyDraw) {
       return isCounterDraft
-        ? { label: 'YOUR COUNTER', cls: 'bg-[#d62828] text-white' }
-        : { label: 'YOUR TURN', cls: mySeat === 0 ? 'bg-[#d62828] text-white' : 'bg-[#1d4ed8] text-white' };
+        ? { label: 'YOUR COUNTER', cls: 'bg-[#b91c1c] text-[#fbf4e4]' }
+        : { label: 'YOUR TURN', cls: mySeat === 0 ? 'bg-[#b91c1c] text-[#fbf4e4]' : 'bg-[#1d4ed8] text-[#fbf4e4]' };
     }
     if (isOpponentDraw) {
       return isCounterDraft
-        ? { label: 'OPP COUNTERING', cls: 'bg-[#fef3c7] text-[#92400e]' }
-        : { label: 'OPP DRAWING', cls: 'bg-[#f4f4f5] text-[#111]' };
+        ? { label: 'OPP COUNTERING', cls: 'bg-[#f2e4c7] text-[#854d0e]' }
+        : { label: 'OPP DRAWING', cls: 'bg-[#e5d2af] text-[#1f150d]' };
     }
-    return { label: 'IN DUEL', cls: 'bg-[#f4f4f5] text-[#111]' };
+    return { label: 'IN DUEL', cls: 'bg-[#e5d2af] text-[#1f150d]' };
   }, [
     shatterSceneData,
     casterBreakEvent,
@@ -1778,10 +1778,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           : 'Play Again';
 
   return (
-    <div className="h-full w-full overflow-clip bg-white text-[#111] flex flex-col">
+    <div className="h-full w-full overflow-clip bg-[#14100c] text-[#1f150d] flex flex-col">
       {/* Reconnecting Banner */}
       {connectionState === 'reconnecting' && (
-        <div className="bg-[#fef3c7] border-b-2 border-[#111] px-4 py-1.5 text-center font-px text-[8.5px] text-[#92400e] flex items-center justify-center gap-2 shrink-0">
+        <div className="bg-[#f2e4c7] border-b-2 border-[#0d0805] px-4 py-1.5 text-center font-px text-[8.5px] text-[#854d0e] flex items-center justify-center gap-2 shrink-0">
           <Wifi className="w-3.5 h-3.5 animate-pulse" />
           <span>CONNECTION LOST — RECONNECTING TO ROOM {snapshot.code}…</span>
         </div>
@@ -1789,12 +1789,12 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
 
       {/* Server Notice Toast */}
       {noticeMessage && (
-        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 border-[3px] border-[#111] bg-[#eff6ff] text-[#1e3a8a] px-3.5 py-2 pixel-shadow-sm flex items-center gap-3 max-w-[92vw]">
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 border-[3px] border-[#201710] bg-[#efe0c2] text-[#1f150d] px-3.5 py-2 pixel-shadow-sm flex items-center gap-3 max-w-[92vw]">
           <span className="text-[17px]">{noticeMessage}</span>
           <button
             type="button"
             onClick={onClearNotice}
-            className="font-px text-[8px] px-1.5 py-0.5 border border-[#111] bg-white text-[#111] cursor-pointer"
+            className="font-px text-[8px] px-1.5 py-0.5 border border-[#201710] bg-[#fbf4e4] text-[#1f150d] cursor-pointer"
           >
             X
           </button>
@@ -1822,9 +1822,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         data={activeCardPlayData}
         canDismiss={amIPreviewCaster}
         externalLockSecondsLeft={
-          activePreview ? Math.min(4, Math.ceil(activePreview.lockRemainingMs / 1000)) : 0
+          activePreview ? Math.min(2, Math.ceil(activePreview.lockRemainingMs / 1000)) : 0
         }
-        externalLockTotalSec={4}
+        externalLockTotalSec={2}
+        autoSkipSec={6}
         waitingForCasterName={activePreview?.casterName}
         deferHideUntilCleared
         onDismiss={handleCasterDismissPreview}
@@ -1933,19 +1934,19 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
 
             {/* Online Match Header */}
             <header
-              className={`w-full border-b-[3px] mland:border-b-2 px-2.5 sm:px-4 mland:px-2.5 py-1.5 sm:py-2 mland:py-1 flex items-center justify-between gap-2 shrink-0 transition-opacity duration-150 ${
+              className={`w-full border-b-[3px] mland:border-b-2 bg-[#201710] text-[#fbf4e4] px-2.5 sm:px-4 mland:px-2.5 py-1.5 sm:py-2 mland:py-1 flex items-center justify-between gap-2 shrink-0 transition-opacity duration-150 ${
                 isCardPlayHolding ? 'opacity-0 pointer-events-none ' : 'opacity-100 '
               }${
                 (match.drawingSeat ?? match.activePlayer) === 0
-                  ? 'border-[#b91c1c] bg-[#fee2e2]'
-                  : 'border-[#1d4ed8] bg-[#dbeafe]'
+                  ? 'border-[#b91c1c]'
+                  : 'border-[#1d4ed8]'
               }`}
             >
               <div className="flex items-center gap-2 mland:gap-1.5 min-w-0">
                 <span
-                  className={`font-px text-[8px] mland:text-[6.5px] px-1.5 py-1 mland:py-0.5 border-2 border-[#111] text-white whitespace-nowrap shrink-0 ${
+                  className={`font-px text-[8px] mland:text-[6.5px] px-1.5 py-1 mland:py-0.5 border-2 border-[#0d0805] text-[#fbf4e4] whitespace-nowrap shrink-0 ${
                     (match.drawingSeat ?? match.activePlayer) === 0
-                      ? 'bg-[#991b1b]'
+                      ? 'bg-[#b91c1c]'
                       : 'bg-[#1e3a8a]'
                   }`}
                 >
@@ -1953,14 +1954,14 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                   {snapshot.code}
                 </span>
                 <span
-                  className={`hidden md:inline-block mland:inline-block font-px text-[7.5px] mland:text-[6.5px] px-2 mland:px-1.5 py-1 mland:py-0.5 border-2 border-[#111] whitespace-nowrap shrink-0 ${phaseBadge.cls}`}
+                  className={`hidden md:inline-block mland:inline-block font-px text-[7.5px] mland:text-[6.5px] px-2 mland:px-1.5 py-1 mland:py-0.5 border-2 border-[#0d0805] whitespace-nowrap shrink-0 ${phaseBadge.cls}`}
                 >
                   {phaseBadge.label}
                 </span>
                 {oppStatus && (
                   <span
                     title={`Opponent ${oppStatus.nickname}: ${oppStatus.activityLabel}`}
-                    className="inline-flex items-center gap-1.5 border-2 border-[#111] bg-white px-2 py-0.5 mland:px-1.5 mland:py-0.5 min-w-0 max-w-[165px] sm:max-w-[220px]"
+                    className="inline-flex items-center gap-1.5 border-2 border-[#0d0805] bg-[#faf3e2] px-2 py-0.5 mland:px-1.5 mland:py-0.5 min-w-0 max-w-[165px] sm:max-w-[220px]"
                   >
                     <span
                       className={`w-2 h-2 shrink-0 inline-block ${
@@ -1973,10 +1974,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                               : 'bg-[#71717a]'
                       }`}
                     />
-                    <span className="font-px text-[6.5px] sm:text-[7px] text-[#111] truncate">
+                    <span className="font-px text-[6.5px] sm:text-[7px] text-[#1f150d] truncate">
                       {oppStatus.nickname}
                     </span>
-                    <span className="hidden lg:inline text-[14px] text-[#555] whitespace-nowrap">
+                    <span className="hidden lg:inline text-[14px] text-[#5a422d] whitespace-nowrap">
                       · {oppStatus.activityLabel}
                     </span>
                   </span>
@@ -2005,17 +2006,17 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 />
               </div>
 
-              {/* Right Controls: Dark Beveled Square Concordance & Pause Icon Buttons */}
+              {/* Right Controls: Candlelit Brass Beveled Square Concordance & Pause Icon Buttons */}
               <div className="flex items-center gap-2 mland:gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={onOpenConcordance}
                   aria-label="Open Sigil Concordance"
                   title="Sigil Concordance"
-                  className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#161922] hover:bg-[#232837] active:translate-y-[1px] border-2 border-[#3f4656] text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#312318] hover:bg-[#423022] active:translate-y-[1px] border-2 border-[#c6984b] text-[#f4d18b] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   style={{
                     boxShadow:
-                      '0 0 0 2px #090a0f, inset 0 2px 0 rgba(255,255,255,0.09), inset 0 -2px 0 rgba(0,0,0,0.45)',
+                      '0 0 0 2px #0d0805, inset 0 2px 0 rgba(244,209,139,0.16), inset 0 -2px 0 rgba(0,0,0,0.45)',
                   }}
                 >
                   <ConcordanceBookIcon monochrome className="w-5 h-5 mland:w-3.5 mland:h-3.5 shrink-0" />
@@ -2028,10 +2029,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                   }}
                   aria-label="Open Pause Menu"
                   title="Pause Menu (SFX, Fullscreen, Leave Match)"
-                  className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#161922] hover:bg-[#232837] active:translate-y-[1px] border-2 border-[#3f4656] text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  className="w-9 h-9 sm:w-10 sm:h-10 mland:w-7 mland:h-7 bg-[#312318] hover:bg-[#423022] active:translate-y-[1px] border-2 border-[#c6984b] text-[#f4d18b] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   style={{
                     boxShadow:
-                      '0 0 0 2px #090a0f, inset 0 2px 0 rgba(255,255,255,0.09), inset 0 -2px 0 rgba(0,0,0,0.45)',
+                      '0 0 0 2px #0d0805, inset 0 2px 0 rgba(244,209,139,0.16), inset 0 -2px 0 rgba(0,0,0,0.45)',
                   }}
                 >
                   <PausePixelIcon className="w-4 h-4 mland:w-3 mland:h-3 shrink-0" />
@@ -2070,24 +2071,24 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     <div
                       className={`w-full max-w-[316px] sm:max-w-[348px] mland:max-w-[244px] border-[3px] mland:border-2 px-3 py-2 mland:px-2 mland:py-1 ${
                         mySeat === 0
-                          ? 'border-[#b91c1c] bg-[#fee2e2] pixel-shadow-red-sm'
-                          : 'border-[#1d4ed8] bg-[#dbeafe] pixel-shadow-blue-sm'
+                          ? 'border-[#b91c1c] bg-[#efe0c2] pixel-shadow-red-sm'
+                          : 'border-[#1d4ed8] bg-[#efe0c2] pixel-shadow-blue-sm'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span
                           className={`font-px text-[8.5px] mland:text-[6.5px] ${
-                            mySeat === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
+                            mySeat === 0 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
                           }`}
                         >
                           COUNTER MODE
                         </span>
-                        <span className="font-px text-[8px] mland:text-[6.5px] text-[#111] tabular-nums">
+                        <span className="font-px text-[8px] mland:text-[6.5px] text-[#1f150d] tabular-nums">
                           PWR {match.pendingIncoming.contender.baseClashPower}
                           {match.pendingIncoming.contender.mode === 'STATIONARY' ? ' ×1.35' : ''}
                         </span>
                       </div>
-                      <div className="mt-1 mland:mt-0.5 flex items-start gap-1.5 text-[17px] mland:text-[13px] text-[#111] font-bold">
+                      <div className="mt-1 mland:mt-0.5 flex items-start gap-1.5 text-[17px] mland:text-[13px] text-[#1f150d] font-bold">
                         <ElementPixelIcon
                           element={match.pendingIncoming.contender.element}
                           className="w-4 h-4 mland:w-3 mland:h-3 shrink-0 mt-0.5"
@@ -2099,7 +2100,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                           />
                         </div>
                       </div>
-                      <div className="text-[15px] mland:text-[11.5px] text-[#444] leading-tight">
+                      <div className="text-[15px] mland:text-[11.5px] text-[#5a422d] leading-tight">
                         {ELEMENT_VISUALS[match.pendingIncoming.contender.element].name} ·{' '}
                         {ALL_FORM_SPECS[match.pendingIncoming.contender.stage1Form].displayLabel} ·{' '}
                         {match.pendingIncoming.contender.mode === 'STATIONARY'
@@ -2364,10 +2365,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               !winnerFighter && (
                 <div className="pointer-events-none absolute inset-x-3 top-14 sm:top-16 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,520px)]">
                   <div
-                    className={`border-[4px] px-4 py-3 text-center ${
+                    className={`border-[4px] bg-[#efe0c2]/95 px-4 py-3 text-center ${
                       match.roundConcluded.nextPlayerSeat === 0
-                        ? 'border-[#b91c1c] bg-[#fff5f5]/95 pixel-shadow-red'
-                        : 'border-[#1d4ed8] bg-[#eff6ff]/95 pixel-shadow-blue'
+                        ? 'border-[#b91c1c] pixel-shadow-red'
+                        : 'border-[#1d4ed8] pixel-shadow-blue'
                     }`}
                   >
                     <div
@@ -2379,7 +2380,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     >
                       {match.roundConcluded.summaryTitle}
                     </div>
-                    <p className="mt-1 text-[17px] text-[#333] leading-snug">
+                    <p className="mt-1 text-[17px] text-[#4a3625] leading-snug">
                       {match.roundConcluded.summaryDetail}
                     </p>
                   </div>
@@ -2394,10 +2395,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               (match.roundConcluded.nextPlayerSeat !== mySeat || proceedSubmitting) && (
                 <div className="absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,440px)]">
                   <div
-                    className={`border-[4px] px-4 py-3.5 text-center ${
+                    className={`border-[4px] bg-[#efe0c2]/95 px-4 py-3.5 text-center ${
                       match.roundConcluded.nextPlayerSeat === 0
-                        ? 'border-[#b91c1c] bg-[#fff5f5]/95 pixel-shadow-red'
-                        : 'border-[#1d4ed8] bg-[#eff6ff]/95 pixel-shadow-blue'
+                        ? 'border-[#b91c1c] pixel-shadow-red'
+                        : 'border-[#1d4ed8] pixel-shadow-blue'
                     }`}
                   >
                     <div
@@ -2411,7 +2412,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                         ? 'STARTING NEXT TURN…'
                         : `WAITING FOR ${match.roundConcluded.nextPlayerName.toUpperCase()}…`}
                     </div>
-                    <div className="text-[16px] text-[#555] mt-1">
+                    <div className="text-[16px] text-[#5a422d] mt-1">
                       {proceedSubmitting
                         ? 'Syncing drafting table with server'
                         : `Round paused until ${match.roundConcluded.nextPlayerName} clicks Proceed`}
@@ -2428,10 +2429,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               (!amIReacting || reactionSubmitting) && (
                 <div className="absolute inset-x-3 bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+14px))] sm:bottom-[max(1.5rem,calc(env(safe-area-inset-bottom,0px)+18px))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-30 sm:w-[min(92%,440px)]">
                   <div
-                    className={`border-[4px] px-4 py-3 space-y-2 ${
+                    className={`border-[4px] bg-[#efe0c2]/95 px-4 py-3 space-y-2 ${
                       oppSeat === 0
-                        ? 'border-[#b91c1c] bg-[#fff5f5]/95 pixel-shadow-red'
-                        : 'border-[#1d4ed8] bg-[#eff6ff]/95 pixel-shadow-blue'
+                        ? 'border-[#b91c1c] pixel-shadow-red'
+                        : 'border-[#1d4ed8] pixel-shadow-blue'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -2449,7 +2450,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                       </div>
                       <span
                         className={`font-px text-[10px] tabular-nums shrink-0 ${
-                          oppSeat === 0 ? 'text-[#d62828]' : 'text-[#1d4ed8]'
+                          oppSeat === 0 ? 'text-[#b91c1c]' : 'text-[#1d4ed8]'
                         }`}
                       >
                         {match.timerPaused ? `${secLeft}s · SYNC` : `${secLeft}s`}
@@ -2458,8 +2459,8 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                     <div
                       className={`h-2.5 w-full border-2 overflow-hidden ${
                         oppSeat === 0
-                          ? 'border-[#7f1d1d] bg-[#fee2e2]'
-                          : 'border-[#1e3a8a] bg-[#dbeafe]'
+                          ? 'border-[#7f1d1d] bg-[#f8ece4]'
+                          : 'border-[#1e3a8a] bg-[#ebeef4]'
                       }`}
                     >
                       <div
@@ -2469,7 +2470,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                         style={{ width: `${timerPct}%` }}
                       />
                     </div>
-                    <div className="text-[15px] text-[#555]">
+                    <div className="text-[15px] text-[#5a422d]">
                       {reactionSubmitting
                         ? 'Syncing with server…'
                         : `${oppName} is deciding whether to Counter Cast or ${match.pendingIncoming?.contender.mode === 'STATIONARY' ? 'Let Guard Stand' : 'Take Hit'}`}

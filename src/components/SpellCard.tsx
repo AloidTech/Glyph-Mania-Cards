@@ -16,6 +16,7 @@ import type {
   Stroke,
 } from '../engine/types';
 import { ExpandableText } from './ExpandableText';
+import { PIXEL_CARD_CLIP_PATH, PixelCardRingOverlay } from './PixelCardFrame';
 import { ElementPixelIcon } from './PixelIcons';
 import { StabilityCrackOverlay } from './StabilityCrackOverlay';
 
@@ -194,7 +195,7 @@ function erasePartialStroke(
   return { strokes: out, changed: true };
 }
 
-const INK = '#111111';
+const INK = '#1f150d';
 
 // Matching jagged pixel fracture polygons splitting the card cleanly into Left & Right halves
 const LEFT_HALF_CLIP =
@@ -705,35 +706,53 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
     }
   };
 
-  // Player 1 = Crimson Red influenced Projectile card; Player 2 = Cobalt Blue influenced Projectile card.
-  // Stationary cards stay completely white & crisp monochrome ink for BOTH players!
+  // Player 1 = Crimson-parchment Projectile card; Player 2 = Cobalt-parchment Projectile card.
+  // Stationary cards use illuminated ivory-vellum with antique brass trim for BOTH players.
   const isP1 = activePlayer === 0;
   const getThemeClasses = (mode: MovementMode) =>
     mode === 'STATIONARY'
       ? {
-          surface: 'bg-white border-[#111] pixel-shadow',
-          header: 'bg-white text-[#111] border-b-[3px] border-[#111]',
-          divider: 'border-[#111]',
-          strip: 'bg-white hover:bg-[#f4f4f5] text-[#111]',
-          iconFrame: 'border-[#111] bg-white',
-          switchBtn: 'border-[#111] bg-white text-[#111]',
+          surface: 'bg-[#fdf8ea] text-[#1f150d]',
+          header: 'bg-[#201710] text-[#f4d18b] border-b-[3px] border-[#8b7257]',
+          divider: 'border-[#8b7257]',
+          strip: 'bg-[#201710] hover:bg-[#312318] text-[#f4d18b]',
+          iconFrame: 'border-[#8b7257] bg-[#faf3e2]',
+          switchBtn: 'border-[#8b7257] bg-[#201710] text-[#f4d18b]',
+          ring: {
+            outer: '#120b06',
+            mid: '#c6984b',
+            inner: '#6c5136',
+            pip: '#f4d18b',
+          },
         }
       : isP1
         ? {
-            surface: 'bg-[#fee2e2] border-[#111] pixel-shadow-red',
-            header: 'bg-[#d62828] text-white border-b-[3px] border-[#111]',
-            divider: 'border-[#111]',
-            strip: 'bg-[#7f1d1d] hover:bg-[#991b1b] text-white',
-            iconFrame: 'border-[#fca5a5] bg-white',
-            switchBtn: 'border-[#fca5a5] bg-[#d62828] text-white',
+            surface: 'bg-[#f8ece4] text-[#1f150d]',
+            header: 'bg-[#b91c1c] text-[#fbf4e4] border-b-[3px] border-[#7f1d1d]',
+            divider: 'border-[#7f1d1d]',
+            strip: 'bg-[#7f1d1d] hover:bg-[#991b1b] text-[#fbf4e4]',
+            iconFrame: 'border-[#fca5a5] bg-[#faf3e2]',
+            switchBtn: 'border-[#fca5a5] bg-[#b91c1c] text-[#fbf4e4]',
+            ring: {
+              outer: '#120b06',
+              mid: '#b91c1c',
+              inner: '#5c1814',
+              pip: '#f4d18b',
+            },
           }
         : {
-            surface: 'bg-[#dbeafe] border-[#111] pixel-shadow-blue',
-            header: 'bg-[#1d4ed8] text-white border-b-[3px] border-[#111]',
-            divider: 'border-[#111]',
-            strip: 'bg-[#1e3a8a] hover:bg-[#1e40af] text-white',
-            iconFrame: 'border-[#93c5fd] bg-white',
-            switchBtn: 'border-[#93c5fd] bg-[#1d4ed8] text-white',
+            surface: 'bg-[#ebeef4] text-[#1f150d]',
+            header: 'bg-[#1d4ed8] text-[#fbf4e4] border-b-[3px] border-[#1e3a8a]',
+            divider: 'border-[#1e3a8a]',
+            strip: 'bg-[#1e3a8a] hover:bg-[#1e40af] text-[#fbf4e4]',
+            iconFrame: 'border-[#93c5fd] bg-[#faf3e2]',
+            switchBtn: 'border-[#93c5fd] bg-[#1d4ed8] text-[#fbf4e4]',
+            ring: {
+              outer: '#120b06',
+              mid: '#2563eb',
+              inner: '#172554',
+              pip: '#f4d18b',
+            },
           };
 
   const theme = getThemeClasses(movementMode);
@@ -754,12 +773,19 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
   const renderCardCloneHalf = (side: 'left' | 'right') => (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 w-full border-[4px] ${cardSurfaceClass} ${
+      className={`pointer-events-none absolute inset-0 w-full p-[3px] ${cardSurfaceClass} ${
         side === 'left' ? 'animate-card-split-left' : 'animate-card-split-right'
       }`}
       style={{ clipPath: side === 'left' ? LEFT_HALF_CLIP : RIGHT_HALF_CLIP }}
     >
-      <div className={`flex items-center justify-between gap-2 px-2.5 py-1.5 sm:px-3 sm:py-2 ${cardHeaderClass}`}>
+      <PixelCardRingOverlay
+        outerColor={theme.ring.outer}
+        midColor={theme.ring.mid}
+        innerColor={theme.ring.inner}
+        pipColor={theme.ring.pip}
+        showPips={false}
+      />
+      <div className={`flex items-center justify-between gap-2 px-3.5 pt-2.5 pb-1.5 sm:px-4 sm:pt-3 sm:pb-2 ${cardHeaderClass}`}>
         <span className="font-px text-[9.5px] sm:text-[10px] leading-tight truncate">{cardTitle}</span>
         <span className="font-px text-[8.5px] sm:text-[9px] flex items-center gap-1.5 shrink-0 whitespace-nowrap">
           {elementVisual ? (
@@ -774,7 +800,7 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
       </div>
 
       <div className="p-2 pt-1.5 pb-0">
-        <div className="relative aspect-square w-full border-[3px] border-[#111] bg-white overflow-hidden">
+        <div className="relative aspect-square w-full border-[3px] border-[#1f150d] bg-[#faf3e2] overflow-hidden">
           {snapshotUrl && (
             <img
               src={snapshotUrl}
@@ -785,31 +811,31 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
         </div>
       </div>
 
-      <div className="flex items-start justify-between gap-2 px-2.5 py-1.5 sm:px-3 sm:py-2 min-h-[50px]">
+      <div className="flex items-start justify-between gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 min-h-[50px]">
         <div className="flex items-start gap-2.5">
           <div className="flex flex-col">
-            <span className="text-[14px] leading-none text-[#555] whitespace-nowrap">1st (Top)</span>
-            <span className="font-px text-[8.5px] sm:text-[9px] mt-1 text-[#111]">
+            <span className="text-[14px] leading-none text-[#5a422d] whitespace-nowrap">1st (Top)</span>
+            <span className="font-px text-[8.5px] sm:text-[9px] mt-1 text-[#1f150d]">
               {glyph.forms.first ? FORM_SPECS[glyph.forms.first].displayLabel : '—'}
             </span>
           </div>
           <div className="flex flex-col">
-            <span className="text-[14px] leading-none text-[#555] whitespace-nowrap">2nd (Bot)</span>
-            <span className="font-px text-[8.5px] sm:text-[9px] mt-1 text-[#111]">
+            <span className="text-[14px] leading-none text-[#5a422d] whitespace-nowrap">2nd (Bot)</span>
+            <span className="font-px text-[8.5px] sm:text-[9px] mt-1 text-[#1f150d]">
               {glyph.forms.last ? FORM_SPECS[glyph.forms.last].displayLabel : '—'}
             </span>
           </div>
         </div>
         <div className="text-right leading-tight shrink-0">
-          <div className="font-px text-[8.5px] sm:text-[9px] text-[#d62828]">BROKEN</div>
-          <div className="text-[15px] sm:text-[16px] text-[#444] tabular-nums whitespace-nowrap">
+          <div className="font-px text-[8.5px] sm:text-[9px] text-[#b91c1c]">BROKEN</div>
+          <div className="text-[15px] sm:text-[16px] text-[#5a422d] tabular-nums whitespace-nowrap">
             Stability {glyph.stability.totalPercent}%
           </div>
         </div>
       </div>
 
       <div
-        className={`w-full flex items-center justify-center gap-2 border-t-[3px] px-2.5 py-2 sm:px-3 ${cardDividerClass} ${theme.strip}`}
+        className={`w-full flex items-center justify-center gap-2 border-t-[3px] px-3 pt-2 pb-3 ${cardDividerClass} ${theme.strip}`}
       >
         <span className="font-px text-[10px] uppercase tracking-wider">{playLabel}</span>
       </div>
@@ -825,8 +851,8 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
         aria-hidden="true"
         className={`pointer-events-none absolute -inset-2.5 -z-10 border-[3px] border-dashed translate-y-3 scale-[0.88] transition-colors duration-200 ${
           isP1
-            ? 'border-[#d62828]/70 bg-[#fee2e2]/65'
-            : 'border-[#1d4ed8]/70 bg-[#dbeafe]/65'
+            ? 'border-[#b91c1c]/80 bg-[#3a1612]/65'
+            : 'border-[#3b82f6]/80 bg-[#141f38]/65'
         }`}
       />
 
@@ -835,14 +861,24 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
         <div
           key={`riffle-${shuffleSeq}`}
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 -z-[2] border-[4px] animate-card-riffle-mid ${
-            isStationary
-              ? 'border-[#111] bg-white pixel-shadow-sm'
-              : isP1
-                ? 'border-[#7f1d1d] bg-[#fee2e2] pixel-shadow-red-sm'
-                : 'border-[#1e3a8a] bg-[#dbeafe] pixel-shadow-blue-sm'
-          }`}
-        />
+          className="pointer-events-none absolute inset-0 -z-[2] animate-card-riffle-mid"
+          style={{ filter: 'drop-shadow(4px 4px 0 #0d0805)' }}
+        >
+          <div
+            className={`w-full h-full ${
+              isStationary ? 'bg-[#fdf8ea]' : isP1 ? 'bg-[#f8ece4]' : 'bg-[#ebeef4]'
+            }`}
+            style={{ clipPath: PIXEL_CARD_CLIP_PATH }}
+          >
+            <PixelCardRingOverlay
+              outerColor={theme.ring.outer}
+              midColor={theme.ring.mid}
+              innerColor={theme.ring.inner}
+              pipColor={theme.ring.pip}
+              showPips={false}
+            />
+          </div>
+        </div>
       )}
 
       {/* Outgoing Card Deck Shuffle Ghost */}
@@ -850,163 +886,192 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
         <div
           key={`ghost-${shuffleSeq}`}
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 -z-[1] border-[4px] ${ghostTheme.surface} animate-card-shuffle-out`}
+          className="pointer-events-none absolute inset-0 -z-[1] animate-card-shuffle-out"
+          style={{ filter: 'drop-shadow(5px 5px 0 #0d0805)' }}
         >
-          <div className={`px-3 py-2.5 ${ghostTheme.header}`}>
-            <span className="font-px text-[10px]">
-              {shuffleGhostMode === 'STATIONARY' ? 'Stationary Card' : 'Projectile Card'}
-            </span>
-          </div>
-          <div className="p-2.5">
-            <div className="aspect-square w-full border-[3px] border-[#111] bg-white/80 flex items-center justify-center">
-              <img
-                src={
-                  shuffleGhostMode === 'STATIONARY'
-                    ? SIGIL_COVER_IMAGES['aug-pos-station']
-                    : SIGIL_COVER_IMAGES['aug-pos-projection']
-                }
-                alt=""
-                aria-hidden="true"
-                referrerPolicy="no-referrer"
-                className="w-16 h-16 object-contain opacity-45"
-              />
+          <div
+            className={`relative w-full h-full p-[3px] ${ghostTheme.surface}`}
+            style={{ clipPath: PIXEL_CARD_CLIP_PATH }}
+          >
+            <PixelCardRingOverlay
+              outerColor={ghostTheme.ring.outer}
+              midColor={ghostTheme.ring.mid}
+              innerColor={ghostTheme.ring.inner}
+              pipColor={ghostTheme.ring.pip}
+              showPips={false}
+            />
+            <div className={`px-4 pt-3 pb-2 ${ghostTheme.header}`}>
+              <span className="font-px text-[10px]">
+                {shuffleGhostMode === 'STATIONARY' ? 'Stationary Card' : 'Projectile Card'}
+              </span>
+            </div>
+            <div className="p-2.5">
+              <div className="aspect-square w-full border-[3px] border-[#1f150d] bg-[#faf3e2]/90 flex items-center justify-center">
+                <img
+                  src={
+                    shuffleGhostMode === 'STATIONARY'
+                      ? SIGIL_COVER_IMAGES['aug-pos-station']
+                      : SIGIL_COVER_IMAGES['aug-pos-projection']
+                  }
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-16 object-contain opacity-50"
+                />
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Active Interactive Card (hidden while split halves animate apart) */}
+      {/* Active Interactive Card (wrapped in drop-shadow filter so retro offset shadow tracks stepped corners) */}
       <div
-        ref={cardFrameRef}
-        data-tutorial-target="spell-card"
-        onPointerDown={handleCardSwipeDown}
-        onPointerMove={handleCardSwipeMove}
-        onPointerUp={(e) => finishCardSwipe(e, false)}
-        onPointerCancel={(e) => finishCardSwipe(e, true)}
-        style={
-          swipeDragX !== 0
-            ? {
-                transform: `translateX(${swipeDragX}px) rotate(${(swipeDragX * 0.08).toFixed(2)}deg)`,
-                transition: 'none',
-              }
-            : undefined
-        }
-        className={`relative w-full border-[4px] transition-colors duration-150 select-none ${cardSurfaceClass} ${
-          shaking ? 'animate-card-shake' : ''
-        } ${slamming && !breaking ? 'animate-card-slam' : ''} ${
-          shuffleGhostMode && !slamming && !breaking ? 'animate-card-shuffle-in' : ''
-        } ${breaking ? 'opacity-0 pointer-events-none' : ''}`}
+        style={{
+          filter: breaking
+            ? undefined
+            : isP1
+              ? 'drop-shadow(5px 5px 0 #1f0a08)'
+              : 'drop-shadow(5px 5px 0 #0a1222)',
+        }}
       >
-        {/* Progressive Stability Fracture Tells (hidden before stability is introduced in tutorial) */}
-        {!disableCracks && (strokes.length > 0 || glyph.element) && (
-          <StabilityCrackOverlay
-            stabilityPercent={glyph.stability.totalPercent}
-            variant="card"
-            protectDrawingArea
-          />
-        )}
-        {/* Card Header (swipeable left/right to shuffle mode) */}
         <div
-          className={`flex items-start justify-between gap-2 px-2.5 py-1.5 sm:px-3 sm:py-2 mland:px-2 mland:py-1 touch-pan-y cursor-grab active:cursor-grabbing ${cardHeaderClass}`}
+          ref={cardFrameRef}
+          data-tutorial-target="spell-card"
+          onPointerDown={handleCardSwipeDown}
+          onPointerMove={handleCardSwipeMove}
+          onPointerUp={(e) => finishCardSwipe(e, false)}
+          onPointerCancel={(e) => finishCardSwipe(e, true)}
+          style={{
+            clipPath: PIXEL_CARD_CLIP_PATH,
+            ...(swipeDragX !== 0
+              ? {
+                  transform: `translateX(${swipeDragX}px) rotate(${(swipeDragX * 0.08).toFixed(2)}deg)`,
+                  transition: 'none',
+                }
+              : undefined),
+          }}
+          className={`relative w-full p-[3px] transition-colors duration-150 select-none overflow-hidden ${cardSurfaceClass} ${
+            shaking ? 'animate-card-shake' : ''
+          } ${slamming && !breaking ? 'animate-card-slam' : ''} ${
+            shuffleGhostMode && !slamming && !breaking ? 'animate-card-shuffle-in' : ''
+          } ${breaking ? 'opacity-0 pointer-events-none' : ''}`}
         >
-          <div className="min-w-0 flex-1">
-            <ExpandableText
-              text={cardTitle}
-              className="font-px text-[9.5px] sm:text-[10px] mland:text-[7.5px] leading-tight"
+          <PixelCardRingOverlay
+            outerColor={theme.ring.outer}
+            midColor={theme.ring.mid}
+            innerColor={theme.ring.inner}
+            pipColor={theme.ring.pip}
+          />
+          {/* Progressive Stability Fracture Tells (hidden before stability is introduced in tutorial) */}
+          {!disableCracks && (strokes.length > 0 || glyph.element) && (
+            <StabilityCrackOverlay
+              stabilityPercent={glyph.stability.totalPercent}
+              variant="card"
+              protectDrawingArea
             />
-          </div>
-          <span className="font-px text-[8.5px] sm:text-[9px] mland:text-[7px] flex items-center gap-1.5 mland:gap-1 shrink-0 whitespace-nowrap">
-            {elementVisual ? (
-              <>
-                <ElementPixelIcon element={elementVisual.elementId} className="w-3.5 h-3.5 mland:w-3 mland:h-3" />
-                <span>{elementVisual.name}</span>
-              </>
-            ) : (
-              <span className="opacity-75">No Effector</span>
-            )}
-          </span>
-        </div>
-
-        {/* Dedicated Utility Toolbar Strip (docked above pad so it never overlaps N guide box) */}
-        {toolbarOverlay && (
-          <div data-card-toolbar="true" className="px-2 pt-2 mland:px-1.5 mland:pt-1 flex items-center justify-end">
-            {toolbarOverlay}
-          </div>
-        )}
-
-        {/* Drawing Pad */}
-        <div className="p-2 pt-1.5 pb-0 mland:p-1.5 mland:pt-1 mland:pb-0">
+          )}
+          {/* Card Header (swipeable left/right to shuffle mode) */}
           <div
-            data-draw-pad="true"
-            className={`relative aspect-square w-full border-[3px] mland:border-2 bg-white overflow-hidden transition-colors ${
-              drawTool === 'erase'
-                ? 'border-[#d62828]'
-                : isStationary
-                  ? 'border-[#111]'
-                  : isP1
-                    ? 'border-[#7f1d1d]'
-                    : 'border-[#1e3a8a]'
-            }`}
+            className={`flex items-start justify-between gap-2 px-3.5 pt-2.5 pb-1.5 sm:px-4 sm:pt-3 sm:pb-2 mland:px-2.5 mland:pt-1.5 mland:pb-1 touch-pan-y cursor-grab active:cursor-grabbing ${cardHeaderClass}`}
           >
-            <svg
-              className="pointer-events-none absolute inset-0 h-full w-full"
-              viewBox="0 0 100 100"
-              fill="none"
-              aria-hidden="true"
-            >
-              {showGuides && (
-                <g stroke={isStationary ? '#b5b5b5' : isP1 ? '#c79292' : '#8ea8cc'} strokeWidth="1.5">
-                  <rect
-                    x="36"
-                    y="36"
-                    width="28"
-                    height="28"
-                    strokeDasharray="3 3"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <rect x="46" y="6" width="8" height="8" vectorEffect="non-scaling-stroke" />
-                  <rect x="86" y="46" width="8" height="8" vectorEffect="non-scaling-stroke" />
-                  <rect x="46" y="86" width="8" height="8" vectorEffect="non-scaling-stroke" />
-                  <rect x="6" y="46" width="8" height="8" vectorEffect="non-scaling-stroke" />
-                  <path
-                    d="M16 19h6M19 16v6M78 19h6M81 16v6M16 81h6M19 78v6M78 81h6M81 78v6"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <line
-                    x1="6"
-                    y1="50"
-                    x2="24"
-                    y2="50"
-                    stroke={isStationary ? '#dedede' : isP1 ? '#e7c5c5' : '#c5d6ec'}
-                    strokeDasharray="2 3"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <line
-                    x1="76"
-                    y1="50"
-                    x2="94"
-                    y2="50"
-                    stroke={isStationary ? '#dedede' : isP1 ? '#e7c5c5' : '#c5d6ec'}
-                    strokeDasharray="2 3"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </g>
+            <div className="min-w-0 flex-1">
+              <ExpandableText
+                text={cardTitle}
+                className="font-px text-[9.5px] sm:text-[10px] mland:text-[7.5px] leading-tight"
+              />
+            </div>
+            <span className="font-px text-[8.5px] sm:text-[9px] mland:text-[7px] flex items-center gap-1.5 mland:gap-1 shrink-0 whitespace-nowrap">
+              {elementVisual ? (
+                <>
+                  <ElementPixelIcon element={elementVisual.elementId} className="w-3.5 h-3.5 mland:w-3 mland:h-3" />
+                  <span>{elementVisual.name}</span>
+                </>
+              ) : (
+                <span className="opacity-80">No Effector</span>
               )}
+            </span>
+          </div>
 
-              {/* Box-free ghost draw previews (Draw Guide mode) */}
-              {ghostPreviews &&
-                (Object.entries(ghostPreviews) as Array<[SlotKey, string | undefined]>).map(
-                  ([slot, mlLabel]) => {
-                    if (!mlLabel) return null;
-                    // Avoid double-rendering if tutorial already renders a highlighted preview for this slot
-                    if (highlightedSet.has(slot) && slotPreviews?.[slot]) return null;
-                    const seg = reading?.sigils[slot];
-                    const slotSatisfied = Boolean(
-                      seg && !seg.weak && seg.role === SLOT_ROLE[slot] && seg.mlLabel === mlLabel,
-                    );
-                    if (slotSatisfied) return null;
-                    const previewStrokes = buildStampStrokes(slot, mlLabel);
-                    const strokeHex = isStationary ? '#3f3f46' : isP1 ? '#991b1b' : '#1e40af';
+          {/* Dedicated Utility Toolbar Strip (docked above pad so it never overlaps N guide box) */}
+          {toolbarOverlay && (
+            <div data-card-toolbar="true" className="px-2 pt-2 mland:px-1.5 mland:pt-1 flex items-center justify-end">
+              {toolbarOverlay}
+            </div>
+          )}
+
+          {/* Drawing Pad (warm vellum backing, alpha-only recognition preserved) */}
+          <div className="p-2 pt-1.5 pb-0 mland:p-1.5 mland:pt-1 mland:pb-0">
+            <div
+              data-draw-pad="true"
+              className={`relative aspect-square w-full border-[3px] mland:border-2 bg-[#faf3e2] overflow-hidden transition-colors ${
+                drawTool === 'erase'
+                  ? 'border-[#d62828]'
+                  : isStationary
+                    ? 'border-[#6c5136]'
+                    : isP1
+                      ? 'border-[#7f1d1d]'
+                      : 'border-[#1e3a8a]'
+              }`}
+            >
+              <svg
+                className="pointer-events-none absolute inset-0 h-full w-full"
+                viewBox="0 0 100 100"
+                fill="none"
+                aria-hidden="true"
+              >
+                {showGuides && (
+                  <g stroke={isStationary ? '#b59e7d' : isP1 ? '#c7928b' : '#8ea6c7'} strokeWidth="1.5">
+                    <rect
+                      x="36"
+                      y="36"
+                      width="28"
+                      height="28"
+                      strokeDasharray="3 3"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <rect x="46" y="6" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                    <rect x="86" y="46" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                    <rect x="46" y="86" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                    <rect x="6" y="46" width="8" height="8" vectorEffect="non-scaling-stroke" />
+                    <path
+                      d="M16 19h6M19 16v6M78 19h6M81 16v6M16 81h6M19 78v6M78 81h6M81 78v6"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <line
+                      x1="6"
+                      y1="50"
+                      x2="24"
+                      y2="50"
+                      stroke={isStationary ? '#dfd2b5' : isP1 ? '#e2c1bc' : '#c2cfe2'}
+                      strokeDasharray="2 3"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <line
+                      x1="76"
+                      y1="50"
+                      x2="94"
+                      y2="50"
+                      stroke={isStationary ? '#dfd2b5' : isP1 ? '#e2c1bc' : '#c2cfe2'}
+                      strokeDasharray="2 3"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </g>
+                )}
+
+                {/* Box-free ghost draw previews (Draw Guide mode) */}
+                {ghostPreviews &&
+                  (Object.entries(ghostPreviews) as Array<[SlotKey, string | undefined]>).map(
+                    ([slot, mlLabel]) => {
+                      if (!mlLabel) return null;
+                      // Avoid double-rendering if tutorial already renders a highlighted preview for this slot
+                      if (highlightedSet.has(slot) && slotPreviews?.[slot]) return null;
+                      const seg = reading?.sigils[slot];
+                      const slotSatisfied = Boolean(
+                        seg && !seg.weak && seg.role === SLOT_ROLE[slot] && seg.mlLabel === mlLabel,
+                      );
+                      if (slotSatisfied) return null;
+                      const previewStrokes = buildStampStrokes(slot, mlLabel);
+                      const strokeHex = isStationary ? '#5a422d' : isP1 ? '#991b1b' : '#1e40af';
                     return (
                       <g key={`ghost-prev-${slot}-${mlLabel}`} opacity={seg ? 0.14 : 0.34}>
                         {previewStrokes.map((st, sIdx) => {
@@ -1201,24 +1266,24 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
           <div
             className={`border-[2.5px] mland:border-2 overflow-hidden ${
               isStationary
-                ? 'border-[#111] bg-white'
+                ? 'border-[#6c5136] bg-[#faf3e2]'
                 : isP1
-                  ? 'border-[#7f1d1d] bg-white'
-                  : 'border-[#1e3a8a] bg-white'
+                  ? 'border-[#7f1d1d] bg-[#faf3e2]'
+                  : 'border-[#1e3a8a] bg-[#faf3e2]'
             }`}
           >
             {/* Integrated Mode Emblem Banner */}
             <div
               className={`px-2.5 py-1.5 mland:px-1.5 mland:py-1 flex items-center justify-between gap-2 mland:gap-1 border-b-[2px] ${
                 isStationary
-                  ? 'border-[#111] bg-[#111] text-white'
+                  ? 'border-[#6c5136] bg-[#201710] text-[#f4d18b]'
                   : isP1
-                    ? 'border-[#7f1d1d] bg-[#991b1b] text-white'
-                    : 'border-[#1e3a8a] bg-[#1d4ed8] text-white'
+                    ? 'border-[#7f1d1d] bg-[#991b1b] text-[#fbf4e4]'
+                    : 'border-[#1e3a8a] bg-[#1d4ed8] text-[#fbf4e4]'
               }`}
             >
               <span className="flex items-center gap-2 mland:gap-1 min-w-0">
-                <span className="inline-flex items-center justify-center border border-black/50 bg-white p-0.5 shrink-0">
+                <span className="inline-flex items-center justify-center border border-[#8b7257] bg-[#faf3e2] p-0.5 shrink-0">
                   <img
                     src={
                       isStationary
@@ -1243,8 +1308,8 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
               <span
                 className={`font-px text-[6.5px] sm:text-[7px] mland:text-[5.5px] tracking-wider whitespace-nowrap shrink-0 px-1.5 mland:px-1 py-0.5 border ${
                   isStationary
-                    ? 'border-white/30 bg-white/10 text-white/90'
-                    : 'border-white/35 bg-black/15 text-white/95'
+                    ? 'border-[#8b7257]/70 bg-[#35261a] text-[#f4d18b]'
+                    : 'border-white/35 bg-black/20 text-[#fbf4e4]'
                 }`}
               >
                 ◄ SWIPE ►
@@ -1254,31 +1319,31 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
             {/* Card Forms & Solidity Row */}
             <div
               className={`px-2.5 py-2 mland:px-1.5 mland:py-1 flex items-center justify-between gap-2 mland:gap-1 ${
-                isStationary ? 'bg-white' : isP1 ? 'bg-[#fffafa]' : 'bg-[#f8fbff]'
+                isStationary ? 'bg-[#faf3e2]' : isP1 ? 'bg-[#faf1e8]' : 'bg-[#f4f3ec]'
               }`}
             >
               <div className="flex items-start gap-3 mland:gap-2">
                 <div className="flex flex-col">
                   <span
                     className={`text-[13.5px] mland:text-[10.5px] leading-none whitespace-nowrap ${
-                      isStationary ? 'text-[#52525b]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
+                      isStationary ? 'text-[#5a422d]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
                     }`}
                   >
                     1st (Top)
                   </span>
-                  <span className="font-px text-[8.5px] sm:text-[9px] mland:text-[6.5px] mt-1 mland:mt-0.5 text-[#111]">
+                  <span className="font-px text-[8.5px] sm:text-[9px] mland:text-[6.5px] mt-1 mland:mt-0.5 text-[#1f150d]">
                     {glyph.forms.first ? FORM_SPECS[glyph.forms.first].displayLabel : '—'}
                   </span>
                 </div>
                 <div className="flex flex-col">
                   <span
                     className={`text-[13.5px] mland:text-[10.5px] leading-none whitespace-nowrap ${
-                      isStationary ? 'text-[#52525b]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
+                      isStationary ? 'text-[#5a422d]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
                     }`}
                   >
                     2nd (Bot)
                   </span>
-                  <span className="font-px text-[8.5px] sm:text-[9px] mland:text-[6.5px] mt-1 mland:mt-0.5 text-[#111]">
+                  <span className="font-px text-[8.5px] sm:text-[9px] mland:text-[6.5px] mt-1 mland:mt-0.5 text-[#1f150d]">
                     {glyph.forms.last ? FORM_SPECS[glyph.forms.last].displayLabel : '—'}
                   </span>
                 </div>
@@ -1287,12 +1352,12 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
               <div className="text-right leading-tight shrink-0">
                 <div
                   className={`font-px text-[8.5px] sm:text-[9px] mland:text-[6.5px] ${
-                    glyph.solid ? 'text-[#15803d]' : 'text-[#b45309]'
+                    glyph.solid ? 'text-[#3f6b28]' : 'text-[#b45309]'
                   }`}
                 >
                   {glyph.solid ? 'SOLID' : 'UNSOLID'}
                 </div>
-                <div className="text-[14.5px] sm:text-[15.5px] mland:text-[11px] text-[#444] tabular-nums whitespace-nowrap">
+                <div className="text-[14.5px] sm:text-[15.5px] mland:text-[11px] text-[#5a422d] tabular-nums whitespace-nowrap">
                   Stability{' '}
                   <strong style={{ color: crackMeta.color }}>{glyph.stability.totalPercent}%</strong>
                   <span className="text-[13px] mland:hidden" style={{ color: crackMeta.color }}>
@@ -1305,7 +1370,7 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
           </div>
         </div>
 
-        {/* Card Bottom Strip: Taller Integrated Play Card Button (swipe left/right still shuffles mode) */}
+        {/* Card Bottom Strip: Taller Integrated Play Card Button (extra pb clears bottom stepped corners) */}
         <button
           ref={playBtnRef}
           type="button"
@@ -1323,25 +1388,26 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
           }}
           disabled={onPlayCard ? playDisabled : disabled}
           title="Click to play card · Swipe left or right on card to shuffle Projectile / Stationary"
-          className={`w-full flex items-center justify-center gap-2 mland:gap-1.5 border-t-[3px] mland:border-t-2 px-3 mland:px-2 py-4 sm:py-[18px] mland:py-1.5 min-h-[54px] sm:min-h-[58px] mland:min-h-[34px] font-px text-[10.5px] sm:text-[11.5px] mland:text-[8px] tracking-wider uppercase whitespace-nowrap overflow-hidden transition-colors touch-pan-y cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${cardDividerClass} ${
+          className={`w-full flex items-center justify-center gap-2 mland:gap-1.5 border-t-[3px] mland:border-t-2 px-4 mland:px-2 pt-3.5 pb-4 sm:pt-4 sm:pb-4.5 mland:py-1.5 min-h-[54px] sm:min-h-[58px] mland:min-h-[34px] font-px text-[10.5px] sm:text-[11.5px] mland:text-[8px] tracking-wider uppercase whitespace-nowrap overflow-hidden transition-colors touch-pan-y cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${cardDividerClass} ${
             onPlayCard
               ? isStationary
                 ? playReady
-                  ? 'bg-[#111] hover:bg-[#27272a] text-white'
-                  : 'bg-[#f4f4f5] text-[#52525b]'
+                  ? 'bg-[#201710] hover:bg-[#312318] text-[#f4d18b]'
+                  : 'bg-[#efe0c2] text-[#6c5136]'
                 : playReady
                   ? isP1
-                    ? 'bg-[#b91c1c] hover:bg-[#991b1b] text-white'
-                    : 'bg-[#1d4ed8] hover:bg-[#1e40af] text-white'
+                    ? 'bg-[#b91c1c] hover:bg-[#991b1b] text-[#fbf4e4]'
+                    : 'bg-[#1d4ed8] hover:bg-[#1e40af] text-[#fbf4e4]'
                   : isP1
-                    ? 'bg-[#fecaca] text-[#7f1d1d]'
-                    : 'bg-[#bfdbfe] text-[#1e3a8a]'
+                    ? 'bg-[#f2d6cf] text-[#7f1d1d]'
+                    : 'bg-[#d6deec] text-[#1e3a8a]'
               : theme.strip
           }`}
         >
           <span className="shrink-0 leading-none">▶</span>
           <span className="min-w-0 truncate leading-none">{playLabel}</span>
         </button>
+        </div>
       </div>
 
       {/* Instability Failure: Card Breaks Cleanly in Two */}
@@ -1359,23 +1425,23 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
           >
             <polygon
               points="49,0 55,0 49,23 59,44 48,68 60,91 51,112 55,130 49,130 43,112 52,91 40,68 51,44 42,23"
-              fill="#111111"
+              fill="#120b06"
             />
             <polygon
               points="51,0 53,0 47,23 56,44 45,68 57,91 48,112 53,130 50,130 45,112 54,91 42,68 53,44 44,23"
               fill="#ef4444"
             />
-            <polygon points="36,34 42,38 38,44" fill="#111111" stroke="#ffffff" strokeWidth="1" />
-            <polygon points="61,58 67,62 62,68" fill="#ef4444" stroke="#111111" strokeWidth="1" />
-            <polygon points="37,86 43,89 39,96" fill="#ef4444" stroke="#111111" strokeWidth="1" />
-            <polygon points="59,102 65,105 61,112" fill="#111111" stroke="#ffffff" strokeWidth="1" />
+            <polygon points="36,34 42,38 38,44" fill="#120b06" stroke="#fbf4e4" strokeWidth="1" />
+            <polygon points="61,58 67,62 62,68" fill="#ef4444" stroke="#120b06" strokeWidth="1" />
+            <polygon points="37,86 43,89 39,96" fill="#ef4444" stroke="#120b06" strokeWidth="1" />
+            <polygon points="59,102 65,105 61,112" fill="#120b06" stroke="#fbf4e4" strokeWidth="1" />
           </svg>
 
           {/* Shattered Roll Notice */}
-          <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 border-[3px] border-[#111] bg-[#111]/92 text-white px-3 py-2.5 text-center pixel-shadow-red">
+          <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 border-[3px] border-[#d62828] bg-[#201710]/95 text-[#fbf4e4] px-3 py-2.5 text-center pixel-shadow-red">
             <div className="font-px text-[11px] text-[#fca5a5]">CARD SHATTERED!</div>
             {breakReason && (
-              <div className="mt-1 text-[17px] text-white/90 tabular-nums">{breakReason}</div>
+              <div className="mt-1 text-[17px] text-[#efe0c2] tabular-nums">{breakReason}</div>
             )}
           </div>
         </div>

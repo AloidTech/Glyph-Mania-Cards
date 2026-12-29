@@ -43,24 +43,24 @@ const HudTimerBarInner: React.FC<HudTimerBarProps> = ({
     ? 'linear-gradient(180deg, #f87171 0%, #dc2626 100%)'
     : positive
       ? 'linear-gradient(180deg, #4ade80 0%, #16a34a 100%)'
-      : 'linear-gradient(180deg, #9ca3af 0%, #7d8594 100%)';
+      : 'linear-gradient(180deg, #d8b578 0%, #9b7a4b 100%)';
 
-  const capBg = urgent ? '#fecaca' : positive ? '#dcfce7' : '#f8fafc';
+  const capBg = urgent ? '#fecaca' : positive ? '#dcfce7' : '#fbf4e4';
 
   const labelColor = urgent
     ? 'text-[#fca5a5]'
     : positive
       ? 'text-[#86efac]'
-      : 'text-white';
+      : 'text-[#f4d18b]';
 
   return (
     <div
-      className={`relative bg-[#161922] border-2 ${
-        urgent ? 'border-[#ef4444]' : 'border-[#3f4656]'
+      className={`relative bg-[#201710] border-2 ${
+        urgent ? 'border-[#ef4444]' : 'border-[#8b7257]'
       } ${compact ? 'px-2.5 py-1.5 mland:px-2 mland:py-1' : 'px-3 py-2 mland:px-2 mland:py-1'} ${className}`}
       style={{
         boxShadow:
-          '0 0 0 2px #090a0f, inset 0 2px 0 rgba(255,255,255,0.08), inset 0 -2px 0 rgba(0,0,0,0.5)',
+          '0 0 0 2px #0d0805, inset 0 2px 0 rgba(244,209,139,0.12), inset 0 -2px 0 rgba(0,0,0,0.55)',
       }}
     >
       <div className="flex items-center gap-2.5 mland:gap-1.5">
@@ -68,11 +68,11 @@ const HudTimerBarInner: React.FC<HudTimerBarProps> = ({
           className={`${compact ? 'w-4 h-4 mland:w-3.5 mland:h-3.5' : 'w-5 h-5 mland:w-3.5 mland:h-3.5'} shrink-0`}
         />
 
-        {/* Recessed progress bar track with silver fill + bright white leading tip */}
+        {/* Recessed warm espresso track with antique-gold fill + cream leading tip */}
         <div
           className={`flex-1 ${
             compact ? 'h-3 mland:h-2.5' : 'h-3.5 sm:h-4 mland:h-2.5'
-          } bg-[#0b0e14] border border-[#2a3040] overflow-hidden`}
+          } bg-[#0f0a06] border border-[#4f3a26] overflow-hidden`}
         >
           <div
             className="h-full flex justify-end transition-[width,background-color] ease-linear"
@@ -91,12 +91,12 @@ const HudTimerBarInner: React.FC<HudTimerBarProps> = ({
           </div>
         </div>
 
-        {/* Crisp white tabular readout */}
+        {/* Crisp warm gold tabular readout */}
         <span
           className={`font-px ${
             compact ? 'text-[9.5px] mland:text-[8px]' : 'text-[10px] sm:text-[11px] mland:text-[8px]'
           } tracking-tight tabular-nums whitespace-nowrap shrink-0 ${labelColor}`}
-          style={{ textShadow: '0 1.5px 0 #090a0f' }}
+          style={{ textShadow: '0 1.5px 0 #0d0805' }}
         >
           {label}
         </span>

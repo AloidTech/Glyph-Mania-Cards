@@ -13,10 +13,10 @@ interface TurnCalloutOverlayProps {
 }
 
 const HEAVY_OUTLINE =
-  '-3px -3px 0 #111, 3px -3px 0 #111, -3px 3px 0 #111, 3px 3px 0 #111, 0 -3px 0 #111, 0 3px 0 #111, -3px 0 0 #111, 3px 0 0 #111, 0 6px 0 #111';
+  '-3px -3px 0 #0d0805, 3px -3px 0 #0d0805, -3px 3px 0 #0d0805, 3px 3px 0 #0d0805, 0 -3px 0 #0d0805, 0 3px 0 #0d0805, -3px 0 0 #0d0805, 3px 0 0 #0d0805, 0 6px 0 #0d0805';
 
 const SUB_OUTLINE =
-  '-2px -2px 0 #111, 2px -2px 0 #111, -2px 2px 0 #111, 2px 2px 0 #111, 0 3px 0 #111';
+  '-2px -2px 0 #0d0805, 2px -2px 0 #0d0805, -2px 2px 0 #0d0805, 2px 2px 0 #0d0805, 0 3px 0 #0d0805';
 
 /**
  * Full-screen kinetic Clash-style callout popup reused for timeout forfeits
@@ -33,12 +33,12 @@ export const TurnCalloutOverlay: React.FC<TurnCalloutOverlayProps> = ({ callout 
       aria-live="assertive"
     >
       {/* Subtle dramatic backdrop vignette so the kinetic callout pops cleanly over the table */}
-      <div className="absolute inset-0 bg-[#0d0d14]/45 backdrop-blur-[1.5px]" />
+      <div className="absolute inset-0 bg-[#14100c]/55 backdrop-blur-[1.5px]" />
 
       <div className="relative z-10 flex flex-col items-center justify-center text-center max-w-[92vw]">
         {callout.kicker && (
           <div
-            className="animate-clash-word-1 font-px uppercase tracking-[0.22em] text-white"
+            className="animate-clash-word-1 font-px uppercase tracking-[0.22em] text-[#fbf4e4]"
             style={{
               fontSize: 'clamp(13px, 2.2vw, 20px)',
               textShadow: SUB_OUTLINE,
@@ -62,7 +62,7 @@ export const TurnCalloutOverlay: React.FC<TurnCalloutOverlayProps> = ({ callout 
 
         {callout.subLine && (
           <div
-            className="animate-clash-sub-in mt-3.5 px-4 py-1.5 bg-[#111]/92 border-2 border-white font-px uppercase tracking-[0.14em] text-white pixel-shadow"
+            className="animate-clash-sub-in mt-3.5 px-4 py-1.5 bg-[#201710]/95 border-2 border-[#f4d18b] font-px uppercase tracking-[0.14em] text-[#fbf4e4] pixel-shadow"
             style={{
               fontSize: 'clamp(9px, 1.4vw, 12px)',
             }}

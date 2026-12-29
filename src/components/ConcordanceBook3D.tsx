@@ -16,6 +16,8 @@ export interface ConcordanceBook3DProps {
   resetKey?: number;
   /** Fired once the opening animation completes (~920ms). */
   onOpenComplete?: () => void;
+  /** Fired once WebGL textures, scene, and the very first frame have rendered. */
+  onReady?: () => void;
 }
 
 const BOOK_W = 1.05;
@@ -578,12 +580,14 @@ export const ConcordanceBook3D: React.FC<ConcordanceBook3DProps> = ({
   restScale,
   resetKey = 0,
   onOpenComplete,
+  onReady,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const hoveredRef = useRef(hovered);
   const openingRef = useRef(opening);
   const restRef = useRef({ restX, restY, restScale });
   const onOpenCompleteRef = useRef(onOpenComplete);
+  const onReadyRef = useRef(onReady);
   const resetNowRef = useRef<(() => void) | null>(null);
   const wakeRef = useRef<(() => void) | null>(null);
 
@@ -591,6 +595,7 @@ export const ConcordanceBook3D: React.FC<ConcordanceBook3DProps> = ({
   openingRef.current = opening;
   restRef.current = { restX, restY, restScale };
   onOpenCompleteRef.current = onOpenComplete;
+  onReadyRef.current = onReady;
 
   useEffect(() => {
     resetNowRef.current?.();
@@ -959,6 +964,13 @@ export const ConcordanceBook3D: React.FC<ConcordanceBook3DProps> = ({
       timeoutId = window.setTimeout(poll, 5);
     };
 
+    let firstFrameFired = false;
+    const signalReady = () => {
+      if (firstFrameFired || disposed) return;
+      firstFrameFired = true;
+      onReadyRef.current?.();
+    };
+
     const tick = (now?: number) => {
       if (disposed) return;
       const t = now ?? performance.now();
@@ -969,8 +981,12 @@ export const ConcordanceBook3D: React.FC<ConcordanceBook3DProps> = ({
       renderer.render(scene, camera);
 
       if (isSoftwareGl) {
-        afterDraw(() => tick());
+        afterDraw(() => {
+          signalReady();
+          tick();
+        });
       } else {
+        signalReady();
         rafId = requestAnimationFrame(tick);
       }
     };
@@ -1003,7 +1019,9 @@ export const ConcordanceBook3D: React.FC<ConcordanceBook3DProps> = ({
     <div
       ref={mountRef}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-[25] overflow-visible"
+      className={`pointer-events-none absolute inset-0 overflow-visible ${
+        opening ? 'z-[29]' : 'z-[18]'
+      }`}
     />
   );
 };

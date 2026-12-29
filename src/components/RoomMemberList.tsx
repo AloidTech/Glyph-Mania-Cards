@@ -58,8 +58,8 @@ export function getMemberStatusPresentation(member: RoomMemberSummary): {
     default:
       return {
         label: 'IN LOBBY',
-        dotCls: 'bg-[#71717a]',
-        badgeCls: 'border-[#52525b] bg-[#f4f4f5] text-[#3f3f46]',
+        dotCls: 'bg-[#8b7257]',
+        badgeCls: 'border-[#8b7257] bg-[#efe0c2] text-[#5e4730]',
       };
   }
 }
@@ -94,16 +94,16 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
   const readyCount = members.filter((m) => m.status === 'ready').length;
 
   return (
-    <section className="border-[3px] border-[#111] bg-white p-3.5 sm:p-4 pixel-shadow space-y-3">
+    <section className="border-[3px] border-[#8b7257] bg-[#efe0c2] p-3.5 sm:p-4 pixel-shadow space-y-3">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#e5e5e5] pb-2">
-        <h2 className="font-px text-[10px] sm:text-[11px] text-[#111] flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#c4aa88] pb-2">
+        <h2 className="font-px text-[10px] sm:text-[11px] text-[#1f150d] flex items-center gap-2">
           <Users className="w-4 h-4 text-[#1d4ed8]" />
           <span>
             ROOM MEMBERS ({members.length}/{maxPlayers})
           </span>
         </h2>
-        <div className="flex items-center gap-2 text-[15px] text-[#444]">
+        <div className="flex items-center gap-2 text-[15px] text-[#5e4730]">
           <span className="inline-flex items-center gap-1.5 font-px text-[7.5px] px-2 py-0.5 border border-[#15803d] bg-[#dcfce7] text-[#15803d]">
             <span className="w-1.5 h-1.5 bg-[#16a34a] inline-block" />
             {readyCount} READY
@@ -128,17 +128,17 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
                 key={pairing.pairingId}
                 className={`relative overflow-hidden border-[3px] p-2.5 sm:p-3 animate-pair-banner-enter ${
                   isStarting
-                    ? 'border-[#111] bg-[#fffbeb] pixel-shadow-sm'
-                    : 'border-[#111] bg-[#fafafa]'
+                    ? 'border-[#c6984b] bg-[#fff7dc] pixel-shadow-sm'
+                    : 'border-[#4f3a26] bg-[#fbf4e4]'
                 }`}
               >
                 {/* Status Strip */}
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <span
-                    className={`font-px text-[7.5px] sm:text-[8px] px-2 py-0.5 border-2 border-[#111] inline-flex items-center gap-1.5 ${
+                    className={`font-px text-[7.5px] sm:text-[8px] px-2 py-0.5 border-2 border-[#1f150d] inline-flex items-center gap-1.5 ${
                       isStarting
-                        ? 'bg-[#facc15] text-[#111]'
-                        : 'bg-[#d62828] text-white'
+                        ? 'bg-[#f4d18b] text-[#1f150d]'
+                        : 'bg-[#b91c1c] text-white'
                     }`}
                   >
                     <Swords className="w-3 h-3" />
@@ -159,7 +159,7 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
                 <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                   {/* Challenger (Crimson) */}
                   <div
-                    className={`border-2 border-[#b91c1c] bg-[#fff5f5] px-2.5 py-2 flex items-center gap-2 min-w-0 ${
+                    className={`border-2 border-[#b91c1c] bg-[#f8ece4] px-2.5 py-2 flex items-center gap-2 min-w-0 ${
                       isStarting ? 'animate-pair-slide-left' : ''
                     }`}
                   >
@@ -168,7 +168,7 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
                       <div className="font-px text-[7px] text-[#b91c1c]">
                         {pairing.p0Id === myMemberId ? 'YOU · P1' : 'CRIMSON'}
                       </div>
-                      <div className="font-px text-[8.5px] sm:text-[9.5px] text-[#111] truncate">
+                      <div className="font-px text-[8.5px] sm:text-[9.5px] text-[#1f150d] truncate">
                         {pairing.p0Name}
                       </div>
                     </div>
@@ -181,10 +181,10 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
                     }`}
                   >
                     <div
-                      className={`w-9 h-9 sm:w-10 sm:h-10 border-[3px] border-[#111] flex items-center justify-center font-px text-[9px] sm:text-[10px] ${
+                      className={`w-9 h-9 sm:w-10 sm:h-10 border-[3px] border-[#4f3a26] flex items-center justify-center font-px text-[9px] sm:text-[10px] ${
                         isStarting
-                          ? 'bg-[#111] text-[#facc15] pixel-shadow-sm'
-                          : 'bg-white text-[#111]'
+                          ? 'bg-[#201710] text-[#f4d18b] pixel-shadow-sm'
+                          : 'bg-[#fbf4e4] text-[#1f150d]'
                       }`}
                     >
                       VS
@@ -193,7 +193,7 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
 
                   {/* Defender / Accepter (Cobalt) */}
                   <div
-                    className={`border-2 border-[#1d4ed8] bg-[#eff6ff] px-2.5 py-2 flex items-center justify-end gap-2 min-w-0 text-right ${
+                    className={`border-2 border-[#1d4ed8] bg-[#ebeef4] px-2.5 py-2 flex items-center justify-end gap-2 min-w-0 text-right ${
                       isStarting ? 'animate-pair-slide-right' : ''
                     }`}
                   >
@@ -201,7 +201,7 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
                       <div className="font-px text-[7px] text-[#1d4ed8]">
                         {pairing.p1Id === myMemberId ? 'YOU · P2' : 'COBALT'}
                       </div>
-                      <div className="font-px text-[8.5px] sm:text-[9.5px] text-[#111] truncate">
+                      <div className="font-px text-[8.5px] sm:text-[9.5px] text-[#1f150d] truncate">
                         {pairing.p1Name}
                       </div>
                     </div>
@@ -232,17 +232,17 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
               key={member.memberId}
               className={`border-[3px] px-3 py-2 flex flex-wrap items-center justify-between gap-2 transition-colors ${
                 isMe
-                  ? 'border-[#b91c1c] bg-[#fff5f5]'
+                  ? 'border-[#b91c1c] bg-[#f8ece4]'
                   : incomingFromThis
-                    ? 'border-[#b45309] bg-[#fffbeb]'
+                    ? 'border-[#c6984b] bg-[#fff7dc]'
                     : outgoingToThis
-                      ? 'border-[#1d4ed8] bg-[#eff6ff]'
-                      : 'border-[#111] bg-[#fafafa]'
+                      ? 'border-[#1d4ed8] bg-[#ebeef4]'
+                      : 'border-[#4f3a26] bg-[#fbf4e4]'
               }`}
             >
               {/* Member Identity + Status */}
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="w-9 h-9 shrink-0 border-2 border-[#111] bg-white flex items-center justify-center">
+                <div className="w-9 h-9 shrink-0 border-2 border-[#4f3a26] bg-[#efe0c2] flex items-center justify-center">
                   <WizardSprite
                     playerIndex={isMe ? 0 : 1}
                     className="w-7 h-8"
@@ -250,16 +250,16 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-px text-[9px] sm:text-[10px] text-[#111] truncate">
+                    <span className="font-px text-[9px] sm:text-[10px] text-[#1f150d] truncate">
                       {member.nickname}
                     </span>
                     {isMe && (
-                      <span className="font-px text-[6.5px] px-1.5 py-0.5 bg-[#d62828] text-white">
+                      <span className="font-px text-[6.5px] px-1.5 py-0.5 bg-[#b91c1c] text-white">
                         YOU
                       </span>
                     )}
                     {member.isHost && (
-                      <span className="font-px text-[6.5px] px-1.5 py-0.5 bg-[#111] text-[#fde047] inline-flex items-center gap-1">
+                      <span className="font-px text-[6.5px] px-1.5 py-0.5 bg-[#201710] text-[#f4d18b] border border-[#c6984b] inline-flex items-center gap-1">
                         <Crown className="w-2.5 h-2.5" />
                         HOST
                       </span>
@@ -312,7 +312,7 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
                   <button
                     type="button"
                     onClick={() => onCancelChallenge(outgoingChallenge.challengeId)}
-                    className="font-px text-[7.5px] px-2.5 py-1.5 border-2 border-[#1d4ed8] bg-white hover:bg-[#fee2e2] hover:border-[#b91c1c] hover:text-[#991b1b] text-[#1d4ed8] inline-flex items-center gap-1 cursor-pointer"
+                    className="font-px text-[7.5px] px-2.5 py-1.5 border-2 border-[#1d4ed8] bg-[#fbf4e4] hover:bg-[#fee2e2] hover:border-[#b91c1c] hover:text-[#991b1b] text-[#1d4ed8] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                     <span>CANCEL</span>
@@ -321,13 +321,13 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
                   <button
                     type="button"
                     onClick={() => onChallengeMember(member.memberId)}
-                    className="pixel-btn bg-[#d62828] hover:bg-[#b91c1c] text-white text-[8px] px-3 py-1.5 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="pixel-btn bg-[#b91c1c] hover:bg-[#991b1b] text-white text-[8px] px-3 py-1.5 inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Swords className="w-3.5 h-3.5" />
                     <span>CHALLENGE</span>
                   </button>
                 ) : !isMe && member.status === 'lobby' ? (
-                  <span className="font-px text-[7px] text-[#777] px-2 py-1 border border-dashed border-[#cbd5e1]">
+                  <span className="font-px text-[7px] text-[#5e4730] px-2 py-1 border border-dashed border-[#9e876c]">
                     NOT READY
                   </span>
                 ) : null}
@@ -338,7 +338,7 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
                     onClick={() => onKickMember(member.memberId)}
                     title={`Kick ${member.nickname}`}
                     aria-label={`Kick ${member.nickname}`}
-                    className="p-1.5 border-2 border-[#b91c1c] bg-white hover:bg-[#fee2e2] text-[#b91c1c] cursor-pointer"
+                    className="p-1.5 border-2 border-[#b91c1c] bg-[#fbf4e4] hover:bg-[#fee2e2] text-[#b91c1c] cursor-pointer"
                   >
                     <UserX className="w-3.5 h-3.5" />
                   </button>
@@ -349,7 +349,7 @@ export const RoomMemberList: React.FC<RoomMemberListProps> = ({
         })}
 
         {members.length < maxPlayers && (
-          <div className="border-2 border-dashed border-[#cbd5e1] bg-[#fafafa] px-3 py-2 text-center text-[16px] text-[#666]">
+          <div className="border-2 border-dashed border-[#9e876c] bg-[#fbf4e4] px-3 py-2 text-center text-[16px] text-[#5e4730]">
             {maxPlayers - members.length}{' '}
             {maxPlayers - members.length === 1 ? 'open slot' : 'open slots'} in this room — share
             the room code or invite link so more players can join!

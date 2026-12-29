@@ -1,6 +1,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type * as TfNamespace from '@tensorflow/tfjs';
+import {
+  getExternalAssetBaseUrl,
+  MODEL_FILENAMES,
+} from '../src/engine/assetUrlResolver.ts';
+import {
+  compilePureGlyphModels,
+  runPureGlyphInference,
+  type CnnModelJson,
+  type CompiledGlyphModels,
+  type MlpModelFile,
+} from '../src/engine/pureCnnInference.ts';
 import {
   SLOT_ROLE,
 } from '../src/engine/sigilRegistry.ts';
@@ -70,18 +80,6 @@ interface IsolatedRegion {
   pixelCount: number;
   clipped: boolean;
   clippedEdges: string[];
-}
-
-interface MlpWeightEntry {
-  name: string;
-  shape: number[];
-  values?: number[];
-  data?: number[];
-}
-
-interface MlpModelFile {
-  classLabels: string[];
-  weights: MlpWeightEntry[];
 }
 
 export interface AntiCheatCheckResult {
@@ -639,28 +637,8 @@ function disambiguateWallArrowFamily(
   return null;
 }
 
-function sanitizeModelTopology(topology: Record<string, unknown>): Record<string, unknown> {
-  const cloned = JSON.parse(JSON.stringify(topology)) as {
-    model_config?: { config?: { layers?: Array<{ config?: Record<string, unknown> }> } };
-  };
-  const layers = cloned.model_config?.config?.layers;
-  if (Array.isArray(layers)) {
-    for (let i = 1; i < layers.length; i++) {
-      if (layers[i]?.config && 'batch_input_shape' in layers[i].config!) {
-        delete layers[i].config!.batch_input_shape;
-      }
-    }
-  }
-  return cloned as Record<string, unknown>;
-}
-
 class ServerGlyphRecognizer {
-  private tf: typeof TfNamespace | null = null;
-  private embeddingModel: TfNamespace.LayersModel | null = null;
-  private mlpW0: TfNamespace.Tensor2D | null = null;
-  private mlpB0: TfNamespace.Tensor1D | null = null;
-  private mlpW1: TfNamespace.Tensor2D | null = null;
-  private mlpB1: TfNamespace.Tensor1D | null = null;
+  private compiledModels: CompiledGlyphModels | null = null;
   private classLabels: string[] = DEFAULT_CLASS_LABELS;
   private ready = false;
   private initPromise: Promise<void> | null = null;
@@ -677,76 +655,67 @@ class ServerGlyphRecognizer {
 
   private async loadModels(): Promise<void> {
     try {
-      const tf = await import('@tensorflow/tfjs');
-      this.tf = tf;
-      await tf.setBackend('cpu');
-      await tf.ready();
-
       const candidates = [
         path.resolve(process.cwd(), 'public/assets/aistudio'),
         path.resolve(process.cwd(), 'dist/assets/aistudio'),
       ];
-      let assetDir = candidates[0];
+      let assetDir: string | null = null;
       for (const dir of candidates) {
         try {
-          await fs.access(path.join(dir, 'model_b652eae4.json'));
+          await fs.access(path.join(dir, MODEL_FILENAMES.modelJson));
           assetDir = dir;
           break;
         } catch {
           // Try next candidate
         }
       }
-      const [modelRaw, binRaw, mlpRaw] = await Promise.all([
-        fs.readFile(path.join(assetDir, 'model_b652eae4.json'), 'utf8'),
-        fs.readFile(path.join(assetDir, 'group1-shard1of1.bin')),
-        fs.readFile(path.join(assetDir, 'condense_classifier_v4_model_02c5a057.json'), 'utf8'),
-      ]);
 
-      const modelJson = JSON.parse(modelRaw) as {
-        modelTopology: Record<string, unknown>;
-        format?: string;
-        generatedBy?: string;
-        convertedBy?: string;
-        weightsManifest: Array<{ paths: string[]; weights: TfNamespace.io.WeightsManifestEntry[] }>;
-      };
+      let modelRaw: string;
+      let binBuffer: ArrayBuffer;
+      let mlpRaw: string;
+
+      if (assetDir) {
+        const [mStr, binRaw, pStr] = await Promise.all([
+          fs.readFile(path.join(assetDir, MODEL_FILENAMES.modelJson), 'utf8'),
+          fs.readFile(path.join(assetDir, MODEL_FILENAMES.shardBin)),
+          fs.readFile(path.join(assetDir, MODEL_FILENAMES.mlpJson), 'utf8'),
+        ]);
+        modelRaw = mStr;
+        binBuffer = binRaw.buffer.slice(binRaw.byteOffset, binRaw.byteOffset + binRaw.byteLength);
+        mlpRaw = pStr;
+      } else {
+        const externalBase = getExternalAssetBaseUrl();
+        if (!externalBase) {
+          throw new Error('Model artifacts not found locally and EXTERNAL_ASSET_BASE_URL is unset.');
+        }
+        const [mRes, bRes, pRes] = await Promise.all([
+          fetch(`${externalBase}/${MODEL_FILENAMES.modelJson}`),
+          fetch(`${externalBase}/${MODEL_FILENAMES.shardBin}`),
+          fetch(`${externalBase}/${MODEL_FILENAMES.mlpJson}`),
+        ]);
+        if (!mRes.ok || !bRes.ok || !pRes.ok) {
+          throw new Error('Failed fetching model artifacts from EXTERNAL_ASSET_BASE_URL.');
+        }
+        [modelRaw, binBuffer, mlpRaw] = await Promise.all([
+          mRes.text(),
+          bRes.arrayBuffer(),
+          pRes.text(),
+        ]);
+      }
+
+      const modelJson = JSON.parse(modelRaw) as CnnModelJson;
       const mlpJson = JSON.parse(mlpRaw) as MlpModelFile;
-      const weightSpecs = modelJson.weightsManifest.flatMap((g) => g.weights);
-      const weightData = binRaw.buffer.slice(binRaw.byteOffset, binRaw.byteOffset + binRaw.byteLength);
-
-      const ioHandler = tf.io.fromMemory({
-        modelTopology: sanitizeModelTopology(modelJson.modelTopology),
-        format: modelJson.format,
-        generatedBy: modelJson.generatedBy,
-        convertedBy: modelJson.convertedBy,
-        weightSpecs,
-        weightData,
-      });
-
-      const cnn = await tf.loadLayersModel(ioHandler);
-      const denseLayer = cnn.getLayer('dense');
-      this.embeddingModel = tf.model({
-        inputs: cnn.inputs,
-        outputs: denseLayer.output as TfNamespace.SymbolicTensor,
-      });
-
-      const w0 = mlpJson.weights[0];
-      const b0 = mlpJson.weights[1];
-      const w1 = mlpJson.weights[2];
-      const b1 = mlpJson.weights[3];
-      const v0 = w0.values ?? w0.data ?? [];
-      const v1 = b0.values ?? b0.data ?? [];
-      const v2 = w1.values ?? w1.data ?? [];
-      const v3 = b1.values ?? b1.data ?? [];
-
-      this.mlpW0 = tf.tensor2d(v0, [w0.shape[0], w0.shape[1]]);
-      this.mlpB0 = tf.tensor1d(v1);
-      this.mlpW1 = tf.tensor2d(v2, [w1.shape[0], w1.shape[1]]);
-      this.mlpB1 = tf.tensor1d(v3);
-      this.classLabels = mlpJson.classLabels?.length ? mlpJson.classLabels : DEFAULT_CLASS_LABELS;
+      this.compiledModels = compilePureGlyphModels(
+        modelJson,
+        binBuffer,
+        mlpJson,
+        DEFAULT_CLASS_LABELS,
+      );
+      this.classLabels = this.compiledModels.classLabels;
       this.ready = true;
-      console.log('[ServerRecognizer] QuickDraw CNN + Condense v4 MLP ready on CPU.');
+      console.log('[ServerRecognizer] QuickDraw CNN + Condense v4 MLP ready (Pure FP32).');
     } catch (err) {
-      console.error('[ServerRecognizer] Failed to load TF.js models:', err);
+      console.error('[ServerRecognizer] Failed to load models:', err);
       this.ready = false;
     }
   }
@@ -759,18 +728,11 @@ class ServerGlyphRecognizer {
     confidence: number;
     alternatives: Array<{ label: string; confidence: number }>;
   } {
-    const tf = this.tf;
-    if (!tf || !this.ready || !this.embeddingModel || !this.mlpW0 || !this.mlpB0 || !this.mlpW1 || !this.mlpB1) {
+    if (!this.ready || !this.compiledModels) {
       return { mlLabel: '__unknown__', confidence: 0, alternatives: [] };
     }
 
-    const probs = tf.tidy(() => {
-      const input = tf.tensor4d(tensor28, [1, 28, 28, 1]);
-      const emb = this.embeddingModel!.predict(input) as TfNamespace.Tensor2D;
-      const hidden = tf.relu(tf.add(tf.matMul(emb, this.mlpW0!), this.mlpB0!));
-      const logits = tf.add(tf.matMul(hidden, this.mlpW1!), this.mlpB1!);
-      return Array.from(tf.softmax(logits).dataSync());
-    });
+    const probs = runPureGlyphInference(tensor28, this.compiledModels);
 
     const role = SLOT_ROLE[slot];
     const allowedSet = new Set(ALLOWED_LABELS_BY_ROLE[role]);

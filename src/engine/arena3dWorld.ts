@@ -164,30 +164,30 @@ function createRunwayStripTexture(): THREE.CanvasTexture {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Cool ashlar slate center lane (contrasts sharply against warm courtyard)
-    ctx.fillStyle = '#d8dee8';
+    // Weathered travertine-sandstone center lane (harmonizes warmly with candlelit twilight citadel)
+    ctx.fillStyle = '#d4c6ae';
     ctx.fillRect(0, 0, w, h);
 
     // Alternating stone slab bands along runway
     for (let x = 0; x < w; x += 32) {
-      ctx.fillStyle = (x / 32) % 2 === 0 ? '#dde3ec' : '#cfd7e3';
+      ctx.fillStyle = (x / 32) % 2 === 0 ? '#dbd0b8' : '#cabaa0';
       ctx.fillRect(x, 10, 32, h - 20);
-      ctx.fillStyle = '#9aa5b8';
+      ctx.fillStyle = '#978467';
       ctx.fillRect(x, 10, 1, h - 20);
-      ctx.fillStyle = '#eef3fa';
+      ctx.fillStyle = '#eee3cd';
       ctx.fillRect(x + 1, 10, 1, h - 20);
     }
 
-    // Outer crisp dark slate ink curbs
-    ctx.fillStyle = '#232833';
+    // Outer crisp dark espresso-iron curbs
+    ctx.fillStyle = '#1f150d';
     ctx.fillRect(0, 0, w, 3);
     ctx.fillRect(0, h - 3, w, 3);
 
-    // Warm sandstone & burnished gold engraved border frieze bands
-    ctx.fillStyle = '#5a6375';
+    // Warm bronze-slate & burnished gold engraved border frieze bands
+    ctx.fillStyle = '#524032';
     ctx.fillRect(0, 3, w, 7);
     ctx.fillRect(0, h - 10, w, 7);
-    ctx.fillStyle = '#3c4352';
+    ctx.fillStyle = '#33261d';
     ctx.fillRect(0, 9, w, 1);
     ctx.fillRect(0, h - 10, w, 1);
 
@@ -213,19 +213,19 @@ function createRunwayStripTexture(): THREE.CanvasTexture {
       ctx.fillRect(x + 11, h - 7, 2, 2);
     }
 
-    // Inner center runner guide lines & slate sight dashes
-    ctx.fillStyle = '#a9b4c6';
+    // Inner center runner guide lines & warm stone sight dashes
+    ctx.fillStyle = '#a59478';
     ctx.fillRect(0, h / 2 - 8, w, 1);
     ctx.fillRect(0, h / 2 + 7, w, 1);
 
-    ctx.fillStyle = '#6f7c91';
+    ctx.fillStyle = '#6c5a44';
     for (let x = 9; x < w; x += 32) {
       ctx.fillRect(x, h / 2 - 2, 10, 3);
-      ctx.fillStyle = '#e7edf6';
+      ctx.fillStyle = '#eee3cd';
       ctx.fillRect(x + 1, h / 2 - 1, 8, 1);
       ctx.fillStyle = '#c49642';
       ctx.fillRect(x + 14, h / 2 - 1, 2, 2);
-      ctx.fillStyle = '#6f7c91';
+      ctx.fillStyle = '#6c5a44';
     }
   }
 
@@ -367,26 +367,26 @@ function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTe
     // Rich continuous vertical atmospheric gradient tuned per theme
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     if (theme === 'crimson') {
-      grad.addColorStop(0.0, '#461524');
-      grad.addColorStop(0.22, '#6d2336');
-      grad.addColorStop(0.42, '#a33c4b');
-      grad.addColorStop(0.60, '#cf6a65');
-      grad.addColorStop(0.76, '#e5947d');
-      grad.addColorStop(1.0, '#eab097');
+      grad.addColorStop(0.0, '#361218');
+      grad.addColorStop(0.22, '#661d2b');
+      grad.addColorStop(0.42, '#9c323f');
+      grad.addColorStop(0.60, '#c96254');
+      grad.addColorStop(0.76, '#e09172');
+      grad.addColorStop(1.0, '#e9b092');
     } else if (theme === 'cobalt') {
-      grad.addColorStop(0.0, '#0f1c42');
-      grad.addColorStop(0.22, '#1b356e');
-      grad.addColorStop(0.42, '#2d579d');
-      grad.addColorStop(0.60, '#4f80c2');
-      grad.addColorStop(0.76, '#7ba4d9');
-      grad.addColorStop(1.0, '#9fc0e6');
+      grad.addColorStop(0.0, '#10182b');
+      grad.addColorStop(0.22, '#1c2f57');
+      grad.addColorStop(0.42, '#2c4a7d');
+      grad.addColorStop(0.60, '#4c70a4');
+      grad.addColorStop(0.76, '#7b99be');
+      grad.addColorStop(1.0, '#a6b7ca');
     } else {
-      grad.addColorStop(0.0, '#5a97d1');
-      grad.addColorStop(0.24, '#79b2e2');
-      grad.addColorStop(0.44, '#9ec9ee');
-      grad.addColorStop(0.62, '#c1ddf4');
-      grad.addColorStop(0.78, '#dce9f3');
-      grad.addColorStop(1.0, '#e8e4da');
+      grad.addColorStop(0.0, '#2a1d17');
+      grad.addColorStop(0.22, '#523626');
+      grad.addColorStop(0.42, '#8f613c');
+      grad.addColorStop(0.62, '#c9935b');
+      grad.addColorStop(0.80, '#e2be8b');
+      grad.addColorStop(1.0, '#ead4b0');
     }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
@@ -397,7 +397,7 @@ function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTe
         ? 'rgba(255, 224, 206, 0.34)'
         : theme === 'cobalt'
           ? 'rgba(218, 236, 255, 0.30)'
-          : 'rgba(255, 252, 244, 0.42)';
+          : 'rgba(251, 244, 228, 0.36)';
     const wisps: Array<[number, number, number, number]> = [
       [14, 52, 42, 2],
       [22, 50, 24, 2],
@@ -416,7 +416,7 @@ function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTe
         ? 'rgba(244, 178, 152, 0.22)'
         : theme === 'cobalt'
           ? 'rgba(176, 208, 244, 0.20)'
-          : 'rgba(232, 238, 244, 0.28)';
+          : 'rgba(232, 198, 152, 0.24)';
     const lowerWisps: Array<[number, number, number]> = [
       [18, 54, 36],
       [94, 60, 42],
@@ -1130,13 +1130,13 @@ export function createArena3DStage(
     return t;
   };
 
-  // Bright sky & distant horizon fog (harmonized seamlessly to blended sky horizons)
-  const bgColor = new THREE.Color('#dce8f0');
-  const fogInstance = new THREE.Fog('#dce8f0', 54, 132);
+  // Warm Dusk-Amber Twilight Sky & Horizon Fog (harmonized seamlessly to blended sky horizons)
+  const bgColor = new THREE.Color('#e2be8b');
+  const fogInstance = new THREE.Fog('#e2be8b', 54, 132);
   scene.background = bgColor;
   scene.fog = fogInstance;
 
-  // Harmonious Sky Dome with Smooth Day / Crimson / Cobalt Crossfade + 3D Spherical Sun & Scatter
+  // Harmonious Sky Dome with Smooth Dusk-Amber / Crimson / Cobalt Crossfade + 3D Spherical Sun & Scatter
   const skyDayTex = trackTex(createPixelSkyDomeTexture('day'));
   const skyRedTex = trackTex(createPixelSkyDomeTexture('crimson'));
   const skyBlueTex = trackTex(createPixelSkyDomeTexture('cobalt'));
@@ -1178,13 +1178,13 @@ export function createArena3DStage(
           vec3 baseSky = colDay * dayW + colRed * uRedMix + colBlue * uBlueMix;
 
           // Theme-harmonized sun core, atmospheric corona, and horizon haze
-          vec3 sunCore = vec3(1.0, 0.99, 0.94) * dayW
+          vec3 sunCore = vec3(1.0, 0.96, 0.84) * dayW
             + vec3(1.0, 0.95, 0.88) * uRedMix
             + vec3(0.95, 0.98, 1.0) * uBlueMix;
-          vec3 sunCorona = vec3(0.97, 0.89, 0.72) * dayW
+          vec3 sunCorona = vec3(0.97, 0.82, 0.56) * dayW
             + vec3(0.96, 0.67, 0.52) * uRedMix
             + vec3(0.72, 0.86, 0.97) * uBlueMix;
-          vec3 sunHaze = vec3(0.89, 0.88, 0.83) * dayW
+          vec3 sunHaze = vec3(0.91, 0.77, 0.58) * dayW
             + vec3(0.91, 0.64, 0.56) * uRedMix
             + vec3(0.55, 0.72, 0.90) * uBlueMix;
 
@@ -1227,12 +1227,12 @@ export function createArena3DStage(
   scene.environment = envTexture;
   pmrem.dispose();
 
-  // Balanced Warm/Cool 3-Point Outdoor Lighting Rig (preserves rich color saturation & crisp shadows)
-  const hemiLight = new THREE.HemisphereLight('#c8e2ff', '#a89680', 0.94);
+  // Balanced Warm Candlelit Twilight 3-Point Lighting Rig (preserves rich color saturation & crisp shadows)
+  const hemiLight = new THREE.HemisphereLight('#f3d5aa', '#8a6f52', 0.96);
   hemiLight.position.set(0, 26, 0);
   group.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight('#fff1d4', 1.38);
+  const keyLight = new THREE.DirectionalLight('#ffe6b8', 1.40);
   keyLight.position.set(10, 19, 13);
   if (!isSoftwareGl) {
     keyLight.castShadow = true;
@@ -1248,7 +1248,7 @@ export function createArena3DStage(
   }
   group.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight('#b7d5ff', 0.52);
+  const rimLight = new THREE.DirectionalLight('#f4d18b', 0.54);
   rimLight.position.set(-11, 11, -15);
   group.add(rimLight);
 
@@ -2390,10 +2390,10 @@ export function createArena3DStage(
   // Sculpted Multi-Tier 3D Retro Pixel Clouds with Continuous Ambient Drift & Distinct Complementary Shades
   const clouds = new THREE.Group();
   const cloudTopMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.96 }),
+    new THREE.MeshBasicMaterial({ color: '#fbf4e4', transparent: true, opacity: 0.96 }),
   );
   const cloudShadeMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: '#bfd9f5', transparent: true, opacity: 0.94 }),
+    new THREE.MeshBasicMaterial({ color: '#a6835c', transparent: true, opacity: 0.94 }),
   );
   // [startX, baseY, z, scale, driftSpeedX, bobPhase]
   const cloudSpecs: Array<[number, number, number, number, number, number]> = [
@@ -2450,7 +2450,7 @@ export function createArena3DStage(
   const birdsGroup = new THREE.Group();
   const birdWingGeo = trackGeo(new THREE.BoxGeometry(0.34, 0.055, 0.13));
   const birdBodyGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.08, 0.26));
-  const birdMat = trackMat(new THREE.MeshBasicMaterial({ color: '#1e293b' }));
+  const birdMat = trackMat(new THREE.MeshBasicMaterial({ color: '#201710' }));
   const birds: Array<{
     root: THREE.Group;
     leftW: THREE.Mesh;
@@ -2517,37 +2517,37 @@ export function createArena3DStage(
   const CLOUD_WRAP_SPAN = 92; // Wraps seamlessly from -46 to +46 beyond horizon edges
 
   // Pre-allocated atmospheric color palettes & scratch state (zero GC in tick loop!)
-  const PAL_BG_DAY = new THREE.Color('#dce8f0');
+  const PAL_BG_DAY = new THREE.Color('#e2be8b');
   const PAL_BG_RED = new THREE.Color('#e8a892');
   const PAL_BG_BLUE = new THREE.Color('#8cb2de');
 
-  const PAL_HEMI_SKY_DAY = new THREE.Color('#c8e2ff');
+  const PAL_HEMI_SKY_DAY = new THREE.Color('#f3d5aa');
   const PAL_HEMI_SKY_RED = new THREE.Color('#ffb5a7');
   const PAL_HEMI_SKY_BLUE = new THREE.Color('#8ec5ff');
 
-  const PAL_HEMI_GND_DAY = new THREE.Color('#a89680');
+  const PAL_HEMI_GND_DAY = new THREE.Color('#8a6f52');
   const PAL_HEMI_GND_RED = new THREE.Color('#9e746a');
   const PAL_HEMI_GND_BLUE = new THREE.Color('#7a879e');
 
-  const PAL_KEY_DAY = new THREE.Color('#fff1d4');
+  const PAL_KEY_DAY = new THREE.Color('#ffe6b8');
   const PAL_KEY_RED = new THREE.Color('#ffd6c2');
   const PAL_KEY_BLUE = new THREE.Color('#d8eaff');
 
-  const PAL_RIM_DAY = new THREE.Color('#b7d5ff');
+  const PAL_RIM_DAY = new THREE.Color('#f4d18b');
   const PAL_RIM_RED = new THREE.Color('#ff7b89');
   const PAL_RIM_BLUE = new THREE.Color('#60a5fa');
 
   // Distinct complementary cloud crest & underside colors so clouds read vividly against EVERY sky
-  const PAL_CLOUD_TOP_DAY = new THREE.Color('#ffffff');
+  const PAL_CLOUD_TOP_DAY = new THREE.Color('#fbf4e4');
   const PAL_CLOUD_TOP_RED = new THREE.Color('#ffe0cf');
   const PAL_CLOUD_TOP_BLUE = new THREE.Color('#e6f2ff');
 
-  const PAL_CLOUD_SHADE_DAY = new THREE.Color('#bfd9f5');
+  const PAL_CLOUD_SHADE_DAY = new THREE.Color('#a6835c');
   const PAL_CLOUD_SHADE_RED = new THREE.Color('#68253c');
   const PAL_CLOUD_SHADE_BLUE = new THREE.Color('#22396b');
 
-  // Adaptive sky-contrast bird silhouettes (dark slate in bright daylight, bright warm/cool ivory in dramatic cast skies)
-  const PAL_BIRD_DAY = new THREE.Color('#1e293b');
+  // Adaptive sky-contrast bird silhouettes (dark espresso in amber dusk, bright warm/cool ivory in dramatic cast skies)
+  const PAL_BIRD_DAY = new THREE.Color('#201710');
   const PAL_BIRD_RED = new THREE.Color('#fef3c7');
   const PAL_BIRD_BLUE = new THREE.Color('#e0f2fe');
 

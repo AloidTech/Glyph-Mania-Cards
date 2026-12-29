@@ -385,8 +385,8 @@ const STEPPED_IMPACT_LINES: readonly string[] = [
 export const CardShatterBurst: React.FC<CardShatterBurstProps> = ({ data, isStatic = false }) => {
   const uid = useId().replace(/:/g, '');
   const coreGlowGradId = `shatter-core-glow-${uid}`;
-  const shardStrokeColor = isStatic ? '#111111' : '#ffffff';
-  const shardGlowColor = isStatic ? 'rgba(192, 38, 211, 0.72)' : 'rgba(192, 132, 252, 0.85)';
+  const shardStrokeColor = isStatic ? '#1f150d' : '#fbf4e4';
+  const shardGlowColor = isStatic ? 'rgba(198, 152, 75, 0.85)' : 'rgba(244, 209, 139, 0.88)';
 
   // Render the drawn glyph ONCE to a reusable bitmap data URL instead of 12 duplicate 2x-DPR canvas draws
   const glyphSnapshotUrl = useMemo(() => {
@@ -407,13 +407,13 @@ export const CardShatterBurst: React.FC<CardShatterBurstProps> = ({ data, isStat
 
   return (
     <div className="pointer-events-none absolute inset-0 z-30 overflow-visible">
-      {/* 1. Electric Violet / Crimson-White Radial Impact Aura behind the exploding shards (Image 2 glow) */}
+      {/* 1. Warm Candlelit Parchment-Gold & Ember-Crimson Radial Impact Aura */}
       <div
         aria-hidden="true"
         className="animate-shatter-aura-pulse pointer-events-none absolute -inset-24 rounded-full"
         style={{
           background:
-            'radial-gradient(circle at 50% 48%, rgba(255,255,255,0.95) 0%, rgba(216,180,254,0.72) 15%, rgba(147,51,234,0.48) 32%, rgba(220,38,38,0.22) 52%, transparent 72%)',
+            'radial-gradient(circle at 50% 48%, rgba(251,244,228,0.96) 0%, rgba(244,209,139,0.78) 16%, rgba(198,152,75,0.52) 34%, rgba(220,38,38,0.28) 54%, transparent 74%)',
           willChange: 'transform, opacity',
         }}
       />
@@ -489,25 +489,25 @@ export const CardShatterBurst: React.FC<CardShatterBurstProps> = ({ data, isStat
         shapeRendering="geometricPrecision"
         className="animate-shatter-web-flash pointer-events-none absolute -inset-[20%] h-[140%] w-[140%] z-20 overflow-visible"
       >
-        {/* Soft violet/crimson glow under-stroke for the radial stepped web */}
+        {/* Soft antique-gold/ember glow under-stroke for the radial stepped web */}
         <g
           fill="none"
-          stroke={isStatic ? '#a21caf' : '#c084fc'}
+          stroke={isStatic ? '#c6984b' : '#f59e0b'}
           strokeWidth="3.2"
           strokeLinecap="square"
           strokeLinejoin="miter"
           vectorEffect="non-scaling-stroke"
-          opacity="0.7"
+          opacity="0.72"
         >
           {STEPPED_IMPACT_LINES.map((d, i) => (
             <path key={`g-${i}`} d={d} />
           ))}
         </g>
 
-        {/* Crisp white stepped hand-inked radial impact lines (Image 2 signature!) */}
+        {/* Crisp warm ivory stepped hand-inked radial impact lines */}
         <g
           fill="none"
-          stroke="#ffffff"
+          stroke="#fbf4e4"
           strokeWidth="1.6"
           strokeLinecap="square"
           strokeLinejoin="miter"
@@ -519,7 +519,7 @@ export const CardShatterBurst: React.FC<CardShatterBurstProps> = ({ data, isStat
         </g>
       </svg>
 
-      {/* 4. Blinding White-Hot Impact Core Starburst at (50%, 48%) */}
+      {/* 4. Blinding Parchment-Gold Impact Core Starburst at (50%, 48%) */}
       <svg
         aria-hidden="true"
         viewBox="0 0 100 100"
@@ -528,24 +528,22 @@ export const CardShatterBurst: React.FC<CardShatterBurstProps> = ({ data, isStat
       >
         <defs>
           <radialGradient id={coreGlowGradId} cx="50%" cy="48%" r="22%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
-            <stop offset="45%" stopColor="#f5d0fe" stopOpacity="0.88" />
-            <stop offset="80%" stopColor="#a855f7" stopOpacity="0.32" />
-            <stop offset="100%" stopColor="#a855f7" stopOpacity="0" />
+            <stop offset="0%" stopColor="#fbf4e4" stopOpacity="1" />
+            <stop offset="45%" stopColor="#f4d18b" stopOpacity="0.9" />
+            <stop offset="80%" stopColor="#dc2626" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="#dc2626" stopOpacity="0" />
           </radialGradient>
         </defs>
         <circle cx="50" cy="48" r="22" fill={`url(#${coreGlowGradId})`} />
-        {/* Jagged white-hot impact nucleus with tiny inner stepped notches (Image 2 center) */}
         <polygon
           points="50,38 53,41 57,40 56,45 60,48 56,52 57,56 52,55 49,59 46,54 41,55 43,50 40,46 44,44 45,39 48,41"
-          fill="#ffffff"
+          fill="#fbf4e4"
         />
-        {/* Crisp interior dark micro-specks giving depth to the glowing core */}
-        <rect x="48.8" y="45.2" width="1.6" height="1.6" fill="#3b0764" opacity="0.55" />
-        <rect x="52.0" y="49.4" width="1.2" height="1.2" fill="#3b0764" opacity="0.5" />
+        <rect x="48.8" y="45.2" width="1.6" height="1.6" fill="#201710" opacity="0.6" />
+        <rect x="52.0" y="49.4" width="1.2" height="1.2" fill="#201710" opacity="0.55" />
       </svg>
 
-      {/* 5. Detached Floating White-Outlined Stepped Debris Chips & Spark Specks */}
+      {/* 5. Detached Floating Stepped Debris Chips & Spark Specks */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-[25] overflow-visible"
@@ -570,8 +568,8 @@ export const CardShatterBurst: React.FC<CardShatterBurstProps> = ({ data, isStat
             >
               <polygon
                 points={chip.points}
-                fill={chip.filled ? '#ffffff' : isStatic ? 'rgba(17,17,17,0.75)' : 'rgba(9,9,11,0.82)'}
-                stroke="#ffffff"
+                fill={chip.filled ? '#f4d18b' : isStatic ? 'rgba(253,248,234,0.88)' : 'rgba(32,23,16,0.9)'}
+                stroke={isStatic ? '#1f150d' : '#fbf4e4'}
                 strokeWidth={chip.filled ? '0.6' : '1.5'}
                 strokeLinejoin="miter"
                 vectorEffect="non-scaling-stroke"
@@ -581,12 +579,12 @@ export const CardShatterBurst: React.FC<CardShatterBurstProps> = ({ data, isStat
         })}
       </div>
 
-      {/* 6. Shattered Roll Notice (punches in cleanly right after the core flash peak) */}
-      <div className="animate-shatter-banner-in absolute inset-x-3 top-1/2 -translate-y-1/2 z-30 border-[3px] border-white bg-[#111]/95 text-white px-3.5 py-3 text-center pixel-shadow-red">
+      {/* 6. Shattered Roll Notice */}
+      <div className="animate-shatter-banner-in absolute inset-x-3 top-1/2 -translate-y-1/2 z-30 border-[3px] border-[#f4d18b] bg-[#201710]/95 text-[#fbf4e4] px-3.5 py-3 text-center pixel-shadow-red">
         <div className="font-px text-[11px] sm:text-[12px] text-[#fca5a5]">
           CARD SHATTERED!
         </div>
-        <div className="mt-1.5 text-[16px] text-white/90 tabular-nums leading-snug">
+        <div className="mt-1.5 text-[16px] text-[#e5d2af] tabular-nums leading-snug">
           {data.breakReason ??
             `Rolled ${data.roll.toFixed(1)}% > ${data.requiredStability}% Stability`}
         </div>

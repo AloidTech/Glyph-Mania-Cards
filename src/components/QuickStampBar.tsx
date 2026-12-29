@@ -190,21 +190,21 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
   };
 
   const recHighlightClass =
-    'border-[#f59e0b] bg-[#fef3c7] text-[#111] ring-2 ring-[#f59e0b] animate-sigil-pulse';
+    'border-[#c6984b] bg-[#fdf4dd] text-[#1f150d] ring-2 ring-[#f4d18b] animate-sigil-pulse';
 
   const tileUnselectedCls = isP1
-    ? 'border-[#991b1b] bg-white hover:bg-[#fef2f2] text-[#111]'
-    : 'border-[#1e3a8a] bg-white hover:bg-[#eff6ff] text-[#111]';
+    ? 'border-[#991b1b] bg-[#fbf4e4] hover:bg-[#f2d6cf] text-[#1f150d]'
+    : 'border-[#1e3a8a] bg-[#fbf4e4] hover:bg-[#d6deec] text-[#1f150d]';
 
   // Persistent darkened active state for selected stamps / active previews
   const tileSelectedCls = isP1
-    ? 'border-[#111] bg-[#450a0a] text-white shadow-[inset_0_2px_0_rgba(255,255,255,0.16)]'
-    : 'border-[#111] bg-[#172554] text-white shadow-[inset_0_2px_0_rgba(255,255,255,0.16)]';
+    ? 'border-[#120b06] bg-[#450a0a] text-[#fbf4e4] shadow-[inset_0_2px_0_rgba(255,255,255,0.16)]'
+    : 'border-[#120b06] bg-[#172554] text-[#fbf4e4] shadow-[inset_0_2px_0_rgba(255,255,255,0.16)]';
 
-  const headingCls = isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]';
+  const headingCls = isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]';
   const subBadgeCls = isP1
-    ? 'bg-[#fee2e2] text-[#7f1d1d] border-[#fca5a5]'
-    : 'bg-[#dbeafe] text-[#1e3a8a] border-[#93c5fd]';
+    ? 'bg-[#f2d6cf] text-[#7f1d1d] border-[#b91c1c]/60'
+    : 'bg-[#d6deec] text-[#1e3a8a] border-[#2563eb]/60';
 
   const isStuckHelper = highlighted && Boolean(recommendedAction);
   const barTitle = isStuckHelper
@@ -218,10 +218,10 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
       data-tutorial-target="quick-stamp-bar"
       className={`w-full min-w-0 max-w-full overflow-x-clip border-[3px] transition-colors ${
         highlighted
-          ? 'border-[#f59e0b] bg-white pixel-shadow-sm'
+          ? 'border-[#c6984b] bg-[#efe0c2] pixel-shadow-sm'
           : isP1
-            ? 'border-[#991b1b] bg-[#fffafa] pixel-shadow-red-sm'
-            : 'border-[#1e3a8a] bg-[#f8fbff] pixel-shadow-blue-sm'
+            ? 'border-[#991b1b] bg-[#efe0c2] pixel-shadow-red-sm'
+            : 'border-[#1e3a8a] bg-[#efe0c2] pixel-shadow-blue-sm'
       }`}
     >
       <button
@@ -229,22 +229,22 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
         onClick={() => setOpen((v) => !v)}
         className={`w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2 mland:px-2 mland:py-1 text-left cursor-pointer transition-colors ${
           highlighted
-            ? 'bg-[#fef3c7] hover:bg-[#fde68a]'
+            ? 'bg-[#f4d18b] hover:bg-[#eab860]'
             : isP1
-              ? 'bg-[#fee2e2] hover:bg-[#fecaca]'
-              : 'bg-[#dbeafe] hover:bg-[#bfdbfe]'
+              ? 'bg-[#e8cfc2] hover:bg-[#dfbeba]'
+              : 'bg-[#d6deec] hover:bg-[#c4d0e6]'
         }`}
       >
         <span
           className={`min-w-0 truncate font-px text-[9px] mland:text-[7.5px] ${
-            highlighted ? 'text-[#111]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
+            highlighted ? 'text-[#1f150d]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
           }`}
         >
           {barTitle}
         </span>
         <span
           className={`shrink-0 text-[16px] mland:text-[13px] ${
-            highlighted ? 'text-[#555]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
+            highlighted ? 'text-[#5a422d]' : isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
           }`}
         >
           {open ? 'Hide' : 'Open'}
@@ -257,7 +257,7 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
             isP1 ? 'border-[#991b1b]' : 'border-[#1e3a8a]'
           }`}
         >
-          <p className="text-[#555] leading-snug text-[15px] mland:hidden">
+          <p className="text-[#5a422d] leading-snug text-[15px] mland:hidden">
             {isStuckHelper
               ? 'Tap the highlighted stamp(s) below to place clean, valid symbols straight onto your spell card!'
               : isPreviewMode
@@ -297,7 +297,7 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
                   >
                     <span
                       className={`inline-flex items-center justify-center p-0.5 border ${
-                        selected ? 'bg-white border-black/40' : 'border-transparent'
+                        selected ? 'bg-[#faf3e2] border-[#120b06]/40' : 'border-transparent'
                       }`}
                     >
                       <img
@@ -350,7 +350,7 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
                     <span className="font-px text-[9px] mland:text-[7px] leading-tight">{meta.short}</span>
                     <span
                       className={`text-[13px] mland:text-[10px] leading-none mt-0.5 ${
-                        selected ? 'text-white/80' : 'text-[#555]'
+                        selected ? 'text-[#efe0c2]/85' : 'text-[#5a422d]'
                       }`}
                     >
                       {meta.dir}
@@ -366,7 +366,7 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
             {/* Upper Corners (1st Form · NW + NE) */}
             <div
               className={`border-2 p-2 mland:p-1.5 ${
-                isP1 ? 'border-[#fecaca] bg-white/80' : 'border-[#bfdbfe] bg-white/80'
+                isP1 ? 'border-[#c89f93] bg-[#faf3e2]/90' : 'border-[#9fb2d1] bg-[#faf3e2]/90'
               }`}
             >
               <div className="flex items-center justify-between gap-2 mb-1.5 mland:mb-1">
@@ -379,7 +379,7 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
                   </span>
                   <span>Upper Corners</span>
                 </span>
-                <span className="text-[14px] mland:text-[11px] text-[#555] leading-none">
+                <span className="text-[14px] mland:text-[11px] text-[#5a422d] leading-none">
                   1st Form · NW + NE
                 </span>
               </div>
@@ -408,7 +408,7 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
                     >
                       <span
                         className={`inline-flex items-center justify-center p-0.5 border ${
-                          selected ? 'bg-white border-black/40' : 'border-transparent'
+                          selected ? 'bg-[#faf3e2] border-[#120b06]/40' : 'border-transparent'
                         }`}
                       >
                         <img
@@ -429,7 +429,7 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
             {/* Lower Corners (2nd Form · SW + SE) */}
             <div
               className={`border-2 p-2 mland:p-1.5 ${
-                isP1 ? 'border-[#fecaca] bg-white/80' : 'border-[#bfdbfe] bg-white/80'
+                isP1 ? 'border-[#c89f93] bg-[#faf3e2]/90' : 'border-[#9fb2d1] bg-[#faf3e2]/90'
               }`}
             >
               <div className="flex items-center justify-between gap-2 mb-1.5 mland:mb-1">
@@ -442,7 +442,7 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
                   </span>
                   <span>Lower Corners</span>
                 </span>
-                <span className="text-[14px] mland:text-[11px] text-[#555] leading-none">
+                <span className="text-[14px] mland:text-[11px] text-[#5a422d] leading-none">
                   2nd Form · SW + SE
                 </span>
               </div>
@@ -468,7 +468,7 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
                     >
                       <span
                         className={`inline-flex items-center justify-center p-0.5 border ${
-                          selected ? 'bg-white border-black/40' : 'border-transparent'
+                          selected ? 'bg-[#faf3e2] border-[#120b06]/40' : 'border-transparent'
                         }`}
                       >
                         <img
@@ -497,15 +497,15 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
                 className={`w-full min-w-0 max-w-full h-[44px] min-h-[44px] max-h-[44px] mland:h-[32px] mland:min-h-[32px] mland:max-h-[32px] shrink-0 box-border flex items-center justify-center gap-2 border-[3px] mland:border-2 px-2.5 sm:px-3 mland:px-2 font-px text-[8.5px] sm:text-[10px] mland:text-[7.5px] leading-none tracking-wider uppercase whitespace-nowrap overflow-hidden transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   isStationary
                     ? playReady
-                      ? 'border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] shadow-[3px_3px_0_#111]'
-                      : 'border-[#71717a] bg-[#f4f4f5] text-[#52525b] shadow-[3px_3px_0_rgba(0,0,0,0.14)]'
+                      ? 'border-[#120b06] bg-[#201710] hover:bg-[#312318] text-[#f4d18b] shadow-[3px_3px_0_#0d0805]'
+                      : 'border-[#8b7257] bg-[#e5d2af] text-[#5a422d] shadow-[3px_3px_0_rgba(13,8,5,0.2)]'
                     : playReady
                       ? isP1
-                        ? 'border-[#111] bg-[#d62828] hover:bg-[#b91c1c] text-white shadow-[3px_3px_0_#111]'
-                        : 'border-[#111] bg-[#1d4ed8] hover:bg-[#1e40af] text-white shadow-[3px_3px_0_#111]'
+                        ? 'border-[#120b06] bg-[#b91c1c] hover:bg-[#991b1b] text-[#fbf4e4] shadow-[3px_3px_0_#0d0805]'
+                        : 'border-[#120b06] bg-[#1d4ed8] hover:bg-[#1e40af] text-[#fbf4e4] shadow-[3px_3px_0_#0d0805]'
                       : isP1
-                        ? 'border-[#991b1b] bg-[#fecaca] text-[#7f1d1d] shadow-[3px_3px_0_rgba(127,29,29,0.2)]'
-                        : 'border-[#1e3a8a] bg-[#bfdbfe] text-[#1e3a8a] shadow-[3px_3px_0_rgba(30,58,138,0.2)]'
+                        ? 'border-[#991b1b] bg-[#f2d6cf] text-[#7f1d1d] shadow-[3px_3px_0_rgba(127,29,29,0.22)]'
+                        : 'border-[#1e3a8a] bg-[#d6deec] text-[#1e3a8a] shadow-[3px_3px_0_rgba(30,58,138,0.22)]'
                 }`}
               >
                 <span className="shrink-0 leading-none">▶</span>

@@ -385,7 +385,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
       <button
         type="button"
         onClick={onExitHome}
-        className="fixed top-2.5 right-2.5 z-[75] font-px text-[7.5px] sm:text-[8px] px-2.5 py-2 border-2 border-[#111] bg-white text-[#111] hover:bg-[#fef2f2] hover:text-[#d62828] pixel-shadow-sm whitespace-nowrap cursor-pointer"
+        className="fixed top-2.5 right-2.5 z-[75] font-px text-[7.5px] sm:text-[8px] px-2.5 py-2 border-2 border-[#201710] bg-[#efe0c2] text-[#1f150d] hover:bg-[#fee2e2] hover:text-[#b91c1c] pixel-shadow-sm whitespace-nowrap cursor-pointer"
       >
         Exit Tutorial
       </button>
@@ -495,7 +495,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
         <button
           type="button"
           onClick={onExitHome}
-          className="fixed top-2.5 right-2.5 z-[80] font-px text-[7.5px] sm:text-[8px] px-2.5 py-2 border-2 border-[#111] bg-white text-[#111] hover:bg-[#fef2f2] hover:text-[#d62828] pixel-shadow-sm whitespace-nowrap cursor-pointer"
+          className="fixed top-2.5 right-2.5 z-[80] font-px text-[7.5px] sm:text-[8px] px-2.5 py-2 border-2 border-[#201710] bg-[#efe0c2] text-[#1f150d] hover:bg-[#fee2e2] hover:text-[#b91c1c] pixel-shadow-sm whitespace-nowrap cursor-pointer"
         >
           Exit Tutorial
         </button>
@@ -506,46 +506,44 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
         <>
           {cutout ? (
             <>
-              {/* Visual cutout scrim while dialogue is open (still blocks background clicks) */}
               <div
                 onClick={handleDialogueAdvance}
                 aria-hidden="true"
-                className={`fixed inset-x-0 top-0 ${scrimZ} bg-[#111]/60 transition-opacity duration-200`}
+                className={`fixed inset-x-0 top-0 ${scrimZ} bg-[#14100c]/65 transition-opacity duration-200`}
                 style={{ height: cutout.top }}
               />
               <div
                 onClick={handleDialogueAdvance}
                 aria-hidden="true"
-                className={`fixed inset-x-0 bottom-0 ${scrimZ} bg-[#111]/60 transition-opacity duration-200`}
+                className={`fixed inset-x-0 bottom-0 ${scrimZ} bg-[#14100c]/65 transition-opacity duration-200`}
                 style={{ top: cutout.top + cutout.height }}
               />
               <div
                 onClick={handleDialogueAdvance}
                 aria-hidden="true"
-                className={`fixed left-0 ${scrimZ} bg-[#111]/60 transition-opacity duration-200`}
+                className={`fixed left-0 ${scrimZ} bg-[#14100c]/65 transition-opacity duration-200`}
                 style={{ top: cutout.top, height: cutout.height, width: cutout.left }}
               />
               <div
                 onClick={handleDialogueAdvance}
                 aria-hidden="true"
-                className={`fixed right-0 ${scrimZ} bg-[#111]/60 transition-opacity duration-200`}
+                className={`fixed right-0 ${scrimZ} bg-[#14100c]/65 transition-opacity duration-200`}
                 style={{
                   top: cutout.top,
                   height: cutout.height,
                   left: cutout.left + cutout.width,
                 }}
               />
-              {/* Non-interactive click shield over the previewed element during dialogue reading */}
               <div
                 onClick={handleDialogueAdvance}
                 aria-hidden="true"
-                className={`fixed ${scrimZ} border-[3px] border-[#f59e0b]`}
+                className={`fixed ${scrimZ} border-[3px] border-[#f4d18b]`}
                 style={{
                   top: cutout.top,
                   left: cutout.left,
                   width: cutout.width,
                   height: cutout.height,
-                  boxShadow: '0 0 0 2px #111, 0 0 18px rgba(245, 158, 11, 0.45)',
+                  boxShadow: '0 0 0 2px #0d0805, 0 0 18px rgba(244, 209, 139, 0.48)',
                 }}
               />
             </>
@@ -553,48 +551,47 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
             <div
               onClick={handleDialogueAdvance}
               aria-hidden="true"
-              className={`fixed inset-0 ${scrimZ} bg-[#111]/58 transition-opacity duration-200`}
+              className={`fixed inset-0 ${scrimZ} bg-[#14100c]/62 transition-opacity duration-200`}
             />
           )}
         </>
       )}
 
-      {/* 4-Pane Interactive Spotlight Cutout during Active Tasks (native clicks pass inside hole!) */}
+      {/* 4-Pane Interactive Spotlight Cutout during Active Tasks */}
       {allowClicksThroughCutout && cutout && (
         <>
           <div
             onClick={handleBlockedScrimClick}
             aria-hidden="true"
-            className={`fixed inset-x-0 top-0 ${scrimZ} bg-[#111]/62 cursor-not-allowed`}
+            className={`fixed inset-x-0 top-0 ${scrimZ} bg-[#14100c]/68 cursor-not-allowed`}
             style={{ height: cutout.top }}
           />
           <div
             onClick={handleBlockedScrimClick}
             aria-hidden="true"
-            className={`fixed inset-x-0 bottom-0 ${scrimZ} bg-[#111]/62 cursor-not-allowed`}
+            className={`fixed inset-x-0 bottom-0 ${scrimZ} bg-[#14100c]/68 cursor-not-allowed`}
             style={{ top: cutout.top + cutout.height }}
           />
           <div
             onClick={handleBlockedScrimClick}
             aria-hidden="true"
-            className={`fixed left-0 ${scrimZ} bg-[#111]/62 cursor-not-allowed`}
+            className={`fixed left-0 ${scrimZ} bg-[#14100c]/68 cursor-not-allowed`}
             style={{ top: cutout.top, height: cutout.height, width: cutout.left }}
           />
           <div
             onClick={handleBlockedScrimClick}
             aria-hidden="true"
-            className={`fixed right-0 ${scrimZ} bg-[#111]/62 cursor-not-allowed`}
+            className={`fixed right-0 ${scrimZ} bg-[#14100c]/68 cursor-not-allowed`}
             style={{
               top: cutout.top,
               height: cutout.height,
               left: cutout.left + cutout.width,
             }}
           />
-          {/* Crisp glowing spotlight frame around the interactive cutout (pointer-events-none!) */}
           <div
             key={`ring-${pulseSeq}`}
             aria-hidden="true"
-            className={`pointer-events-none fixed ${scrimZ} border-[4px] border-[#f59e0b] ${
+            className={`pointer-events-none fixed ${scrimZ} border-[4px] border-[#f4d18b] ${
               pulseSeq > 0 ? 'animate-sigil-pulse' : ''
             }`}
             style={{
@@ -602,7 +599,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
               left: cutout.left,
               width: cutout.width,
               height: cutout.height,
-              boxShadow: '0 0 0 2px #111, 0 0 22px rgba(245, 158, 11, 0.5)',
+              boxShadow: '0 0 0 2px #0d0805, 0 0 22px rgba(244, 209, 139, 0.55)',
             }}
           />
         </>
@@ -619,13 +616,13 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
             onClick={() => {
               if (!isFinalGraduationSlide) handleDialogueAdvance();
             }}
-            className={`border-[4px] border-[#111] bg-[#fffdf5] text-[#111] pixel-shadow p-3.5 sm:p-4 select-none ${
+            className={`border-[4px] border-[#201710] bg-[#fbf4e4] text-[#1f150d] pixel-shadow p-3.5 sm:p-4 select-none ${
               isFinalGraduationSlide ? '' : 'cursor-pointer'
             }`}
           >
             <div className="flex items-start gap-3.5">
               {/* Pixel Archmage Mentor Portrait Frame */}
-              <div className="shrink-0 w-[56px] h-[56px] sm:w-[68px] sm:h-[68px] border-[3px] border-[#111] bg-[#1e1b4b] flex items-center justify-center p-1 relative overflow-hidden">
+              <div className="shrink-0 w-[56px] h-[56px] sm:w-[68px] sm:h-[68px] border-[3px] border-[#8b7257] bg-[#201710] flex items-center justify-center p-1 relative overflow-hidden">
                 <MentorWizardPortrait
                   mood={currentSlide.mood}
                   className="w-full h-full"
@@ -634,9 +631,9 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
 
               {/* Speaker Meta + Dialogue Prose */}
               <div className="min-w-0 flex-1">
-                <div className="flex items-start justify-between gap-2 pb-1.5 border-b-2 border-[#e5e5e5]">
-                  <div className="flex items-start gap-2 min-w-0 flex-1 text-[15px] text-[#555]">
-                    <span className="font-px text-[9px] sm:text-[10px] text-[#111] whitespace-nowrap shrink-0 mt-0.5">
+                <div className="flex items-start justify-between gap-2 pb-1.5 border-b-2 border-[#c6984b]/40">
+                  <div className="flex items-start gap-2 min-w-0 flex-1 text-[15px] text-[#5a422d]">
+                    <span className="font-px text-[9px] sm:text-[10px] text-[#1f150d] whitespace-nowrap shrink-0 mt-0.5">
                       Master Arcanist
                     </span>
                     <span aria-hidden="true" className="shrink-0">
@@ -645,29 +642,29 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                     <div className="min-w-0 flex-1">
                       <ExpandableText
                         text={beat.chapterLabel}
-                        className="text-[15px] text-[#555] leading-snug"
+                        className="text-[15px] text-[#5a422d] leading-snug"
                         resetKey={beat.id}
                       />
                     </div>
                   </div>
-                  <span className="text-[15px] text-[#666] tabular-nums whitespace-nowrap shrink-0">
+                  <span className="text-[15px] text-[#6d5239] tabular-nums whitespace-nowrap shrink-0">
                     {slideIndex + 1} / {activeSlides.length}
                   </span>
                 </div>
 
-                <p className="mt-2 min-h-[58px] max-h-[40vh] overflow-y-auto break-words pr-0.5 text-[19px] sm:text-[21px] leading-snug text-[#1a1a1a]">
+                <p className="mt-2 min-h-[58px] max-h-[40vh] overflow-y-auto break-words pr-0.5 text-[19px] sm:text-[21px] leading-snug text-[#1f150d]">
                   {fullText.slice(0, revealedCount)}
                   {isTyping && (
-                    <span className="inline-block w-2 h-4 ml-0.5 bg-[#f59e0b] align-middle animate-pulse" />
+                    <span className="inline-block w-2 h-4 ml-0.5 bg-[#c6984b] align-middle animate-pulse" />
                   )}
                 </p>
               </div>
             </div>
 
-            {/* Footer Controls: Slide Pips row + Single-Row Left/Right Action Bar */}
+            {/* Footer Controls */}
             <div
               onClick={(e) => e.stopPropagation()}
-              className="mt-3 pt-2.5 border-t-2 border-[#e5e5e5] space-y-2.5"
+              className="mt-3 pt-2.5 border-t-2 border-[#c6984b]/40 space-y-2.5"
             >
               {/* Slide Pips + Subtle Desktop Keyboard Hint */}
               <div className="flex items-center justify-between gap-2">
@@ -675,25 +672,24 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                   {activeSlides.map((_, idx) => (
                     <span
                       key={idx}
-                      className={`h-2 transition-all duration-150 border border-[#111] ${
+                      className={`h-2 transition-all duration-150 border border-[#201710] ${
                         idx === slideIndex
-                          ? 'w-5 bg-[#f59e0b]'
+                          ? 'w-5 bg-[#c6984b]'
                           : idx < slideIndex
-                            ? 'w-2 bg-[#111]'
-                            : 'w-2 bg-white'
+                            ? 'w-2 bg-[#201710]'
+                            : 'w-2 bg-[#faf3e2]'
                       }`}
                     />
                   ))}
                 </div>
                 {!isFinalGraduationSlide && (
-                  <span className="hidden sm:inline text-[14px] text-[#666]">
+                  <span className="hidden sm:inline text-[14px] text-[#6d5239]">
                     {isTyping ? 'Click to finish' : 'Click or Space to continue'}
                   </span>
                 )}
               </div>
 
               <div className="flex items-center justify-between gap-2 w-full">
-                {/* Left Corner: Skip Section */}
                 <div className="flex items-center shrink-0">
                   {!isGraduation && (
                     <button
@@ -703,14 +699,13 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                         onSkipSection();
                       }}
                       title="Skip this tutorial section"
-                      className="font-px text-[7.5px] sm:text-[8px] px-2.5 py-2 min-h-[38px] sm:min-h-[40px] border-2 border-[#111] bg-[#f4f4f5] text-[#444] hover:bg-[#fee2e2] hover:text-[#991b1b] whitespace-nowrap cursor-pointer"
+                      className="font-px text-[7.5px] sm:text-[8px] px-2.5 py-2 min-h-[38px] sm:min-h-[40px] border-2 border-[#201710] bg-[#e5d2af] text-[#5a422d] hover:bg-[#fee2e2] hover:text-[#991b1b] whitespace-nowrap cursor-pointer"
                     >
                       Skip ⏭
                     </button>
                   )}
                 </div>
 
-                {/* Right Corner: Back & Next / Graduation Actions */}
                 <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
                   {hasPrevSlide && (
                     <button
@@ -719,7 +714,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                         retroAudio.playToggle();
                         onPrevSlide();
                       }}
-                      className="font-px text-[7.5px] sm:text-[8px] px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[40px] border-2 border-[#111] bg-white text-[#111] hover:bg-[#f4f4f5] whitespace-nowrap cursor-pointer"
+                      className="font-px text-[7.5px] sm:text-[8px] px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[40px] border-2 border-[#201710] bg-[#faf3e2] text-[#1f150d] hover:bg-[#e5d2af] whitespace-nowrap cursor-pointer"
                     >
                       ← Back
                     </button>
@@ -730,14 +725,14 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                       <button
                         type="button"
                         onClick={onExitHome}
-                        className="font-px text-[7.5px] sm:text-[8px] px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[40px] border-2 border-[#111] bg-white text-[#111] hover:bg-[#f4f4f5] whitespace-nowrap cursor-pointer"
+                        className="font-px text-[7.5px] sm:text-[8px] px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[40px] border-2 border-[#201710] bg-[#faf3e2] text-[#1f150d] hover:bg-[#e5d2af] whitespace-nowrap cursor-pointer"
                       >
                         Home
                       </button>
                       <button
                         type="button"
                         onClick={onFinishStartDuel}
-                        className="pixel-btn bg-[#d62828] hover:bg-[#b91c1c] text-white text-[7.5px] sm:text-[8.5px] min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 whitespace-nowrap cursor-pointer"
+                        className="pixel-btn bg-[#b91c1c] hover:bg-[#991b1b] text-[#fbf4e4] text-[7.5px] sm:text-[8.5px] min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 whitespace-nowrap cursor-pointer"
                       >
                         Start Duel →
                       </button>
@@ -746,7 +741,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                     <button
                       type="button"
                       onClick={handleDialogueAdvance}
-                      className="pixel-btn bg-[#111] hover:bg-[#27272a] text-white text-[8px] sm:text-[8.5px] min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 whitespace-nowrap cursor-pointer"
+                      className="pixel-btn bg-[#201710] hover:bg-[#312318] text-[#f4d18b] border-[#8b7257] text-[8px] sm:text-[8.5px] min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 whitespace-nowrap cursor-pointer"
                     >
                       {isTyping ? 'Finish' : nextButtonLabel}
                     </button>
@@ -768,34 +763,34 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
           }`}
         >
           <div
-            className={`border-[3px] text-[#111] pixel-shadow-sm px-3 py-2 flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-2.5 transition-colors ${
+            className={`border-[3px] text-[#1f150d] pixel-shadow-sm px-3 py-2 flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-2.5 transition-colors ${
               isPlayStepReady
-                ? 'border-[#15803d] bg-[#f0fdf4]'
+                ? 'border-[#15803d] bg-[#e6eed8]'
                 : showStuckStampsNudge || (isDrawingTask && stampsFocusOpen)
-                  ? 'border-[#f59e0b] bg-[#fffbeb]'
-                  : 'border-[#111] bg-[#fffdf5]'
+                  ? 'border-[#c6984b] bg-[#f7ead1]'
+                  : 'border-[#201710] bg-[#fbf4e4]'
             }`}
           >
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <div className="shrink-0 w-9 h-9 border-2 border-[#111] bg-[#1e1b4b] p-0.5 flex items-center justify-center mt-0.5">
+              <div className="shrink-0 w-9 h-9 border-2 border-[#8b7257] bg-[#201710] p-0.5 flex items-center justify-center mt-0.5">
                 <MentorWizardPortrait mood={taskMood} className="w-full h-full" />
               </div>
 
               <div className="min-w-0 flex-1 leading-tight">
                 <ExpandableText
                   text={taskTitle}
-                  className="font-px text-[8.5px] sm:text-[9px] text-[#111] leading-snug"
+                  className="font-px text-[8.5px] sm:text-[9px] text-[#1f150d] leading-snug"
                   resetKey={`${beat.id}-${guidedClashStage}-${inConcordanceNeedClashTab}-${stampsFocusOpen}-${showStuckStampsNudge}-${isPlayStepReady}`}
                 />
                 <ExpandableText
                   text={liveTaskProgress}
-                  className="text-[15px] sm:text-[16px] text-[#444] mt-0.5 leading-snug tabular-nums"
+                  className="text-[15px] sm:text-[16px] text-[#5a422d] mt-0.5 leading-snug tabular-nums"
                   resetKey={`${beat.id}-${guidedClashStage}-${inConcordanceNeedClashTab}-${stampsFocusOpen}-${showStuckStampsNudge}-${isPlayStepReady}`}
                 />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 shrink-0 w-full sm:w-auto pt-1.5 sm:pt-0 border-t border-[#e5e5e5] sm:border-t-0">
+            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 shrink-0 w-full sm:w-auto pt-1.5 sm:pt-0 border-t border-[#c6984b]/40 sm:border-t-0">
               <button
                 type="button"
                 onClick={() => {
@@ -803,7 +798,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                   onSkipSection();
                 }}
                 title="Skip this tutorial section"
-                className="font-px text-[7.5px] px-2 py-1.5 min-h-[34px] border-2 border-[#111] bg-[#f4f4f5] hover:bg-[#fee2e2] text-[#444] hover:text-[#991b1b] whitespace-nowrap cursor-pointer sm:order-last"
+                className="font-px text-[7.5px] px-2 py-1.5 min-h-[34px] border-2 border-[#201710] bg-[#e5d2af] hover:bg-[#fee2e2] text-[#5a422d] hover:text-[#991b1b] whitespace-nowrap cursor-pointer sm:order-last"
               >
                 Skip ⏭
               </button>
@@ -815,7 +810,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                       retroAudio.playToggle();
                       onToggleStampsFocus(false);
                     }}
-                    className="font-px text-[7.5px] px-2.5 py-1.5 min-h-[34px] border-2 border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] whitespace-nowrap cursor-pointer"
+                    className="font-px text-[7.5px] px-2.5 py-1.5 min-h-[34px] border-2 border-[#201710] bg-[#faf3e2] hover:bg-[#e5d2af] text-[#1f150d] whitespace-nowrap cursor-pointer"
                   >
                     ← Card
                   </button>
@@ -827,7 +822,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                       retroAudio.playToggle();
                       onToggleStampsFocus(true);
                     }}
-                    className="font-px text-[7.5px] px-2.5 py-1.5 min-h-[34px] border-2 border-[#111] bg-[#f59e0b] hover:bg-[#d97706] text-[#111] whitespace-nowrap cursor-pointer animate-sigil-pulse"
+                    className="font-px text-[7.5px] px-2.5 py-1.5 min-h-[34px] border-2 border-[#201710] bg-[#f4d18b] hover:bg-[#e5bd6c] text-[#1f150d] whitespace-nowrap cursor-pointer animate-sigil-pulse"
                   >
                     Stamps
                   </button>
@@ -836,7 +831,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                   <button
                     type="button"
                     onClick={() => onShowMe(showMeAction)}
-                    className="font-px text-[7.5px] px-2.5 py-1.5 min-h-[34px] border-2 border-[#111] bg-[#fef3c7] hover:bg-[#fde68a] text-[#111] whitespace-nowrap cursor-pointer"
+                    className="font-px text-[7.5px] px-2.5 py-1.5 min-h-[34px] border-2 border-[#201710] bg-[#f2e4c7] hover:bg-[#e5d2af] text-[#1f150d] whitespace-nowrap cursor-pointer"
                   >
                     {showMeLabel}
                   </button>
@@ -853,7 +848,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                         onReopenTip();
                       }}
                       title="Replay mentor instructions"
-                      className="font-px text-[7.5px] px-2 py-1.5 min-h-[34px] border-2 border-[#111] bg-white hover:bg-[#f4f4f5] text-[#111] whitespace-nowrap cursor-pointer"
+                      className="font-px text-[7.5px] px-2 py-1.5 min-h-[34px] border-2 border-[#201710] bg-[#faf3e2] hover:bg-[#e5d2af] text-[#1f150d] whitespace-nowrap cursor-pointer"
                     >
                       Tip
                     </button>
@@ -864,23 +859,23 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
         </aside>
       )}
 
-      {/* ── MODE C: NON-BLOCKING FLOATING MENTOR BANNER (Preview Card / Concordance Browse) ── */}
+      {/* ── MODE C: NON-BLOCKING FLOATING MENTOR BANNER ── */}
       {(inClashPreview || inPracticePreview) && (
         <aside
           role="status"
           className={`fixed top-12 sm:top-[52px] left-1/2 -translate-x-1/2 ${uiZ} w-[min(92vw,540px)] pointer-events-none`}
         >
-          <div className="border-[3px] border-[#111] bg-[#fffdf5] text-[#111] pixel-shadow-sm px-3 py-2 flex items-center gap-2.5">
-            <div className="shrink-0 w-9 h-9 border-2 border-[#111] bg-[#1e1b4b] p-0.5 flex items-center justify-center">
+          <div className="border-[3px] border-[#201710] bg-[#fbf4e4] text-[#1f150d] pixel-shadow-sm px-3 py-2 flex items-center gap-2.5">
+            <div className="shrink-0 w-9 h-9 border-2 border-[#8b7257] bg-[#201710] p-0.5 flex items-center justify-center">
               <MentorWizardPortrait mood={inPracticePreview ? 'happy' : 'pointing'} className="w-full h-full" />
             </div>
             <div className="min-w-0 flex-1 leading-tight break-words">
-              <div className="font-px text-[8.5px] text-[#111]">
+              <div className="font-px text-[8.5px] text-[#1f150d]">
                 {inPracticePreview
                   ? 'Inspect your spell preview card!'
                   : "Study the rival's Fire spell!"}
               </div>
-              <div className="text-[15px] text-[#444] mt-0.5">
+              <div className="text-[15px] text-[#5a422d] mt-0.5">
                 {inPracticePreview
                   ? 'Wait for the lock timer, then swipe the card in any direction to watch it cast!'
                   : 'Check its Effector, Form & Clash Power, then swipe the card in any direction to face it in the Arena.'}
@@ -893,7 +888,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                 onSkipSection();
               }}
               title="Skip this tutorial section"
-              className="pointer-events-auto shrink-0 font-px text-[7.5px] px-2 py-1.5 min-h-[34px] border-2 border-[#111] bg-[#f4f4f5] hover:bg-[#fee2e2] text-[#444] hover:text-[#991b1b] whitespace-nowrap cursor-pointer"
+              className="pointer-events-auto shrink-0 font-px text-[7.5px] px-2 py-1.5 min-h-[34px] border-2 border-[#201710] bg-[#e5d2af] hover:bg-[#fee2e2] text-[#5a422d] hover:text-[#991b1b] whitespace-nowrap cursor-pointer"
             >
               Skip ⏭
             </button>
@@ -906,15 +901,15 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
           role="status"
           className={`fixed bottom-4 left-1/2 -translate-x-1/2 ${uiZ} w-[min(94vw,560px)] pointer-events-auto`}
         >
-          <div className="border-[3px] border-[#15803d] bg-[#fffdf5] text-[#111] pixel-shadow-sm px-3.5 py-2.5 flex items-start gap-3 max-h-[32vh] overflow-y-auto">
-            <div className="shrink-0 w-10 h-10 border-2 border-[#111] bg-[#1e1b4b] p-0.5 flex items-center justify-center mt-0.5">
+          <div className="border-[3px] border-[#15803d] bg-[#fbf4e4] text-[#1f150d] pixel-shadow-sm px-3.5 py-2.5 flex items-start gap-3 max-h-[32vh] overflow-y-auto">
+            <div className="shrink-0 w-10 h-10 border-2 border-[#8b7257] bg-[#201710] p-0.5 flex items-center justify-center mt-0.5">
               <MentorWizardPortrait mood="happy" className="w-full h-full" />
             </div>
             <div className="min-w-0 flex-1 leading-tight break-words">
               <div className="font-px text-[8.5px] text-[#15803d]">
                 {beat.id === 'open-clash-matrix' ? 'Clash Matrix Unlocked' : 'Sigil Concordance Opened'}
               </div>
-              <div className="text-[16px] text-[#333] mt-0.5 leading-snug">
+              <div className="text-[16px] text-[#5a422d] mt-0.5 leading-snug">
                 {beat.id === 'open-clash-matrix'
                   ? 'Study how elements & forms beat each other — tap Close at the top right when ready to clash!'
                   : 'Browse all Effector & Form sigils whenever you like — tap Close at the top right to continue!'}
@@ -927,7 +922,7 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
                 onSkipSection();
               }}
               title="Skip this tutorial section"
-              className="shrink-0 font-px text-[7.5px] px-2.5 py-1.5 min-h-[36px] border-2 border-[#111] bg-[#f4f4f5] hover:bg-[#fee2e2] text-[#444] hover:text-[#991b1b] whitespace-nowrap cursor-pointer self-center"
+              className="shrink-0 font-px text-[7.5px] px-2.5 py-1.5 min-h-[36px] border-2 border-[#201710] bg-[#e5d2af] hover:bg-[#fee2e2] text-[#5a422d] hover:text-[#991b1b] whitespace-nowrap cursor-pointer self-center"
             >
               Skip ⏭
             </button>

@@ -28,6 +28,7 @@ interface HomeScreenProps {
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
   overlayOpen?: boolean;
+  onSceneReady?: () => void;
 }
 
 type CardId = 'local' | 'online' | 'tutorial';
@@ -85,10 +86,51 @@ const CENTER_EMBERS = [
   { left: '46%', bottom: '97%', dx: '-10px', dur: '3.6s', delay: '2.3s', size: 4 },
 ];
 
+const ACTIVATE_PARTICLES = [
+  { left: '16%', top: '76%', px: '-34px', py: '-42px', size: 4, dur: '580ms', delay: '0ms', color: '#fff8dc' },
+  { left: '28%', top: '82%', px: '-22px', py: '-56px', size: 5, dur: '610ms', delay: '30ms', color: '#ffd97d' },
+  { left: '42%', top: '80%', px: '-10px', py: '-64px', size: 4, dur: '560ms', delay: '15ms', color: '#ffffff' },
+  { left: '54%', top: '84%', px: '12px', py: '-62px', size: 5, dur: '600ms', delay: '45ms', color: '#ffd97d' },
+  { left: '68%', top: '80%', px: '26px', py: '-54px', size: 4, dur: '570ms', delay: '20ms', color: '#fff8dc' },
+  { left: '84%', top: '74%', px: '36px', py: '-40px', size: 4, dur: '590ms', delay: '60ms', color: '#f4c05a' },
+  { left: '20%', top: '52%', px: '-42px', py: '-30px', size: 3, dur: '540ms', delay: '50ms', color: '#ffd97d' },
+  { left: '80%', top: '50%', px: '42px', py: '-32px', size: 3, dur: '550ms', delay: '40ms', color: '#fff8dc' },
+  { left: '12%', top: '28%', px: '-36px', py: '-44px', size: 4, dur: '600ms', delay: '70ms', color: '#f4c05a' },
+  { left: '88%', top: '28%', px: '36px', py: '-44px', size: 4, dur: '600ms', delay: '65ms', color: '#ffd97d' },
+  { left: '36%', top: '18%', px: '-16px', py: '-52px', size: 3, dur: '560ms', delay: '80ms', color: '#fff8dc' },
+  { left: '64%', top: '18%', px: '18px', py: '-52px', size: 3, dur: '560ms', delay: '75ms', color: '#ffffff' },
+  { left: '48%', top: '68%', px: '-6px', py: '-72px', size: 4, dur: '620ms', delay: '10ms', color: '#ffffff' },
+  { left: '56%', top: '68%', px: '8px', py: '-70px', size: 4, dur: '620ms', delay: '35ms', color: '#ffd97d' },
+];
+
 const PORTRAIT_BG = portraitBgAsset;
 const WIDE_BG = wideBgAsset;
 const PORTRAIT_ASPECT = 941 / 1672;
 const WIDE_ASPECT = 16 / 9;
+
+export async function preloadHomeDeskAssets(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const targetUrl = window.innerWidth > window.innerHeight ? WIDE_BG : PORTRAIT_BG;
+  const imgPromise = new Promise<void>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => undefined).finally(resolve);
+      } else {
+        resolve();
+      }
+    };
+    img.onerror = () => resolve();
+    img.src = targetUrl;
+    if (img.complete) resolve();
+  });
+  const fontsPromise =
+    document.fonts?.ready.then(() => undefined).catch(() => undefined) ?? Promise.resolve();
+  await Promise.race([
+    Promise.all([imgPromise, fontsPromise]),
+    new Promise<void>((resolve) => window.setTimeout(resolve, 1400)),
+  ]);
+}
 
 interface FireflyConfig {
   left: string;
@@ -509,21 +551,38 @@ const CardLabelFace: React.FC<{
             <rect x="8" y="12" width="16" height="8" fill="#2e2116" />
             <rect x="10" y="10" width="12" height="12" fill="#2e2116" />
           </svg>
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[#f5d896]">
+          <div
+            className="pointer-events-none absolute inset-0 flex items-center justify-center transition-all duration-300"
+            style={{
+              color: isActivating ? '#fffbe6' : '#f5d896',
+              filter: isActivating
+                ? 'drop-shadow(0 0 8px rgba(255, 240, 178, 0.95))'
+                : undefined,
+            }}
+          >
             <HomeCardPixelEmblem className="w-[44%] h-[44%]" />
           </div>
         </div>
 
-        {/* Fitted Lower Espresso/Gold Nameplate (crisp pixel edges, no subtitle, no Quick Match) */}
+        {/* Fitted Lower Espresso/Gold Nameplate (lights up warmly on click activation) */}
         <div className="relative z-10 w-full mb-[6%]">
-          <div className="w-full border-[2px] border-[#2b1f14] bg-[#c6984b] p-[2px]">
+          <div
+            className={`w-full border-[2px] p-[2px] transition-colors duration-300 ${
+              isActivating
+                ? 'border-[#fff2cc] bg-[#ffe08a] shadow-[0_0_16px_rgba(255,222,126,0.9)]'
+                : 'border-[#2b1f14] bg-[#c6984b]'
+            }`}
+          >
             <div
-              className={`w-full py-[14%] px-1 flex items-center justify-center overflow-hidden ${
-                isActivating ? 'bg-[#4f3822]' : 'bg-[#2e2116]'
-              }`}
+              className="w-full py-[14%] px-1 flex items-center justify-center overflow-hidden transition-colors duration-300"
+              style={{
+                background: isActivating ? '#14100c' : '#2e2116',
+              }}
             >
               <span
-                className="font-px tracking-[0.02em] leading-none whitespace-nowrap text-[#fff4d8]"
+                className={`font-px tracking-[0.02em] leading-none whitespace-nowrap ${
+                  isActivating ? 'animate-home-card-text-ignite text-[#ffffff]' : 'text-[#fff4d8]'
+                }`}
                 style={{ fontSize: `${titleFontPx}px` }}
               >
                 {card.frontTitle}
@@ -564,9 +623,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onToggleMute,
   onToggleFullscreen,
   overlayOpen = false,
+  onSceneReady,
 }) => {
   const stageContainerRef = useRef<HTMLElement | null>(null);
+  const bgImgRef = useRef<HTMLImageElement | null>(null);
   const settingsMenuRef = useRef<HTMLDivElement | null>(null);
+  const onSceneReadyRef = useRef(onSceneReady);
+  onSceneReadyRef.current = onSceneReady;
+  const sceneReadyFiredRef = useRef(false);
+  const [bgReady, setBgReady] = useState(false);
+  const [bookReady, setBookReady] = useState(false);
+  const [fontsReady, setFontsReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [stage, setStage] = useState<StageRect>(() =>
     computeStageRect(
@@ -616,10 +683,53 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const hintTimerRef = useRef<number | null>(null);
   const idleTimerRef = useRef<number | null>(null);
   const seqTimerRef = useRef<number | null>(null);
+  const flipClearTimersRef = useRef<Partial<Record<CardId, number>>>({});
   const lastPointerPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const isBusy = activatingCard !== null || bookOpening;
   const anyCardFlipped = flipped.local || flipped.online || flipped.tutorial;
+
+  useEffect(() => {
+    if (bgImgRef.current?.complete && bgImgRef.current.naturalWidth > 0) {
+      setBgReady(true);
+    }
+  }, [stage.isLandscape]);
+
+  useEffect(() => {
+    let active = true;
+    const readyPromise = document.fonts?.ready;
+    if (!readyPromise) {
+      setFontsReady(true);
+      return;
+    }
+    void readyPromise
+      .then(() => {
+        if (active) setFontsReady(true);
+      })
+      .catch(() => {
+        if (active) setFontsReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const safety = window.setTimeout(() => {
+      if (!sceneReadyFiredRef.current) {
+        sceneReadyFiredRef.current = true;
+        onSceneReadyRef.current?.();
+      }
+    }, 1500);
+    return () => window.clearTimeout(safety);
+  }, []);
+
+  useEffect(() => {
+    if (bgReady && bookReady && fontsReady && !sceneReadyFiredRef.current) {
+      sceneReadyFiredRef.current = true;
+      onSceneReadyRef.current?.();
+    }
+  }, [bgReady, bookReady, fontsReady]);
 
   // Measure actual <main> container continuously so backdrop image, cards, and 3D book share exact table coordinates
   useEffect(() => {
@@ -805,7 +915,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       if (id === 'local') onStartSetup();
       else if (id === 'online') onOpenOnlineHub();
       else onStartTutorial();
-    }, 390);
+    }, 620);
   };
 
   const handleBookClick = () => {
@@ -819,78 +929,97 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     onOpenConcordance();
   }, [onOpenConcordance]);
 
-  // Flip one card open in the exact swipe direction and close any previously open card
-  const flipOnlyCardOpen = useCallback((targetId: CardId, dir: -1 | 1 = 1) => {
-    const prevFlipped = flippedRef.current;
-    const prevDegs = flipDegRef.current;
-    const nextFlipped: Record<CardId, boolean> = {
-      local: targetId === 'local',
-      online: targetId === 'online',
-      tutorial: targetId === 'tutorial',
-    };
-    const nextDegs: Record<CardId, number> = { ...prevDegs };
-    const closingIds = CARD_ORDER.filter((cid) => cid !== targetId && prevFlipped[cid]);
+  const scheduleFlipAnimClear = useCallback((cid: CardId) => {
+    const existing = flipClearTimersRef.current[cid];
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+    }
+    flipClearTimersRef.current[cid] = window.setTimeout(() => {
+      setFlipAnim((prev) => (prev[cid] ? { ...prev, [cid]: undefined } : prev));
+    }, 620);
+  }, []);
 
-    setFlipAnim((pa) => {
-      const nextAnim = { ...pa };
-      for (const cid of closingIds) {
-        const fromDeg = prevDegs[cid];
-        const closeDir: -1 | 1 = fromDeg >= 0 ? -1 : 1;
-        const toDeg = fromDeg + closeDir * 180;
-        nextDegs[cid] = toDeg;
-        nextAnim[cid] = {
-          fromDeg,
-          midDeg: fromDeg + closeDir * 108,
-          toDeg,
-          seq: (pa[cid]?.seq ?? 0) + 1,
-        };
-      }
-      if (!prevFlipped[targetId]) {
-        const fromDeg = prevDegs[targetId];
-        const toDeg = fromDeg + dir * 180;
-        nextDegs[targetId] = toDeg;
-        nextAnim[targetId] = {
+  // Flip one card open in the exact swipe direction and close any previously open card
+  const flipOnlyCardOpen = useCallback(
+    (targetId: CardId, dir: -1 | 1 = 1) => {
+      const prevFlipped = flippedRef.current;
+      const prevDegs = flipDegRef.current;
+      const nextFlipped: Record<CardId, boolean> = {
+        local: targetId === 'local',
+        online: targetId === 'online',
+        tutorial: targetId === 'tutorial',
+      };
+      const nextDegs: Record<CardId, number> = { ...prevDegs };
+      const closingIds = CARD_ORDER.filter((cid) => cid !== targetId && prevFlipped[cid]);
+
+      setFlipAnim((pa) => {
+        const nextAnim = { ...pa };
+        for (const cid of closingIds) {
+          const fromDeg = prevDegs[cid];
+          const closeDir: -1 | 1 = fromDeg >= 0 ? -1 : 1;
+          const toDeg = fromDeg + closeDir * 180;
+          nextDegs[cid] = toDeg;
+          nextAnim[cid] = {
+            fromDeg,
+            midDeg: fromDeg + closeDir * 108,
+            toDeg,
+            seq: (pa[cid]?.seq ?? 0) + 1,
+          };
+          scheduleFlipAnimClear(cid);
+        }
+        if (!prevFlipped[targetId]) {
+          const fromDeg = prevDegs[targetId];
+          const toDeg = fromDeg + dir * 180;
+          nextDegs[targetId] = toDeg;
+          nextAnim[targetId] = {
+            fromDeg,
+            midDeg: fromDeg + dir * 108,
+            toDeg,
+            seq: (pa[targetId]?.seq ?? 0) + 1,
+          };
+          scheduleFlipAnimClear(targetId);
+        }
+        return nextAnim;
+      });
+
+      flippedRef.current = nextFlipped;
+      flipDegRef.current = nextDegs;
+      setFlipped(nextFlipped);
+      setFlipDeg(nextDegs);
+      setLastFlippedCard(targetId);
+      setHintCard((cur) => (cur === targetId ? null : cur));
+    },
+    [scheduleFlipAnimClear],
+  );
+
+  const flipCardClosed = useCallback(
+    (id: CardId, dir: -1 | 1 = -1) => {
+      const fromDeg = flipDegRef.current[id];
+      const toDeg = fromDeg + dir * 180;
+      const nextFlipped = { ...flippedRef.current, [id]: false };
+      const nextDegs = { ...flipDegRef.current, [id]: toDeg };
+
+      flippedRef.current = nextFlipped;
+      flipDegRef.current = nextDegs;
+      setFlipped(nextFlipped);
+      setFlipDeg(nextDegs);
+      setFlipAnim((pa) => ({
+        ...pa,
+        [id]: {
           fromDeg,
           midDeg: fromDeg + dir * 108,
           toDeg,
-          seq: (pa[targetId]?.seq ?? 0) + 1,
-        };
-      }
-      return nextAnim;
-    });
-
-    flippedRef.current = nextFlipped;
-    flipDegRef.current = nextDegs;
-    setFlipped(nextFlipped);
-    setFlipDeg(nextDegs);
-    setLastFlippedCard(targetId);
-    setHintCard((cur) => (cur === targetId ? null : cur));
-  }, []);
-
-  const flipCardClosed = useCallback((id: CardId, dir: -1 | 1 = -1) => {
-    const fromDeg = flipDegRef.current[id];
-    const toDeg = fromDeg + dir * 180;
-    const nextFlipped = { ...flippedRef.current, [id]: false };
-    const nextDegs = { ...flipDegRef.current, [id]: toDeg };
-
-    flippedRef.current = nextFlipped;
-    flipDegRef.current = nextDegs;
-    setFlipped(nextFlipped);
-    setFlipDeg(nextDegs);
-    setFlipAnim((pa) => ({
-      ...pa,
-      [id]: {
-        fromDeg,
-        midDeg: fromDeg + dir * 108,
-        toDeg,
-        seq: (pa[id]?.seq ?? 0) + 1,
-      },
-    }));
-    setLastFlippedCard((cur) => {
-      if (cur !== id) return cur;
-      return CARD_ORDER.find((cid) => nextFlipped[cid]) ?? null;
-    });
-  }, []);
+          seq: (pa[id]?.seq ?? 0) + 1,
+        },
+      }));
+      scheduleFlipAnimClear(id);
+      setLastFlippedCard((cur) => {
+        if (cur !== id) return cur;
+        return CARD_ORDER.find((cid) => nextFlipped[cid]) ?? null;
+      });
+    },
+    [scheduleFlipAnimClear],
+  );
 
   const handleSealClick = () => {
     if (isBusy) return;
@@ -1074,14 +1203,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       className="home-v4-shell relative w-full overflow-hidden text-[#f3e8d6] select-none flex items-center justify-center"
       style={{ height: 'var(--app-h, 100svh)' }}
     >
-      {/* ── Top-Left Nameplate Profile Element (Floating, Zero Top Bar) ─────────────── */}
-      <div
-        className="fixed z-50 flex items-center gap-2 pointer-events-auto"
-        style={{
-          top: 'max(10px, env(safe-area-inset-top))',
-          left: 'max(10px, env(safe-area-inset-left))',
-        }}
-      >
+      {/* ── Top-Left Nameplate Profile Element (Hidden when Concordance / Setup is open) ── */}
+      {!overlayOpen && (
+        <div
+          className="fixed z-40 flex items-center gap-2 pointer-events-auto"
+          style={{
+            top: 'max(10px, env(safe-area-inset-top))',
+            left: 'max(10px, env(safe-area-inset-left))',
+          }}
+        >
         <div className="relative h-[44px] sm:h-[46px] mland:h-[38px] flex items-center gap-2 rounded-[4px] border-2 border-[#9a7e5c] bg-[#1a130d]/92 px-1.5 pr-2.5 shadow-[3px_3px_0_#0a0704] focus-within:border-[#ffd9a0] transition-colors">
           {/* Subtle brass pixel corner ticks */}
           <span aria-hidden="true" className="pointer-events-none absolute top-[2px] left-[2px] w-[3px] h-[3px] bg-[#c8a972]/80" />
@@ -1140,11 +1270,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </button>
         </div>
       </div>
+      )}
 
-      {/* ── Top-Right Settings Gear Button & Popover (Floating, Zero Top Bar) ──────── */}
+      {/* ── Top-Right Settings Gear Button & Popover (Hidden when Concordance / Setup is open) ── */}
+      {!overlayOpen && (
       <div
         ref={settingsMenuRef}
-        className="fixed z-50 flex items-center gap-2 pointer-events-auto"
+        className="fixed z-40 flex items-center gap-2 pointer-events-auto"
         style={{
           top: 'max(10px, env(safe-area-inset-top))',
           right: 'max(10px, env(safe-area-inset-right))',
@@ -1278,6 +1410,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* ── Centered v4 Framed Stage (bg → gl → fx → ui → circular seal button) ─────── */}
       <main ref={stageContainerRef} className="home-v4-stage bg-[#14100c]">
@@ -1295,10 +1428,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {stage.isLandscape ? (
             !bgError.wide && (
               <img
+                ref={bgImgRef}
                 src={WIDE_BG}
                 alt=""
                 referrerPolicy="no-referrer"
-                onError={() => setBgError((prev) => ({ ...prev, wide: true }))}
+                onLoad={() => setBgReady(true)}
+                onError={() => {
+                  setBgError((prev) => ({ ...prev, wide: true }));
+                  setBgReady(true);
+                }}
                 className="w-full h-full block"
                 style={{ imageRendering: 'pixelated' }}
               />
@@ -1306,10 +1444,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           ) : (
             !bgError.portrait && (
               <img
+                ref={bgImgRef}
                 src={PORTRAIT_BG}
                 alt=""
                 referrerPolicy="no-referrer"
-                onError={() => setBgError((prev) => ({ ...prev, portrait: true }))}
+                onLoad={() => setBgReady(true)}
+                onError={() => {
+                  setBgError((prev) => ({ ...prev, portrait: true }));
+                  setBgReady(true);
+                }}
                 className="w-full h-full block"
                 style={{ imageRendering: 'pixelated' }}
               />
@@ -1369,14 +1512,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* ── Perspective-Warped 3 Cards Locked to the Middle of the Table ──────────── */}
         <div
-          className="home-table-stage absolute inset-0 z-20 pointer-events-none"
+          className="home-table-stage absolute inset-0 z-[26] pointer-events-none"
           style={{
             perspective: `${tablePerspectivePx}px`,
             perspectiveOrigin: `50% ${vanishY}px`,
           }}
         >
           <div
-            className="home-table-cards-plane pointer-events-auto flex items-center justify-center"
+            className="home-table-cards-plane pointer-events-none flex items-center justify-center"
             style={{
               position: 'absolute',
               left: '50%',
@@ -1415,12 +1558,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   onPointerUp={(e) => handleCardPointerEnd(card.id, e)}
                   onPointerCancel={() => handleCardPointerCancel(card.id)}
                   onKeyDown={(e) => handleCardKeyDown(card.id, e)}
-                  className="relative home-perspective touch-none cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-[#f4d18b] focus-visible:outline-offset-6 shrink-0"
+                  className="pointer-events-auto relative home-perspective touch-none cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-[#f4d18b] focus-visible:outline-offset-6 shrink-0"
                   style={{
                     width: `${cw}px`,
                     height: `${ch}px`,
                     transform: `translateZ(${baseZ}px)`,
-                    zIndex: card.featured ? 2 : 1,
+                    zIndex: isActivating ? 10 : isFlipped ? 5 : card.featured ? 2 : 1,
                   }}
                 >
                   {/* Exact stepped pixel-art card-sized shadow resting flat on the table plane */}
@@ -1528,26 +1671,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     />
                   )}
 
-                  {/* 3D Flipper Inner — flips UP in swipe direction, settles flat DOWN; only card shakes on click */}
+                  {/* 3D Flipper Inner — flips smoothly in swipe direction; hovers up & ignites with particles on click */}
                   <div
                     key={
                       isPassive
                         ? `passive-${card.id}-${passiveCycleKey}`
-                        : activeFlipAnim
-                          ? `flip-${card.id}-${activeFlipAnim.seq}`
-                          : `static-${card.id}`
+                        : isActivating
+                          ? `activate-${card.id}`
+                          : activeFlipAnim
+                            ? `flip-${card.id}-${activeFlipAnim.seq}`
+                            : `static-${card.id}`
                     }
                     className={`home-card-inner relative w-full h-full ${
                       isPassive
                         ? 'animate-home-card-passive-peek'
-                        : activeFlipAnim
-                          ? 'animate-home-card-flip'
-                          : isNudging
-                            ? 'animate-home-card-nudge'
-                            : ''
+                        : isActivating
+                          ? 'animate-home-card-activate'
+                          : activeFlipAnim
+                            ? 'animate-home-card-flip'
+                            : isNudging
+                              ? 'animate-home-card-nudge'
+                              : ''
                     }`}
                     onAnimationEnd={() => {
                       if (activeFlipAnim) {
+                        const t = flipClearTimersRef.current[card.id];
+                        if (t !== undefined) window.clearTimeout(t);
                         setFlipAnim((prev) => ({ ...prev, [card.id]: undefined }));
                       }
                     }}
@@ -1559,22 +1708,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         '--flip-mid': `${activeFlipAnim?.midDeg ?? 108}deg`,
                         '--flip-to': `${activeFlipAnim?.toDeg ?? 180}deg`,
                         transform:
-                          isPassive || activeFlipAnim || isNudging
+                          isPassive || isActivating || activeFlipAnim || isNudging
                             ? undefined
-                            : `translate3d(0, ${isActivating ? -16 : 0}px, ${
-                                isActivating ? 62 : 0
-                              }px) rotateY(${rotateYDeg}deg)${isActivating ? ' scale(1.06)' : ''}`,
+                            : `translate3d(0, 0, 0) rotateY(${rotateYDeg}deg)`,
                       } as React.CSSProperties
                     }
                   >
-                    <div className="home-card-face absolute inset-0">
+                    <div
+                      className="home-card-face absolute inset-0"
+                      style={{ transform: 'rotateY(0deg) translateZ(1px)' }}
+                    >
                       <CardBackArtwork featured={card.featured} />
                     </div>
 
                     {/* Card Front (Flipped Side — Warm Beige Pixel-Art Parchment Face) */}
                     <div
                       className="home-card-face absolute inset-0"
-                      style={{ transform: 'rotateY(180deg)' }}
+                      style={{ transform: 'rotateY(180deg) translateZ(1px)' }}
                     >
                       <CardLabelFace
                         card={card}
@@ -1583,13 +1733,39 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       />
                     </div>
                   </div>
+
+                  {/* Burst of golden pixel-art sparks emitted from the clicked card & glowing nameplate */}
+                  {isActivating &&
+                    ACTIVATE_PARTICLES.map((pt, pIdx) => (
+                      <span
+                        key={pIdx}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute animate-home-activate-particle"
+                        style={
+                          {
+                            left: pt.left,
+                            top: pt.top,
+                            width: `${pt.size}px`,
+                            height: `${pt.size}px`,
+                            backgroundColor: pt.color,
+                            boxShadow: '0 0 8px rgba(255, 224, 140, 0.95)',
+                            imageRendering: 'pixelated',
+                            transformStyle: 'preserve-3d',
+                            '--px': pt.px,
+                            '--py': pt.py,
+                            '--p-dur': pt.dur,
+                            '--p-delay': pt.delay,
+                          } as React.CSSProperties
+                        }
+                      />
+                    ))}
                 </div>
               );
             })}
           </div>
         </div>
 
-        {/* ── True Three.js 3D Concordance Book (Moody Leather + Curved Page Opening) ─── */}
+        {/* ── True Three.js 3D Concordance Book (Moody Leather + Flat Pixel Cover) ─── */}
         <ConcordanceBook3D
           hovered={bookHovered}
           opening={bookOpening}
@@ -1598,11 +1774,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           restY={bookRestY}
           restScale={bookRestScale}
           onOpenComplete={handleBookOpenComplete}
+          onReady={() => setBookReady(true)}
         />
 
         {/* Floating Default Label Matched to the Exact Projected Angle of the 3D Book */}
         <div
-          className="absolute z-30 flex flex-col items-center pointer-events-none transition-transform duration-300"
+          className={`absolute flex flex-col items-center pointer-events-none transition-transform duration-300 ${
+            bookOpening ? 'z-30' : 'z-[23]'
+          }`}
           style={{
             left: `${bookScreenPxX}px`,
             top: `${bookScreenPxY}px`,
@@ -1638,7 +1817,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onBlur={() => setBookHovered(false)}
           disabled={isBusy && !bookOpening}
           aria-label="Open Concordance spellbook"
-          className="absolute z-30 cursor-pointer rounded-[6px] focus-visible:outline-2 focus-visible:outline-[#f4d18b] focus-visible:outline-offset-4 bg-transparent border-0"
+          className="absolute z-[23] cursor-pointer rounded-[6px] focus-visible:outline-2 focus-visible:outline-[#f4d18b] focus-visible:outline-offset-4 bg-transparent border-0"
           style={{
             left: `${bookScreenPxX}px`,
             top: `${bookScreenPxY}px`,

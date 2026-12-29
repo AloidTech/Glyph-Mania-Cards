@@ -102,24 +102,24 @@ const FloatingDrawToolbarInner: React.FC<FloatingDrawToolbarProps> = ({
 
   const isP1 = activePlayer === 0;
   const barFrameCls = isP1
-    ? 'border-[#7f1d1d] bg-[#fff5f5]/95 pixel-shadow-red-sm'
-    : 'border-[#1e3a8a] bg-[#eff6ff]/95 pixel-shadow-blue-sm';
+    ? 'border-[#7f1d1d] bg-[#efe0c2]/95 pixel-shadow-red-sm'
+    : 'border-[#1e3a8a] bg-[#efe0c2]/95 pixel-shadow-blue-sm';
   const btnBaseCls = isP1
-    ? 'border-[#7f1d1d] bg-white hover:bg-[#fee2e2] text-[#7f1d1d]'
-    : 'border-[#1e3a8a] bg-white hover:bg-[#dbeafe] text-[#1e3a8a]';
+    ? 'border-[#8b7257] bg-[#fbf4e4] hover:bg-[#f2d6cf] text-[#7f1d1d]'
+    : 'border-[#8b7257] bg-[#fbf4e4] hover:bg-[#d6deec] text-[#1e3a8a]';
   const drawActiveCls = isP1
-    ? 'border-[#111] bg-[#d62828] text-white'
-    : 'border-[#111] bg-[#1d4ed8] text-white';
+    ? 'border-[#120b06] bg-[#b91c1c] text-[#fbf4e4]'
+    : 'border-[#120b06] bg-[#1d4ed8] text-[#fbf4e4]';
   const eraseActiveCls = isP1
-    ? 'border-[#111] bg-[#111] text-[#fca5a5]'
-    : 'border-[#111] bg-[#111] text-[#93c5fd]';
+    ? 'border-[#120b06] bg-[#201710] text-[#fca5a5]'
+    : 'border-[#120b06] bg-[#201710] text-[#93c5fd]';
   const guidesActiveCls = isP1
-    ? 'border-[#7f1d1d] bg-[#991b1b] text-white'
-    : 'border-[#1e3a8a] bg-[#1e40af] text-white';
+    ? 'border-[#7f1d1d] bg-[#991b1b] text-[#fbf4e4]'
+    : 'border-[#1e3a8a] bg-[#1e40af] text-[#fbf4e4]';
   const minBtnCls = isP1
-    ? 'border-[#7f1d1d] bg-[#fee2e2] hover:bg-[#fecaca] text-[#7f1d1d]'
-    : 'border-[#1e3a8a] bg-[#dbeafe] hover:bg-[#bfdbfe] text-[#1e3a8a]';
-  const dividerCls = isP1 ? 'bg-[#fca5a5]' : 'bg-[#93c5fd]';
+    ? 'border-[#7f1d1d] bg-[#f2d6cf] hover:bg-[#e8beb5] text-[#7f1d1d]'
+    : 'border-[#1e3a8a] bg-[#d6deec] hover:bg-[#c0cce2] text-[#1e3a8a]';
+  const dividerCls = isP1 ? 'bg-[#b58d7a]' : 'bg-[#7d91b2]';
 
   if (minimized) {
     return (
@@ -148,7 +148,7 @@ const FloatingDrawToolbarInner: React.FC<FloatingDrawToolbarProps> = ({
           aria-label="Expand drawing toolbar"
           title="Expand drawing toolbar"
           className={`h-[32px] w-[32px] mland:h-[24px] mland:w-[24px] flex items-center justify-center border-2 cursor-pointer disabled:opacity-50 ${barFrameCls} ${
-            isP1 ? 'text-[#7f1d1d] hover:bg-[#fee2e2]' : 'text-[#1e3a8a] hover:bg-[#dbeafe]'
+            isP1 ? 'text-[#7f1d1d] hover:bg-[#f2d6cf]' : 'text-[#1e3a8a] hover:bg-[#d6deec]'
           }`}
         >
           <ExpandToolsIcon />

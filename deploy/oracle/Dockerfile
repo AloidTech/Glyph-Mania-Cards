@@ -16,7 +16,7 @@ RUN npm run build:server
 RUN node -e "\
   const fs = require('node:fs'); \
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')); \
-  const keep = ['express', 'ws', '@tensorflow/tfjs']; \
+  const keep = ['express', 'ws']; \
   const deps = {}; \
   for (const name of keep) { if (pkg.dependencies?.[name]) deps[name] = pkg.dependencies[name]; } \
   fs.writeFileSync('runtime-package.json', JSON.stringify({ name: pkg.name, version: pkg.version, type: pkg.type, dependencies: deps }, null, 2)); \

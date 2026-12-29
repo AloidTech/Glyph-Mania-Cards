@@ -87,8 +87,8 @@ export const ErrorToastPopup: React.FC<ErrorToastPopupProps> = ({
           fading ? 'opacity-0' : 'opacity-100'
         } ${
           isErr
-            ? 'border-[#d62828] bg-[#fef2f2] text-[#111] pixel-shadow-red'
-            : 'border-[#b45309] bg-[#fffbeb] text-[#111] pixel-shadow-sm'
+            ? 'border-[#b91c1c] bg-[#faece6] text-[#1f150d] pixel-shadow-red'
+            : 'border-[#b45309] bg-[#fdf4dd] text-[#1f150d] pixel-shadow-sm'
         }`}
       >
         <button
@@ -136,17 +136,17 @@ export const ErrorToastPopup: React.FC<ErrorToastPopupProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span
               className={`font-px text-[8.5px] whitespace-nowrap ${
-                isErr ? 'text-[#d62828]' : 'text-[#b45309]'
+                isErr ? 'text-[#b91c1c]' : 'text-[#b45309]'
               }`}
             >
               {isErr ? 'BLOCKING' : 'WARNING'} · {issue.slots.join(' + ')}
               {extraCount > 0 ? ` (+${extraCount})` : ''}
             </span>
-            <span className="text-[13px] text-[#555] whitespace-nowrap shrink-0">
+            <span className="text-[13px] text-[#5e4730] whitespace-nowrap shrink-0">
               {isHeld ? 'Holding…' : 'Click to view'}
             </span>
           </div>
-          <p className="mt-1 text-[17px] leading-snug text-[#111]">{issue.userMessage}</p>
+          <p className="mt-1 text-[17px] leading-snug text-[#1f150d]">{issue.userMessage}</p>
         </button>
 
         <button
@@ -160,8 +160,8 @@ export const ErrorToastPopup: React.FC<ErrorToastPopupProps> = ({
           }}
           className={`absolute top-1.5 right-1.5 w-7 h-7 flex items-center justify-center border-2 cursor-pointer transition-colors ${
             isErr
-              ? 'border-[#d62828] bg-white hover:bg-[#d62828] text-[#d62828] hover:text-white'
-              : 'border-[#b45309] bg-white hover:bg-[#b45309] text-[#b45309] hover:text-white'
+              ? 'border-[#b91c1c] bg-[#fbf4e4] hover:bg-[#b91c1c] text-[#b91c1c] hover:text-white'
+              : 'border-[#b45309] bg-[#fbf4e4] hover:bg-[#b45309] text-[#b45309] hover:text-white'
           }`}
         >
           <X className="w-3.5 h-3.5 stroke-[3]" />
