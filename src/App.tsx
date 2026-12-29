@@ -26,6 +26,7 @@ import {
 } from './components/MatchSetupModal';
 import { OnlineDuelView } from './components/OnlineDuelView';
 import { OnlineHubScreen } from './components/OnlineHubScreen';
+import { ModelManagerPage } from './components/admin/ModelManagerPage';
 import { PauseMenuModal } from './components/PauseMenuModal';
 import type { PhenoFlashData } from './components/PhenoFlashOverlay';
 import {
@@ -96,7 +97,13 @@ import {
   MultiplayerSocketClient,
   resumeOnlineSession,
 } from './services/multiplayerClient';
-import { buildStampStrokes, GlyphRecognizer } from './engine/glyphRecognizer';
+import {
+  buildStampStrokes,
+  GlyphRecognizer,
+  registerCanonicalSigilStrokes,
+} from './engine/glyphRecognizer';
+import { initAdminModelsStore } from './engine/savedModelsStore';
+import { registerCustomSigils } from './engine/sigilRegistry';
 import {
   resolveGlyph,
   salvageGlyphOnTimeout,
@@ -399,10 +406,32 @@ export default function App() {
   const matchSettingsRef = useRef<MatchSettings>(DEFAULT_MATCH_SETTINGS);
   matchSettingsRef.current = matchSettings;
 
+  const isOnlineRoute = () =>
+    typeof window !== 'undefined' &&
+    (/^\/online\/?$/i.test(window.location.pathname) ||
+      new URLSearchParams(window.location.search).has('room'));
+
+  const isAdminModelsRoute = () =>
+    typeof window !== 'undefined' && /^\/admin\/models\/?$/i.test(window.location.pathname);
+
+  const syncPageUrl = useCallback(
+    (targetPath: '/' | '/online' | '/admin/models', replace = false) => {
+      if (typeof window === 'undefined') return;
+      if (window.location.pathname === targetPath && !window.location.search) return;
+      const method = replace ? 'replaceState' : 'pushState';
+      window.history[method]({}, '', targetPath);
+    },
+    [],
+  );
+
   const [screen, setScreen] = useState<
-    'home' | 'match' | 'online-hub' | 'online-lobby' | 'online-match'
-  >('home');
-  const [homeLoading, setHomeLoading] = useState(true);
+    'home' | 'match' | 'online-hub' | 'online-lobby' | 'online-match' | 'admin-models'
+  >(() =>
+    isAdminModelsRoute() ? 'admin-models' : isOnlineRoute() ? 'online-hub' : 'home',
+  );
+  const [homeLoading, setHomeLoading] = useState(
+    () => !isOnlineRoute() && !isAdminModelsRoute(),
+  );
   const [homeBootDone, setHomeBootDone] = useState(false);
   const [localConfirmAction, setLocalConfirmAction] = useState<'home' | 'reset' | null>(null);
   const [pauseOpen, setPauseOpen] = useState(false);
@@ -414,18 +443,53 @@ export default function App() {
   }, []);
 
   const navigateHomeWithLoading = useCallback(() => {
+    syncPageUrl('/');
     setHomeLoading(true);
     void preloadHomeDeskAssets();
     setSetupOpen(false);
     setConcordanceOpen(false);
     setScreen('home');
-  }, []);
+  }, [syncPageUrl]);
 
   useEffect(() => {
     if (screen !== 'home') {
       setHomeLoading(false);
     }
   }, [screen]);
+
+  useEffect(() => {
+    void initAdminModelsStore().then((loaded) => {
+      registerCustomSigils(loaded.customSigils);
+      for (const s of loaded.customSigils) {
+        registerCanonicalSigilStrokes(s.id, s.canonicalStrokes);
+      }
+      if (loaded.activeModelId && recognizerRef.current) {
+        const active = loaded.models.find((m) => m.id === loaded.activeModelId) ?? null;
+        if (active) recognizerRef.current.setActiveModel(active);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (isAdminModelsRoute()) {
+        setScreen('admin-models');
+      } else if (isOnlineRoute()) {
+        setOnlineError(null);
+        setScreen((prev) =>
+          prev === 'online-lobby' || prev === 'online-match' ? prev : 'online-hub',
+        );
+      } else {
+        setSetupOpen(false);
+        setConcordanceOpen(false);
+        setHomeLoading(true);
+        void preloadHomeDeskAssets();
+        setScreen('home');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   // Player identity (Guest Nickname + optional Google Sign-In & Firestore stats)
   const [nickname, setNickname] = useState<string>(() => loadLocalNickname());
@@ -771,6 +835,7 @@ export default function App() {
               setLatestPreviewRelease(null);
               setLatestDirectHit(null);
               setOnlineError(msg.reason);
+              syncPageUrl('/online', true);
               setScreen('online-hub');
               break;
             default:
@@ -786,11 +851,12 @@ export default function App() {
               ? 'Lost connection to server — tap Reconnect below once back online.'
               : 'Connection to room expired.',
           );
+          syncPageUrl('/online', true);
           setScreen('online-hub');
         },
       });
     },
-    [applyRoomSnapshot],
+    [applyRoomSnapshot, syncPageUrl],
   );
 
   // Auto-resume existing multiplayer session on page refresh + handle ?room=CODE invite deep-links
@@ -902,7 +968,7 @@ export default function App() {
         });
         // Clear ?room= query param cleanly once joined
         if (window.location.search.includes('room=')) {
-          window.history.replaceState({}, '', window.location.pathname);
+          window.history.replaceState({}, '', '/online');
         }
         applyRoomSnapshot(res.snapshot);
         connectMultiplayerSocket(res.wsTicket);
@@ -925,9 +991,10 @@ export default function App() {
     setLatestPreviewRelease(null);
     setLatestDirectHit(null);
     setOnlineNotice(null);
+    syncPageUrl('/online', true);
     setScreen('online-hub');
     retroAudio.playToggle();
-  }, []);
+  }, [syncPageUrl]);
 
   const handleResumeOnlineRoom = useCallback(async () => {
     setOnlineBusy('resume');
@@ -4068,12 +4135,18 @@ export default function App() {
   return (
     <div
       className={
-        screen === 'home' || screen === 'online-hub' || screen === 'online-lobby'
+        screen === 'home' ||
+        screen === 'online-hub' ||
+        screen === 'online-lobby' ||
+        screen === 'admin-models'
           ? 'min-h-[100svh] w-full bg-[#14100c] text-[#1f150d]'
           : 'fixed top-0 left-0 right-0 w-full overflow-clip bg-[#14100c] text-[#1f150d]'
       }
       style={
-        screen === 'home' || screen === 'online-hub' || screen === 'online-lobby'
+        screen === 'home' ||
+        screen === 'online-hub' ||
+        screen === 'online-lobby' ||
+        screen === 'admin-models'
           ? undefined
           : { height: 'var(--app-h, 100%)' }
       }
@@ -4292,6 +4365,7 @@ export default function App() {
           onOpenOnlineHub={() => {
             retroAudio.playToggle();
             setOnlineError(null);
+            syncPageUrl('/online');
             setScreen('online-hub');
           }}
           onStartSetup={() => {
@@ -4337,7 +4411,21 @@ export default function App() {
             retroAudio.playToggle();
             navigateHomeWithLoading();
           }}
+          onOpenModelManager={() => {
+            retroAudio.playToggle();
+            syncPageUrl('/admin/models');
+            setScreen('admin-models');
+          }}
           onClearError={() => setOnlineError(null)}
+        />
+      ) : screen === 'admin-models' ? (
+        <ModelManagerPage
+          recognizer={recognizerRef.current!}
+          signedInUser={signedInUser}
+          onBackHome={() => {
+            retroAudio.playToggle();
+            navigateHomeWithLoading();
+          }}
         />
       ) : screen === 'online-lobby' && roomSnapshot ? (
         <WaitingLobbyScreen

@@ -1,3 +1,4 @@
+import type { CustomSigilRecord } from './modelTypes';
 import type {
   CardinalSlot,
   DamageCategory,
@@ -227,10 +228,71 @@ export const SIGIL_BY_KEY: Record<string, SigilDefinition> = Object.fromEntries(
   Object.values(SIGIL_TABLE).map((def) => [def.systemKey, def]),
 );
 
+export const BUILT_IN_SIGIL_IDS: ReadonlySet<string> = new Set(Object.keys(SIGIL_TABLE));
+
+const customSigilRegistry = new Map<string, CustomSigilRecord>();
+
+export function getRegisteredCustomSigils(): CustomSigilRecord[] {
+  return Array.from(customSigilRegistry.values());
+}
+
+/**
+ * Registers or replaces dynamically imported custom sigils inside SIGIL_TABLE,
+ * SIGIL_BY_KEY, and SIGIL_COVER_IMAGES so the live game and recognizer use them immediately.
+ */
+export function registerCustomSigils(sigils: CustomSigilRecord[]): void {
+  // Remove previously registered custom sigils that are no longer in the list
+  const incomingIds = new Set(sigils.map((s) => s.id));
+  for (const prevId of Array.from(customSigilRegistry.keys())) {
+    if (!incomingIds.has(prevId) && !BUILT_IN_SIGIL_IDS.has(prevId)) {
+      const prevDef = SIGIL_TABLE[prevId];
+      if (prevDef) delete SIGIL_BY_KEY[prevDef.systemKey];
+      delete SIGIL_TABLE[prevId];
+      delete SIGIL_COVER_IMAGES[prevId];
+      customSigilRegistry.delete(prevId);
+    }
+  }
+
+  for (const sigil of sigils) {
+    customSigilRegistry.set(sigil.id, sigil);
+    const def: SigilDefinition = {
+      systemKey: sigil.systemKey,
+      mlLabel: sigil.id,
+      displayLabel: sigil.label,
+      role: sigil.role,
+      elementId: sigil.role === 'effector' ? sigil.elementId : undefined,
+      formKey: sigil.role === 'form' ? 'dash' : undefined,
+      rotateToSlotDirection: sigil.rotationPolicy !== 'fixed',
+      baseHitDamage: sigil.role === 'effector' ? sigil.baseHitDamage : undefined,
+      damageCategory: sigil.role === 'effector' ? sigil.damageCategory : undefined,
+      description: sigil.description,
+    };
+    SIGIL_TABLE[sigil.id] = def;
+    SIGIL_BY_KEY[sigil.systemKey] = def;
+    if (sigil.thumbnailDataUrl) {
+      SIGIL_COVER_IMAGES[sigil.id] = sigil.thumbnailDataUrl;
+    }
+  }
+}
+
+export function getAllowedLabelsForRole(role: SigilRole): string[] {
+  return Object.values(SIGIL_TABLE)
+    .filter((def) => def.role === role)
+    .map((def) => def.mlLabel);
+}
+
+export function getAllKnownSigilIds(): Set<string> {
+  return new Set(Object.keys(SIGIL_TABLE));
+}
+
 export const roleOfLabel = (mlLabel: string): SigilRole | null =>
   SIGIL_TABLE[mlLabel]?.role ?? null;
 
 export function shouldRotateSigilForSlot(mlLabel: string): boolean {
+  const custom = customSigilRegistry.get(mlLabel);
+  if (custom) {
+    return custom.rotationPolicy !== 'fixed';
+  }
   const def = SIGIL_TABLE[mlLabel];
   if (!def) return false;
   if (def.formKey) {

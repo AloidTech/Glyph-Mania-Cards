@@ -126,6 +126,150 @@ service cloud.firestore {
         && (isNicknameUpdateAction() || isStatsUpdateAction());
 
       allow delete: if false;
+
+      function isValidSavedModel(data, userId, modelId) {
+        return data.keys().hasAll([
+            'id',
+            'ownerUid',
+            'name',
+            'description',
+            'modelType',
+            'featureBackbone',
+            'classLabels',
+            'overallAccuracy',
+            'packName',
+            'perClassMetricsJson',
+            'payloadJson',
+            'payloadStoredInCloud',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'id',
+            'ownerUid',
+            'name',
+            'description',
+            'modelType',
+            'featureBackbone',
+            'classLabels',
+            'overallAccuracy',
+            'packName',
+            'perClassMetricsJson',
+            'payloadJson',
+            'payloadStoredInCloud',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.id is string && data.id == modelId && isValidId(data.id)
+          && data.ownerUid is string && data.ownerUid == userId && data.ownerUid == request.auth.uid
+          && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+          && data.description is string && data.description.size() <= 400
+          && (data.modelType == 'mlp' || data.modelType == 'svm')
+          && (data.featureBackbone == 'quickdraw-512' || data.featureBackbone == 'pixels-784')
+          && data.classLabels is list && data.classLabels.size() <= 120
+          && data.overallAccuracy is number && data.overallAccuracy >= 0 && data.overallAccuracy <= 100
+          && data.packName is string && data.packName.size() <= 120
+          && data.perClassMetricsJson is string && data.perClassMetricsJson.size() <= 85000
+          && data.payloadJson is string && data.payloadJson.size() <= 860000
+          && data.payloadStoredInCloud is bool
+          && data.createdAt is string && data.createdAt.size() <= 64
+          && data.updatedAt is string && data.updatedAt.size() <= 64;
+      }
+
+      function isValidCustomSigil(data, userId, sigilId) {
+        return data.keys().hasAll([
+            'id',
+            'ownerUid',
+            'systemKey',
+            'label',
+            'role',
+            'rotationPolicy',
+            'elementId',
+            'baseHitDamage',
+            'damageCategory',
+            'elementColor',
+            'statusEffect',
+            'hitDamageMultiplier',
+            'tickDamageMultiplier',
+            'durationMultiplier',
+            'intervalMultiplier',
+            'penetrationCount',
+            'stabilityBonus',
+            'canonicalStrokesJson',
+            'thumbnailDataUrl',
+            'description',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'id',
+            'ownerUid',
+            'systemKey',
+            'label',
+            'role',
+            'rotationPolicy',
+            'elementId',
+            'baseHitDamage',
+            'damageCategory',
+            'elementColor',
+            'statusEffect',
+            'hitDamageMultiplier',
+            'tickDamageMultiplier',
+            'durationMultiplier',
+            'intervalMultiplier',
+            'penetrationCount',
+            'stabilityBonus',
+            'canonicalStrokesJson',
+            'thumbnailDataUrl',
+            'description',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.id is string && data.id == sigilId && isValidId(data.id)
+          && data.ownerUid is string && data.ownerUid == userId && data.ownerUid == request.auth.uid
+          && data.systemKey is string && data.systemKey.size() >= 1 && data.systemKey.size() <= 120
+          && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
+          && (data.role == 'effector' || data.role == 'form' || data.role == 'position')
+          && (data.rotationPolicy == 'fixed' || data.rotationPolicy == 'diagonal-4' || data.rotationPolicy == 'cardinal-4')
+          && (data.elementId == 'FIRE' || data.elementId == 'WATER' || data.elementId == 'EARTH' || data.elementId == 'AIR')
+          && data.baseHitDamage is number && data.baseHitDamage >= 0 && data.baseHitDamage <= 1000
+          && (data.damageCategory == 'THERMAL' || data.damageCategory == 'SPIRITUAL' || data.damageCategory == 'KINETIC')
+          && data.elementColor is string && data.elementColor.size() <= 24
+          && data.statusEffect is string && data.statusEffect.size() <= 24
+          && data.hitDamageMultiplier is number && data.hitDamageMultiplier >= 0 && data.hitDamageMultiplier <= 20
+          && data.tickDamageMultiplier is number && data.tickDamageMultiplier >= 0 && data.tickDamageMultiplier <= 20
+          && data.durationMultiplier is number && data.durationMultiplier >= 0 && data.durationMultiplier <= 20
+          && data.intervalMultiplier is number && data.intervalMultiplier >= 0 && data.intervalMultiplier <= 20
+          && data.penetrationCount is number && data.penetrationCount >= 0 && data.penetrationCount <= 1000
+          && data.stabilityBonus is number && data.stabilityBonus >= 0 && data.stabilityBonus <= 100
+          && data.canonicalStrokesJson is string && data.canonicalStrokesJson.size() <= 85000
+          && data.thumbnailDataUrl is string && data.thumbnailDataUrl.size() <= 85000
+          && data.description is string && data.description.size() <= 300
+          && data.createdAt is string && data.createdAt.size() <= 64
+          && data.updatedAt is string && data.updatedAt.size() <= 64;
+      }
+
+      match /models/{modelId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(modelId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId);
+        allow create, update: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(modelId)
+          && isOwner(userId)
+          && isValidSavedModel(incoming(), userId, modelId);
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(modelId) && isOwner(userId);
+      }
+
+      match /sigils/{sigilId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(sigilId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId);
+        allow create, update: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(sigilId)
+          && isOwner(userId)
+          && isValidCustomSigil(incoming(), userId, sigilId);
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(sigilId) && isOwner(userId);
+      }
     }
   }
 }

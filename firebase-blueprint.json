@@ -56,6 +56,206 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SavedModelRecord": {
+      "title": "SavedModelRecord",
+      "description": "Owner-scoped saved symbol recognition model metadata and optional compact serialized MLP/SVM payload.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "modelType": {
+          "type": "string",
+          "enum": ["mlp", "svm"]
+        },
+        "featureBackbone": {
+          "type": "string",
+          "enum": ["quickdraw-512", "pixels-784"]
+        },
+        "classLabels": {
+          "type": "array",
+          "description": "List of recognized class IDs."
+        },
+        "overallAccuracy": {
+          "type": "number"
+        },
+        "packName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "perClassMetricsJson": {
+          "type": "string",
+          "maxLength": 85000
+        },
+        "payloadJson": {
+          "type": "string",
+          "maxLength": 860000
+        },
+        "payloadStoredInCloud": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "name",
+        "description",
+        "modelType",
+        "featureBackbone",
+        "classLabels",
+        "overallAccuracy",
+        "packName",
+        "perClassMetricsJson",
+        "payloadJson",
+        "payloadStoredInCloud",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomSigilRecord": {
+      "title": "CustomSigilRecord",
+      "description": "Owner-scoped custom sigil definition registered from imported Symbol Workbench models.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "systemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["effector", "form", "position"]
+        },
+        "rotationPolicy": {
+          "type": "string",
+          "enum": ["fixed", "diagonal-4", "cardinal-4"]
+        },
+        "elementId": {
+          "type": "string",
+          "enum": ["FIRE", "WATER", "EARTH", "AIR"]
+        },
+        "baseHitDamage": {
+          "type": "number"
+        },
+        "damageCategory": {
+          "type": "string",
+          "enum": ["THERMAL", "SPIRITUAL", "KINETIC"]
+        },
+        "elementColor": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "statusEffect": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "hitDamageMultiplier": {
+          "type": "number"
+        },
+        "tickDamageMultiplier": {
+          "type": "number"
+        },
+        "durationMultiplier": {
+          "type": "number"
+        },
+        "intervalMultiplier": {
+          "type": "number"
+        },
+        "penetrationCount": {
+          "type": "number"
+        },
+        "stabilityBonus": {
+          "type": "number"
+        },
+        "canonicalStrokesJson": {
+          "type": "string",
+          "maxLength": 85000
+        },
+        "thumbnailDataUrl": {
+          "type": "string",
+          "maxLength": 85000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "systemKey",
+        "label",
+        "role",
+        "rotationPolicy",
+        "elementId",
+        "baseHitDamage",
+        "damageCategory",
+        "elementColor",
+        "statusEffect",
+        "hitDamageMultiplier",
+        "tickDamageMultiplier",
+        "durationMultiplier",
+        "intervalMultiplier",
+        "penetrationCount",
+        "stabilityBonus",
+        "canonicalStrokesJson",
+        "thumbnailDataUrl",
+        "description",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -64,6 +264,18 @@
         "$ref": "#/entities/PlayerProfile"
       },
       "description": "Owner-only player profile and career match statistics for users who sign in with Google."
+    },
+    "/players/{userId}/models/{modelId}": {
+      "schema": {
+        "$ref": "#/entities/SavedModelRecord"
+      },
+      "description": "Owner-only saved symbol recognition models synced from the Admin Model Manager."
+    },
+    "/players/{userId}/sigils/{sigilId}": {
+      "schema": {
+        "$ref": "#/entities/CustomSigilRecord"
+      },
+      "description": "Owner-only custom sigil definitions auto-registered from imported Symbol Workbench models."
     }
   }
 }

@@ -95,8 +95,8 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
 
   const inviteUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}?room=${snapshot.code}`
-      : `?room=${snapshot.code}`;
+      ? `${window.location.origin}/online?room=${snapshot.code}`
+      : `/online?room=${snapshot.code}`;
 
   return (
     <div className="min-h-[100dvh] w-full bg-[#14100c] text-[#1f150d] flex flex-col">

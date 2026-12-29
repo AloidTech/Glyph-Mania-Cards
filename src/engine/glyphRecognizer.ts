@@ -6,12 +6,17 @@ import {
 import {
   compilePureGlyphModels,
   computeExpectedWeightBytes,
+  extractQuickDrawEmbedding512,
+  predictWithMlpWeights,
+  predictWithSvmModel,
   runPureGlyphInference,
   type CnnModelJson,
   type CompiledGlyphModels,
   type MlpModelFile,
 } from './pureCnnInference';
+import type { FeatureBackbone, ModelRuntimeType, SavedModel } from './modelTypes';
 import {
+  getAllowedLabelsForRole,
   shouldRotateSigilForSlot,
   SIGIL_TABLE,
   SLOT_DIRECTION_RAD,
@@ -109,6 +114,9 @@ interface RecognizerState {
   note: string;
   compiledModels: CompiledGlyphModels | null;
   classLabels: string[];
+  activeSavedModel: SavedModel | null;
+  activeModelType: ModelRuntimeType;
+  activeFeatureBackbone: FeatureBackbone;
 }
 
 const DEFAULT_CLASS_LABELS = [
@@ -573,14 +581,74 @@ export class GlyphRecognizer {
     note: 'Initializing recognizer…',
     compiledModels: null,
     classLabels: DEFAULT_CLASS_LABELS,
+    activeSavedModel: null,
+    activeModelType: 'mlp',
+    activeFeatureBackbone: 'quickdraw-512',
   };
 
   private initPromise: Promise<void> | null = null;
   private cachedMlpJson: MlpModelFile | null = null;
   private readbackCanvas: HTMLCanvasElement | null = null;
 
-  public getStatus(): { mode: RecognizerState['mode']; note: string } {
-    return { mode: this.state.mode, note: this.state.note };
+  public getStatus(): {
+    mode: RecognizerState['mode'];
+    note: string;
+    activeModelId: string | null;
+    activeModelName: string | null;
+    activeModelType: ModelRuntimeType;
+    activeFeatureBackbone: FeatureBackbone;
+  } {
+    return {
+      mode: this.state.mode,
+      note: this.state.note,
+      activeModelId: this.state.activeSavedModel?.id ?? null,
+      activeModelName: this.state.activeSavedModel?.name ?? null,
+      activeModelType: this.state.activeModelType,
+      activeFeatureBackbone: this.state.activeFeatureBackbone,
+    };
+  }
+
+  /**
+   * Activates an imported MLP or SVM model immediately for both live duel recognition
+   * and the Admin Model Manager test pad. Pass `null` to revert to the built-in model.
+   */
+  public setActiveModel(model: SavedModel | null): void {
+    if (!model) {
+      this.state = {
+        ...this.state,
+        activeSavedModel: null,
+        activeModelType: 'mlp',
+        activeFeatureBackbone: 'quickdraw-512',
+        classLabels: this.state.compiledModels?.classLabels ?? DEFAULT_CLASS_LABELS,
+        note: this.state.compiledModels
+          ? 'QuickDraw CNN + Condense v4 MLP (Built-in)'
+          : 'CNN weights unavailable — load group1-shard1of1.bin in Dev Console',
+      };
+      return;
+    }
+
+    const modelType: ModelRuntimeType =
+      model.modelType === 'svm' || (!model.weights?.length && model.svmData) ? 'svm' : 'mlp';
+    const backbone: FeatureBackbone =
+      model.featureBackbone === 'pixels-784' ? 'pixels-784' : 'quickdraw-512';
+    const labels =
+      model.classLabels?.length
+        ? model.classLabels
+        : modelType === 'svm'
+          ? model.svmData?.classLabels ?? DEFAULT_CLASS_LABELS
+          : DEFAULT_CLASS_LABELS;
+
+    this.state = {
+      ...this.state,
+      activeSavedModel: model,
+      activeModelType: modelType,
+      activeFeatureBackbone: backbone,
+      classLabels: labels,
+      note:
+        modelType === 'svm'
+          ? `SVM ${model.svmData?.kernel?.toUpperCase() ?? 'RBF'} (${model.name}) · ${backbone}`
+          : `MLP (${model.name}) · ${backbone}`,
+    };
   }
 
   public init(): Promise<void> {
@@ -617,10 +685,15 @@ export class GlyphRecognizer {
     );
 
     this.state = {
+      ...this.state,
       mode: 'tfjs',
-      note: `QuickDraw CNN + Condense v4 MLP (${labelName})`,
+      note: this.state.activeSavedModel
+        ? this.state.note
+        : `QuickDraw CNN + Condense v4 MLP (${labelName})`,
       compiledModels,
-      classLabels: compiledModels.classLabels,
+      classLabels: this.state.activeSavedModel
+        ? this.state.classLabels
+        : compiledModels.classLabels,
     };
     return { bytes: weightData.byteLength, buffer: weightData };
   }
@@ -1250,8 +1323,13 @@ export class GlyphRecognizer {
     confidence: number;
     alternatives: Array<{ label: string; confidence: number }>;
   }> {
-    // 1. Real QuickDraw CNN + Condense v4 MLP inference if loaded (strictly constrained to slot role)
-    if (this.state.mode === 'tfjs' && this.state.compiledModels) {
+    // 1. Active custom pixels-784 model runs even if QuickDraw CNN shard isn't loaded
+    const hasCustomModel = Boolean(this.state.activeSavedModel);
+    const needsCnn = !hasCustomModel || this.state.activeFeatureBackbone === 'quickdraw-512';
+    if (
+      (hasCustomModel && !needsCnn) ||
+      (this.state.mode === 'tfjs' && this.state.compiledModels)
+    ) {
       return this.runTfjsInference(tensor28, slot);
     }
 
@@ -1295,9 +1373,272 @@ export class GlyphRecognizer {
   }
 
   /**
-   * Feeds the crisp 28×28 normalized tensor through QuickDraw CNN (512-D dense tanh)
-   * -> Condense v4 MLP (512 -> 64 ReLU -> 10 Softmax), strictly restricting output
-   * labels and alternatives to the valid role of `slot` (effector, form, or position).
+   * Preprocesses a standalone single-sigil crop canvas (e.g. from Admin Live Test Pad)
+   * into a crisp centered 28x28 normalized tensor and runs the currently active model
+   * (built-in CNN+MLP, imported MLP, or imported linear/RBF SVM).
+   */
+  public async recognizeCropCanvas(
+    cropCanvas: HTMLCanvasElement,
+    options?: {
+      allowedClasses?: string[];
+      excludedClasses?: string[];
+      role?: SigilRole;
+    },
+  ): Promise<{
+    label: string;
+    confidence: number;
+    alternatives: Array<{ label: string; confidence: number }>;
+    confidences: Record<string, number>;
+    modelType: ModelRuntimeType;
+    featureBackbone: FeatureBackbone;
+    source: 'active-svm' | 'active-mlp' | 'builtin-cnn-mlp' | 'unavailable';
+    tensorPreviewDataUrl: string;
+  }> {
+    await this.init();
+
+    // Extract ink bounding box from crop canvas and normalize to 28x28
+    const sw = cropCanvas.width;
+    const sh = cropCanvas.height;
+    const sctx = cropCanvas.getContext('2d', { willReadFrequently: true });
+    if (!sctx || sw === 0 || sh === 0) {
+      return {
+        label: '__unknown__',
+        confidence: 0,
+        alternatives: [],
+        confidences: {},
+        modelType: this.state.activeModelType,
+        featureBackbone: this.state.activeFeatureBackbone,
+        source: 'unavailable',
+        tensorPreviewDataUrl: '',
+      };
+    }
+
+    const srcData = sctx.getImageData(0, 0, sw, sh).data;
+    let minX = sw;
+    let minY = sh;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const p = (y * sw + x) * 4;
+        const lum = (srcData[p] + srcData[p + 1] + srcData[p + 2]) / 3;
+        const alpha = srcData[p + 3];
+        if (alpha > 20 && lum < 235) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    const small = document.createElement('canvas');
+    small.width = 28;
+    small.height = 28;
+    const tctx = small.getContext('2d')!;
+    tctx.fillStyle = '#ffffff';
+    tctx.fillRect(0, 0, 28, 28);
+
+    if (maxX >= minX && maxY >= minY) {
+      const bw = maxX - minX + 1;
+      const bh = maxY - minY + 1;
+      const maxDim = Math.max(bw, bh);
+      const pad = Math.max(2, Math.round(maxDim * 0.16));
+      const side = maxDim + pad * 2;
+      const tmp = document.createElement('canvas');
+      tmp.width = side;
+      tmp.height = side;
+      const xctx = tmp.getContext('2d')!;
+      xctx.fillStyle = '#ffffff';
+      xctx.fillRect(0, 0, side, side);
+      const ox = Math.floor((side - bw) / 2);
+      const oy = Math.floor((side - bh) / 2);
+      xctx.drawImage(cropCanvas, minX, minY, bw, bh, ox, oy, bw, bh);
+      tctx.imageSmoothingEnabled = true;
+      tctx.imageSmoothingQuality = 'high';
+      tctx.drawImage(tmp, 0, 0, 28, 28);
+    }
+
+    const smallData = tctx.getImageData(0, 0, 28, 28).data;
+    const tensor28 = new Float32Array(28 * 28);
+    let maxVal = 0;
+    for (let i = 0; i < 784; i++) {
+      const lum = (smallData[i * 4] + smallData[i * 4 + 1] + smallData[i * 4 + 2]) / 3;
+      const ink = 1 - lum / 255;
+      tensor28[i] = ink;
+      if (ink > maxVal) maxVal = ink;
+    }
+    const previewImg = tctx.createImageData(28, 28);
+    for (let i = 0; i < 784; i++) {
+      let v = maxVal > 0.05 ? Math.min(1, tensor28[i] / maxVal) : tensor28[i];
+      if (v < 0.04) v = 0;
+      tensor28[i] = v;
+      const shade = Math.round((1 - v) * 255);
+      previewImg.data[i * 4] = shade;
+      previewImg.data[i * 4 + 1] = shade;
+      previewImg.data[i * 4 + 2] = shade;
+      previewImg.data[i * 4 + 3] = 255;
+    }
+    tctx.putImageData(previewImg, 0, 0);
+    const tensorPreviewDataUrl = small.toDataURL('image/png');
+
+    if (maxX < minX || maxY < minY) {
+      return {
+        label: '__unknown__',
+        confidence: 0,
+        alternatives: [],
+        confidences: {},
+        modelType: this.state.activeModelType,
+        featureBackbone: this.state.activeFeatureBackbone,
+        source: 'unavailable',
+        tensorPreviewDataUrl,
+      };
+    }
+
+    const allowedClasses =
+      options?.allowedClasses ??
+      (options?.role ? getAllowedLabelsForRole(options.role) : undefined);
+
+    const activeModel = this.state.activeSavedModel;
+    const backbone = activeModel ? this.state.activeFeatureBackbone : 'quickdraw-512';
+
+    const getFeatureVector = (): Float32Array | null => {
+      if (backbone === 'pixels-784') {
+        return tensor28;
+      }
+      if (!this.state.compiledModels) return null;
+      return extractQuickDrawEmbedding512(tensor28, this.state.compiledModels.convBlocks);
+    };
+
+    if (activeModel && this.state.activeModelType === 'svm' && activeModel.svmData) {
+      const vec = getFeatureVector();
+      if (!vec) {
+        return {
+          label: '__unknown__',
+          confidence: 0,
+          alternatives: [],
+          confidences: {},
+          modelType: 'svm',
+          featureBackbone: backbone,
+          source: 'unavailable',
+          tensorPreviewDataUrl,
+        };
+      }
+      const res = predictWithSvmModel(vec, activeModel.svmData, {
+        allowedClasses,
+        excludedClasses: options?.excludedClasses,
+        temperature: 1.4,
+      });
+      return {
+        label: res.label,
+        confidence: res.confidence,
+        alternatives: res.ranked.slice(1, 5).map((r) => ({ label: r.label, confidence: r.confidence })),
+        confidences: res.confidences,
+        modelType: 'svm',
+        featureBackbone: backbone,
+        source: 'active-svm',
+        tensorPreviewDataUrl,
+      };
+    }
+
+    if (activeModel && activeModel.weights && activeModel.weights.length >= 4) {
+      const vec = getFeatureVector();
+      if (!vec) {
+        return {
+          label: '__unknown__',
+          confidence: 0,
+          alternatives: [],
+          confidences: {},
+          modelType: 'mlp',
+          featureBackbone: backbone,
+          source: 'unavailable',
+          tensorPreviewDataUrl,
+        };
+      }
+      const probs = predictWithMlpWeights(vec, {
+        classLabels: activeModel.classLabels,
+        weights: activeModel.weights,
+      });
+      const labels = activeModel.classLabels;
+      const excluded = new Set(options?.excludedClasses ?? []);
+      const allowed = allowedClasses && allowedClasses.length > 0 ? new Set(allowedClasses) : null;
+      const rawRanked = probs
+        .map((confidence, idx) => ({ label: labels[idx] ?? '__unknown__', confidence }))
+        .sort((a, b) => b.confidence - a.confidence);
+      const filtered = rawRanked.filter(
+        (r) =>
+          r.label !== '__unknown__' &&
+          !excluded.has(r.label) &&
+          (!allowed || allowed.has(r.label)),
+      );
+      const sum = filtered.reduce((acc, r) => acc + r.confidence, 0) || 1;
+      const confidences: Record<string, number> = {};
+      rawRanked.forEach((r) => {
+        confidences[r.label] = r.confidence;
+      });
+      const norm = filtered.map((r) => ({ label: r.label, confidence: r.confidence / sum }));
+      return {
+        label: norm[0]?.label ?? '__unknown__',
+        confidence: norm[0]?.confidence ?? 0,
+        alternatives: norm.slice(1, 5),
+        confidences,
+        modelType: 'mlp',
+        featureBackbone: backbone,
+        source: 'active-mlp',
+        tensorPreviewDataUrl,
+      };
+    }
+
+    if (!this.state.compiledModels) {
+      return {
+        label: '__unknown__',
+        confidence: 0,
+        alternatives: [],
+        confidences: {},
+        modelType: 'mlp',
+        featureBackbone: 'quickdraw-512',
+        source: 'unavailable',
+        tensorPreviewDataUrl,
+      };
+    }
+
+    const probs = runPureGlyphInference(tensor28, this.state.compiledModels);
+    const labels = this.state.compiledModels.classLabels;
+    const excluded = new Set(options?.excludedClasses ?? []);
+    const allowed = allowedClasses && allowedClasses.length > 0 ? new Set(allowedClasses) : null;
+    const rawRanked = probs
+      .map((confidence, idx) => ({ label: labels[idx] ?? '__unknown__', confidence }))
+      .sort((a, b) => b.confidence - a.confidence);
+    const filtered = rawRanked.filter(
+      (r) =>
+        r.label !== '__unknown__' &&
+        !excluded.has(r.label) &&
+        (!allowed || allowed.has(r.label)),
+    );
+    const sum = filtered.reduce((acc, r) => acc + r.confidence, 0) || 1;
+    const confidences: Record<string, number> = {};
+    rawRanked.forEach((r) => {
+      confidences[r.label] = r.confidence;
+    });
+    const norm = filtered.map((r) => ({ label: r.label, confidence: r.confidence / sum }));
+    return {
+      label: norm[0]?.label ?? '__unknown__',
+      confidence: norm[0]?.confidence ?? 0,
+      alternatives: norm.slice(1, 5),
+      confidences,
+      modelType: 'mlp',
+      featureBackbone: 'quickdraw-512',
+      source: 'builtin-cnn-mlp',
+      tensorPreviewDataUrl,
+    };
+  }
+
+  /**
+   * Feeds the crisp 28×28 normalized tensor through the active recognizer head:
+   * - SVM (`linear` / `rbf`) using z-score/L2 normalization + temperature softmax
+   * - Custom imported MLP (`512 -> H -> C` or `784 -> H -> C`)
+   * - Built-in QuickDraw CNN (512-D dense tanh) -> Condense v4 MLP
+   * Strictly restricts output labels and alternatives to the dynamic valid role of `slot`.
    */
   private runTfjsInference(
     tensor28: Float32Array,
@@ -1307,14 +1648,66 @@ export class GlyphRecognizer {
     confidence: number;
     alternatives: Array<{ label: string; confidence: number }>;
   } {
-    const probs = runPureGlyphInference(tensor28, this.state.compiledModels!);
-
     const role = SLOT_ROLE[slot];
-    const allowedSet = new Set(ALLOWED_LABELS_BY_ROLE[role]);
+    const dynamicAllowed = getAllowedLabelsForRole(role);
+    const allowedList = dynamicAllowed.length > 0 ? dynamicAllowed : ALLOWED_LABELS_BY_ROLE[role];
+    const allowedSet = new Set(allowedList);
+
+    const activeModel = this.state.activeSavedModel;
+    const activeBackbone = activeModel ? this.state.activeFeatureBackbone : 'quickdraw-512';
+
+    // Dual runtime branch A: Active pure-JS SVM
+    if (activeModel && this.state.activeModelType === 'svm' && activeModel.svmData) {
+      const vec =
+        activeBackbone === 'pixels-784'
+          ? tensor28
+          : this.state.compiledModels
+            ? extractQuickDrawEmbedding512(tensor28, this.state.compiledModels.convBlocks)
+            : null;
+      if (vec) {
+        const res = predictWithSvmModel(vec, activeModel.svmData, {
+          allowedClasses: allowedList,
+          temperature: 1.4,
+        });
+        return {
+          mlLabel: res.label,
+          confidence: res.confidence,
+          alternatives: res.ranked.slice(1, 4).map((r) => ({
+            label: r.label,
+            confidence: r.confidence,
+          })),
+        };
+      }
+    }
+
+    // Dual runtime branch B: Active custom MLP (512-D or 784-D)
+    let probs: number[];
+    let labels: string[];
+    if (activeModel && activeModel.weights && activeModel.weights.length >= 4) {
+      const vec =
+        activeBackbone === 'pixels-784'
+          ? tensor28
+          : this.state.compiledModels
+            ? extractQuickDrawEmbedding512(tensor28, this.state.compiledModels.convBlocks)
+            : null;
+      if (vec) {
+        probs = predictWithMlpWeights(vec, {
+          classLabels: activeModel.classLabels,
+          weights: activeModel.weights,
+        });
+        labels = activeModel.classLabels;
+      } else {
+        probs = runPureGlyphInference(tensor28, this.state.compiledModels!);
+        labels = this.state.compiledModels!.classLabels;
+      }
+    } else {
+      probs = runPureGlyphInference(tensor28, this.state.compiledModels!);
+      labels = this.state.compiledModels!.classLabels;
+    }
 
     const rawRanked = probs
       .map((confidence, idx) => ({
-        label: this.state.classLabels[idx] ?? '__unknown__',
+        label: labels[idx] ?? '__unknown__',
         confidence,
       }))
       .sort((a, b) => b.confidence - a.confidence);
@@ -1816,6 +2209,17 @@ export const CANONICAL_SIGIL_STROKES: Record<string, Array<Array<[number, number
  * Positional anchors (`aug-position`) and form augments with `rotateToSlotDirection: true`
  * (`condense`, `compress`) automatically rotate to face their slot's compass direction.
  */
+export function registerCanonicalSigilStrokes(
+  id: string,
+  strokes: Array<Array<[number, number]>> | undefined,
+): void {
+  if (!Array.isArray(strokes) || strokes.length === 0) return;
+  CANONICAL_SIGIL_STROKES[id] = strokes;
+  for (const key of Array.from(stampStrokesCache.keys())) {
+    if (key.endsWith(`:${id}`)) stampStrokesCache.delete(key);
+  }
+}
+
 export function buildStampStrokes(slot: SlotKey, mlLabel: string): Stroke[] {
   const cacheKey = `${slot}:${mlLabel}`;
   const cached = stampStrokesCache.get(cacheKey);

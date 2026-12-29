@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Globe, Home, KeyRound, Lock, LogIn, LogOut, RefreshCw, Shield, Users } from 'lucide-react';
+import { ArrowLeft, Database, Globe, KeyRound, Lock, LogIn, LogOut, RefreshCw, Shield, Users } from 'lucide-react';
 import type {
   LobbySettings,
   PublicRoomListing,
@@ -28,6 +28,7 @@ interface OnlineHubScreenProps {
   onReconnectRoom?: () => void;
   onDismissReconnect?: () => void;
   onBackHome: () => void;
+  onOpenModelManager?: () => void;
   onClearError: () => void;
 }
 
@@ -50,6 +51,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
   onReconnectRoom,
   onDismissReconnect,
   onBackHome,
+  onOpenModelManager,
   onClearError,
 }) => {
   const [rooms, setRooms] = useState<PublicRoomListing[]>([]);
@@ -114,10 +116,12 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
             <button
               type="button"
               onClick={onBackHome}
+              aria-label="Back to home"
+              title="Back to home"
               className="font-px text-[8px] px-2 sm:px-2.5 py-1.5 sm:py-2 border-[3px] border-[#8b7257] bg-[#2a1f15] hover:bg-[#38291c] text-[#f3e8d6] pixel-shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Home className="w-3.5 h-3.5 shrink-0 text-[#f4d18b]" />
-              <span className="hidden sm:inline">Home</span>
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0 text-[#f4d18b]" />
+              <span className="hidden sm:inline">Back</span>
             </button>
             <div className="min-w-0">
               <h1 className="font-px text-[11px] sm:text-[14px] text-[#f4d18b] leading-none truncate">
@@ -176,6 +180,19 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
               className="w-full sm:w-[130px] min-w-0 bg-transparent font-px text-[9px] text-[#1f150d] focus:outline-none"
             />
           </div>
+
+          {onOpenModelManager && (
+            <button
+              type="button"
+              onClick={onOpenModelManager}
+              title="Open Admin Model Manager"
+              aria-label="Open Admin Model Manager"
+              className="font-px text-[7.5px] px-2 sm:px-2.5 py-2 border-[3px] border-[#8b7257] bg-[#2a1f15] hover:bg-[#38291c] text-[#f3e8d6] pixel-shadow-sm inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Database className="w-3.5 h-3.5 shrink-0 text-[#f4d18b]" />
+              <span className="hidden sm:inline">Models</span>
+            </button>
+          )}
 
           <div className="hidden sm:flex items-center gap-2 shrink-0">
             {signedInUser ? (

@@ -1,7 +1,15 @@
+import type {
+  PredictSvmOptions,
+  PredictSvmResult,
+  SerializedMlpModel,
+  SerializedSvmModel,
+  SerializedWeight,
+} from './modelTypes';
+
 /**
- * Pure TypeScript FP32 CNN + Condense v4 MLP forward-pass engine.
+ * Pure TypeScript FP32 CNN + Condense v4 MLP + SVM (Linear/RBF) forward-pass engine.
  * Replicates TensorFlow.js Keras Sequential (`28x28x1` -> `Conv2D(relu)` x6 + `MaxPool2D` x3 -> `Flatten` -> `Dense(512, tanh)` -> 2-layer MLP `relu`/`softmax`)
- * with deterministic IEEE-754 float32 math and zero external ML runtime dependencies.
+ * or pure-JS SVM decision margins with deterministic IEEE-754 math and zero external ML runtime dependencies.
  */
 
 export interface WeightManifestEntry {
@@ -442,3 +450,284 @@ export function runPureGlyphInference(
   }
   return probs;
 }
+
+/**
+ * Runs only the QuickDraw CNN feature extractor (`28x28x1` -> 512-D tanh embedding).
+ * Reused by custom MLP heads and SVM classifiers with `featureBackbone === 'quickdraw-512'`.
+ */
+export function extractQuickDrawEmbedding512(
+  tensor28: Float32Array,
+  convBlocks: CompiledGlyphModels['convBlocks'],
+): Float32Array {
+  let curData = tensor28;
+  let h = 28;
+  let w = 28;
+  let c = 1;
+
+  for (const block of convBlocks) {
+    if (block.kind === 'conv2d') {
+      const next = runConv2D(curData, h, w, c, block);
+      curData = next.data;
+      h = next.h;
+      w = next.w;
+      c = next.c;
+    } else if (block.kind === 'maxpool2d') {
+      const next = runMaxPool2D(curData, h, w, c, block);
+      curData = next.data;
+      h = next.h;
+      w = next.w;
+      c = next.c;
+    } else {
+      curData = runDense(
+        curData,
+        block.inDim,
+        block.outDim,
+        block.kernel,
+        block.bias,
+        block.activation,
+      );
+      h = 1;
+      w = 1;
+      c = block.outDim;
+    }
+  }
+  return curData;
+}
+
+function resolveWeightValues(entry: SerializedWeight | undefined): Float32Array | null {
+  const arr = entry?.values ?? entry?.data;
+  if (!arr || !Array.isArray(arr)) return null;
+  return Float32Array.from(arr);
+}
+
+/**
+ * Runs a serialized 2-layer dense MLP (`inDim -> hidden ReLU -> outDim Softmax`)
+ * directly on any embedding/pixel vector (`512-D` or `784-D`).
+ */
+export function predictWithMlpWeights(
+  vector: Float32Array | number[],
+  mlp: SerializedMlpModel | { classLabels: string[]; weights: SerializedWeight[] },
+): number[] {
+  const w0Entry = mlp.weights[0];
+  const b0Entry = mlp.weights[1];
+  const w1Entry = mlp.weights[2];
+  const b1Entry = mlp.weights[3];
+
+  const w0 = resolveWeightValues(w0Entry);
+  const b0 = resolveWeightValues(b0Entry);
+  const w1 = resolveWeightValues(w1Entry);
+  const b1 = resolveWeightValues(b1Entry);
+
+  if (!w0 || !b0 || !w1 || !b1 || !w0Entry || !w1Entry) {
+    throw new Error('MLP model is missing required layer weights (w0/b0/w1/b1).');
+  }
+
+  const input = vector instanceof Float32Array ? vector : Float32Array.from(vector);
+  const inDim = w0Entry.shape[0];
+  const hiddenDim = w0Entry.shape[1];
+  const outDim = w1Entry.shape[1];
+
+  const hidden = runDense(input, Math.min(inDim, input.length), hiddenDim, w0, b0, 'relu');
+  const logits = runDense(hidden, hiddenDim, outDim, w1, b1, 'linear');
+
+  let maxLogit = -Infinity;
+  for (let i = 0; i < logits.length; i++) {
+    if (logits[i] > maxLogit) maxLogit = logits[i];
+  }
+  const probs = new Array<number>(logits.length);
+  let sumExp = 0;
+  for (let i = 0; i < logits.length; i++) {
+    const e = Math.exp(logits[i] - maxLogit);
+    probs[i] = e;
+    sumExp += e;
+  }
+  if (sumExp > 0) {
+    for (let i = 0; i < probs.length; i++) {
+      probs[i] /= sumExp;
+    }
+  }
+  return probs;
+}
+
+/**
+ * Pure-JS SVM inference supporting both `linear` and `rbf` kernels exported from Symbol Workbench.
+ * - Uses z-score standardization when `featureMean` is populated; otherwise L2-normalizes onto the unit hypersphere.
+ * - Supports `allowedClasses` / `excludedClasses` gating and ignores `'__unknown__'` unless it strongly dominates.
+ * - Applies softmax temperature scaling (`temp = 1.4` default) to produce normalized `confidences`.
+ */
+export function predictWithSvmModel(
+  vector: Float32Array | number[],
+  svmModel: SerializedSvmModel,
+  options?: PredictSvmOptions,
+): PredictSvmResult {
+  const dim = vector.length;
+  const x = new Float64Array(dim);
+  const hasMean =
+    Array.isArray(svmModel.featureMean) &&
+    svmModel.featureMean.length > 0 &&
+    svmModel.featureMean.length === dim;
+
+  if (hasMean) {
+    const std = svmModel.featureStd ?? [];
+    for (let i = 0; i < dim; i++) {
+      const m = svmModel.featureMean[i] ?? 0;
+      const s = std[i] !== undefined && Math.abs(std[i]) > 1e-8 ? std[i] : 1;
+      x[i] = (vector[i] - m) / s;
+    }
+  } else {
+    let normSq = 0;
+    for (let i = 0; i < dim; i++) {
+      normSq += vector[i] * vector[i];
+    }
+    const denom = Math.sqrt(normSq) + 1e-8;
+    for (let i = 0; i < dim; i++) {
+      x[i] = vector[i] / denom;
+    }
+  }
+
+  const classLabels = svmModel.classLabels ?? [];
+  const rawMargins = new Array<number>(classLabels.length).fill(-Infinity);
+  const gamma = typeof svmModel.gamma === 'number' && svmModel.gamma > 0 ? svmModel.gamma : 1 / Math.max(1, dim);
+
+  svmModel.binaryClassifiers.forEach((clf, clfIdx) => {
+    const labelIdx =
+      typeof clf.classIndex === 'number' && clf.classIndex >= 0 && clf.classIndex < classLabels.length
+        ? clf.classIndex
+        : clf.classLabel
+          ? classLabels.indexOf(clf.classLabel)
+          : clfIdx;
+    if (labelIdx < 0 || labelIdx >= classLabels.length) return;
+
+    let score = typeof clf.bias === 'number' ? clf.bias : 0;
+
+    if (svmModel.kernel === 'linear' && Array.isArray(clf.linearWeights)) {
+      const w = clf.linearWeights;
+      const len = Math.min(dim, w.length);
+      for (let i = 0; i < len; i++) {
+        score += w[i] * x[i];
+      }
+    } else if (Array.isArray(clf.supportVectors) && Array.isArray(clf.dualCoefs)) {
+      const svs = clf.supportVectors;
+      const coefs = clf.dualCoefs;
+      const nSv = Math.min(svs.length, coefs.length);
+      for (let k = 0; k < nSv; k++) {
+        const sv = svs[k];
+        const len = Math.min(dim, sv.length);
+        let distSq = 0;
+        for (let i = 0; i < len; i++) {
+          const d = x[i] - sv[i];
+          distSq += d * d;
+        }
+        score += coefs[k] * Math.exp(-gamma * distSq);
+      }
+    } else if (Array.isArray(clf.linearWeights)) {
+      const w = clf.linearWeights;
+      const len = Math.min(dim, w.length);
+      for (let i = 0; i < len; i++) {
+        score += w[i] * x[i];
+      }
+    }
+
+    rawMargins[labelIdx] = score;
+  });
+
+  // Fallback for any missing classifier entry
+  for (let i = 0; i < rawMargins.length; i++) {
+    if (!Number.isFinite(rawMargins[i])) rawMargins[i] = -5;
+  }
+
+  const margins: Record<string, number> = {};
+  classLabels.forEach((lbl, idx) => {
+    margins[lbl] = rawMargins[idx];
+  });
+
+  const temp = options?.temperature && options.temperature > 0 ? options.temperature : 1.4;
+  const maxRawMargin = Math.max(...rawMargins);
+  const fullExps = rawMargins.map((m) => Math.exp((m - maxRawMargin) / temp));
+  const fullSum = fullExps.reduce((a, b) => a + b, 0) || 1;
+  const fullProbs = fullExps.map((e) => e / fullSum);
+
+  const allowedSet =
+    options?.allowedClasses && options.allowedClasses.length > 0
+      ? new Set(options.allowedClasses)
+      : null;
+  const excludedSet =
+    options?.excludedClasses && options.excludedClasses.length > 0
+      ? new Set(options.excludedClasses)
+      : null;
+
+  const isEligible = (lbl: string): boolean => {
+    if (excludedSet?.has(lbl)) return false;
+    if (allowedSet && !allowedSet.has(lbl)) return false;
+    return true;
+  };
+
+  const unknownIdx = classLabels.indexOf('__unknown__');
+  const unknownProb = unknownIdx >= 0 ? fullProbs[unknownIdx] : 0;
+
+  // Compute normalized confidences over eligible non-unknown classes
+  const candidateIndices: number[] = [];
+  for (let i = 0; i < classLabels.length; i++) {
+    const lbl = classLabels[i];
+    if (lbl === '__unknown__') continue;
+    if (isEligible(lbl)) candidateIndices.push(i);
+  }
+
+  const confidences: Record<string, number> = {};
+  for (const lbl of classLabels) confidences[lbl] = 0;
+
+  if (candidateIndices.length === 0) {
+    classLabels.forEach((lbl, i) => {
+      confidences[lbl] = fullProbs[i];
+    });
+    return {
+      label: '__unknown__',
+      confidence: unknownProb,
+      confidences,
+      ranked: classLabels
+        .map((lbl, i) => ({ label: lbl, confidence: fullProbs[i], margin: rawMargins[i] }))
+        .sort((a, b) => b.confidence - a.confidence),
+      margins,
+    };
+  }
+
+  const candMax = Math.max(...candidateIndices.map((i) => rawMargins[i]));
+  const candExps = candidateIndices.map((i) => Math.exp((rawMargins[i] - candMax) / temp));
+  const candSum = candExps.reduce((a, b) => a + b, 0) || 1;
+
+  // Track whether __unknown__ dominates strongly against all eligible classes
+  const allowedMass = candidateIndices.reduce((acc, i) => acc + fullProbs[i], 0);
+  const unknownDominates = unknownIdx >= 0 && unknownProb > 0.88 && allowedMass < 0.04;
+
+  const ranked = candidateIndices
+    .map((idx, pos) => {
+      const lbl = classLabels[idx];
+      const conf = candExps[pos] / candSum;
+      confidences[lbl] = conf;
+      return { label: lbl, confidence: conf, margin: rawMargins[idx] };
+    })
+    .sort((a, b) => b.confidence - a.confidence);
+
+  if (unknownIdx >= 0) {
+    confidences['__unknown__'] = unknownProb;
+  }
+
+  if (unknownDominates) {
+    return {
+      label: '__unknown__',
+      confidence: unknownProb,
+      confidences,
+      ranked,
+      margins,
+    };
+  }
+
+  return {
+    label: ranked[0]?.label ?? '__unknown__',
+    confidence: ranked[0]?.confidence ?? 0,
+    confidences,
+    ranked,
+    margins,
+  };
+}
+
