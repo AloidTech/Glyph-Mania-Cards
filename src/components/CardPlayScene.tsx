@@ -1654,16 +1654,8 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             ? 0.28
             : 0.44;
 
-  const deckBackBg = isStatic
-    ? 'bg-[#fdf8ea]'
-    : isCrimsonCaster
-      ? 'bg-[#2a1412]'
-      : 'bg-[#151e34]';
-  const deckHeaderBg = isStatic
-    ? 'bg-[#201710]'
-    : isCrimsonCaster
-      ? 'bg-[#b91c1c]'
-      : 'bg-[#1d4ed8]';
+  const deckBackBg = isStatic ? 'bg-[#fdf8ea]' : 'bg-[#16110d]';
+  const deckHeaderBg = isStatic ? 'bg-[#201710]' : 'bg-[#201710]';
 
   const casterWaitLabel = (waitingForCasterName || data.casterName || 'Caster').toUpperCase();
   const statusLabel = leaving
@@ -2117,13 +2109,20 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
               >
                 <PixelCardRingOverlay
                   outerColor="#120b06"
-                  midColor={isStatic ? '#c6984b' : isCrimsonCaster ? '#b91c1c' : '#2563eb'}
-                  innerColor={isStatic ? '#6c5136' : isCrimsonCaster ? '#5c1814' : '#172554'}
+                  midColor="#c6984b"
+                  innerColor={
+                    isStatic
+                      ? '#6c5136'
+                      : `color-mix(in srgb, ${vis.primaryColor} 58%, #18110c)`
+                  }
                   pipColor="#f4d18b"
                 />
                 <div
                   className={`relative z-10 px-3 py-2.5 flex items-center justify-between border-b-[2px] border-[#120b06] ${deckHeaderBg}`}
-                  style={isStatic ? { backgroundColor: vis.primaryColor, color: '#fbf4e4' } : undefined}
+                  style={{
+                    backgroundColor: `color-mix(in srgb, ${vis.primaryColor} ${isStatic ? 92 : 42}%, #16110d)`,
+                    color: '#fbf4e4',
+                  }}
                 >
                   <span className="font-px text-[8.5px] text-[#fbf4e4] truncate">
                     {data.casterName}&apos;s CARD

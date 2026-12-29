@@ -461,6 +461,42 @@ class RetroAudioEngine {
         });
         break;
       }
+
+      case 'LIGHTNING': {
+        // Rising ionized static hum + rapid crackling sparks
+        this.tone({
+          type: 'sawtooth',
+          startFreq: 220,
+          endFreq: 980,
+          durationSec: 0.54,
+          delaySec: 0,
+          gainVal: 0.055,
+          attackSec: 0.12,
+        });
+        this.noise({
+          kind: 'white',
+          durationSec: 0.52,
+          delaySec: 0.04,
+          filterType: 'highpass',
+          startFreq: 2800,
+          endFreq: 5200,
+          q: 2.2,
+          gainVal: 0.095,
+          attackSec: 0.14,
+        });
+        [0.12, 0.28, 0.44].forEach((d, idx) => {
+          this.tone({
+            type: 'square',
+            startFreq: 1120 + idx * 340,
+            endFreq: 420,
+            durationSec: 0.045,
+            delaySec: d,
+            gainVal: 0.05,
+            attackSec: 0.002,
+          });
+        });
+        break;
+      }
     }
 
     // 2. Form Activation Modifier
@@ -871,6 +907,42 @@ class RetroAudioEngine {
         });
         break;
       }
+
+      case 'LIGHTNING': {
+        // Sharp high-voltage arc discharge whip + crackling static sweep
+        this.noise({
+          kind: 'white',
+          durationSec: 0.24,
+          delaySec: 0,
+          filterType: 'highpass',
+          startFreq: 3400,
+          endFreq: 1400,
+          q: 2.6,
+          gainVal: 0.16,
+          attackSec: 0.003,
+        });
+        this.tone({
+          type: 'sawtooth',
+          startFreq: 1620,
+          endFreq: 320,
+          durationSec: 0.18,
+          delaySec: 0,
+          gainVal: 0.085,
+          attackSec: 0.002,
+        });
+        [0.04, 0.11, 0.19].forEach((d, idx) => {
+          this.tone({
+            type: 'square',
+            startFreq: 1180 + idx * 420,
+            endFreq: 260,
+            durationSec: 0.055,
+            delaySec: d,
+            gainVal: 0.06,
+            attackSec: 0.001,
+          });
+        });
+        break;
+      }
     }
 
     // 2. Form Attack Modifier
@@ -1206,6 +1278,55 @@ class RetroAudioEngine {
         });
         break;
       }
+
+      case 'LIGHTNING': {
+        // Thunderclap snap + buzzing jagged high-voltage crackle tail
+        this.noise({
+          kind: 'white',
+          durationSec: 0.09,
+          delaySec: impactOffset,
+          filterType: 'highpass',
+          startFreq: 2400,
+          endFreq: 900,
+          q: 1.5,
+          gainVal: 0.24 * scale,
+          attackSec: 0.001,
+        });
+        this.tone({
+          type: 'sawtooth',
+          startFreq: 920,
+          endFreq: 110,
+          durationSec: isWaveTick ? 0.14 : 0.24,
+          delaySec: impactOffset,
+          gainVal: 0.12 * scale,
+          attackSec: 0.002,
+        });
+        this.noise({
+          kind: 'pink',
+          durationSec: isWaveTick ? 0.22 : 0.48,
+          delaySec: impactOffset + 0.02,
+          filterType: 'bandpass',
+          startFreq: 420,
+          endFreq: 130,
+          q: 1.6,
+          gainVal: 0.19 * scale,
+          attackSec: 0.008,
+        });
+        if (!isWaveTick) {
+          [0.06, 0.14, 0.23].forEach((d, idx) => {
+            this.tone({
+              type: 'square',
+              startFreq: 1850 - idx * 320,
+              endFreq: 380,
+              durationSec: 0.045,
+              delaySec: impactOffset + d,
+              gainVal: 0.065 * scale,
+              attackSec: 0.001,
+            });
+          });
+        }
+        break;
+      }
     }
 
     // 2. Form Impact Modifier (skipped for light wave ticks so ticks stay clean & rhythmic)
@@ -1429,6 +1550,23 @@ class RetroAudioEngine {
         endFreq: 1100,
         q: 4.0,
         gainVal: 0.095,
+      });
+    } else if (element === 'LIGHTNING') {
+      this.tone({
+        type: 'sawtooth',
+        startFreq: 1480,
+        endFreq: 310,
+        durationSec: 0.09,
+        gainVal: 0.085,
+      });
+      this.noise({
+        kind: 'white',
+        durationSec: 0.06,
+        filterType: 'highpass',
+        startFreq: 3000,
+        endFreq: 1200,
+        q: 2.0,
+        gainVal: 0.08,
       });
     } else {
       this.playImpact();

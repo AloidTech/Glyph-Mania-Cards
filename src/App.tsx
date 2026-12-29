@@ -323,6 +323,7 @@ export default function App() {
   const [showGuides, setShowGuides] = useState(true);
   const [muted, setMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [localArenaNightMode, setLocalArenaNightMode] = useState(false);
 
   const [activePlayer, setActivePlayer] = useState<0 | 1>(0);
   const [phase, setPhase] = useState<TurnPhase>('drawing');
@@ -1363,7 +1364,7 @@ export default function App() {
         await sleep(boosted ? 1140 : 960);
         return;
       }
-      if (element === 'EARTH' || (boosted && stunSec > 0)) {
+      if (element === 'EARTH' || element === 'LIGHTNING' || (boosted && stunSec > 0)) {
         // Knock wizard flat to the arena floor, hold while dizzy stars spin, then get back up
         setWizardReaction(target, 'stun-knockdown', intensity);
         await sleep(boosted ? 1320 : 1080);
@@ -1769,6 +1770,14 @@ export default function App() {
 
       matchSettingsRef.current = nextSettings;
       setMatchSettings(nextSettings);
+      const timeSetting = nextSettings.arenaTimeOfDay ?? 'day';
+      setLocalArenaNightMode(
+        timeSetting === 'night'
+          ? true
+          : timeSetting === 'random'
+            ? Math.random() < 0.5
+            : false,
+      );
       setFighters(createInitialFighters(nextSettings));
       consecutiveWallCastsRef.current = 0;
       setWinner(null);
@@ -3085,7 +3094,11 @@ export default function App() {
       triggerCameraShake(
         effectiveSurged ||
           (stage1Dealt > 0 &&
-            (el === 'EARTH' || el === 'AIR' || stage1Form === 'compress' || stage1Form === 'condense'))
+            (el === 'EARTH' ||
+              el === 'AIR' ||
+              el === 'LIGHTNING' ||
+              stage1Form === 'compress' ||
+              stage1Form === 'condense'))
           ? 'heavy'
           : 'normal',
       );
@@ -5021,6 +5034,7 @@ export default function App() {
             }}
             winner={winner}
             isFullscreen={isFullscreen}
+            nightMode={localArenaNightMode}
             onToggleFullscreen={handleToggleFullscreen}
             onCounterCast={() => defenceResolveRef.current?.('counter')}
             onTakeHit={() => defenceResolveRef.current?.('yield')}

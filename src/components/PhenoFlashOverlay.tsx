@@ -168,6 +168,14 @@ const ELEMENT_LANDED_TEXT: Record<
     darkSub: '#5eead4',
     darkGlow: '0 0 12px rgba(45,212,191,0.94), 0 0 26px rgba(15,118,110,0.78), 2px 2px 0 #134e4a',
   },
+  LIGHTNING: {
+    lightColor: '#0284c7',
+    lightSub: '#0369a1',
+    lightGlow: '0 0 10px rgba(56,189,248,0.82), 0 0 22px rgba(125,211,252,0.56), 1.5px 1.5px 0 rgba(224,242,254,0.95)',
+    darkColor: '#e0f2fe',
+    darkSub: '#7dd3fc',
+    darkGlow: '0 0 12px rgba(56,189,248,0.96), 0 0 26px rgba(2,132,199,0.84), 2px 2px 0 #0c4a6e',
+  },
 };
 
 export const NormalDraftCardFace: React.FC<{
@@ -458,9 +466,8 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
       : crackMeta.tier === 'fractured'
         ? '#fde047'
         : '#86efac';
-  const isCrimsonCaster = (data.casterSeat ?? 0) === 0;
-  const playerTintColor = isCrimsonCaster ? '#b91c1c' : '#1d4ed8';
-  const staticTrimColor = data.shattered ? '#dc2626' : vis.primaryColor;
+  const spellTrimColor = data.shattered ? '#dc2626' : vis.primaryColor;
+  const staticTrimColor = spellTrimColor;
   const staticAccentSoft = data.shattered ? '#fee2e2' : `color-mix(in srgb, ${vis.primaryColor} 12%, #fbf4e4)`;
   const staticAccentMid = data.shattered ? '#fecaca' : `color-mix(in srgb, ${vis.primaryColor} 28%, #efe0c2)`;
   const filledSegments = Math.max(1, Math.min(10, Math.round(data.requiredStability / 10)));
@@ -472,19 +479,14 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         inner: '#6c5136',
         pip: '#f4d18b',
       }
-    : isCrimsonCaster
-      ? {
-          outer: '#120b06',
-          mid: data.shattered ? '#ef4444' : '#c6984b',
-          inner: '#7f1d1d',
-          pip: '#f4d18b',
-        }
-      : {
-          outer: '#120b06',
-          mid: data.shattered ? '#ef4444' : '#c6984b',
-          inner: '#1e3a8a',
-          pip: '#f4d18b',
-        };
+    : {
+        outer: '#120b06',
+        mid: data.shattered ? '#ef4444' : '#c6984b',
+        inner: data.shattered
+          ? '#7f1d1d'
+          : `color-mix(in srgb, ${vis.primaryColor} 58%, #18110c)`,
+        pip: data.shattered ? '#fca5a5' : '#f4d18b',
+      };
 
   return (
     <div
@@ -499,7 +501,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
       } flex flex-col p-[3px] ${
         isWall
           ? 'bg-gradient-to-b from-[#fdf8ea] via-[#fbf4e4] to-[#efe0c2] text-[#1f150d]'
-          : `${isCrimsonCaster ? 'bg-[#1d120d]' : 'bg-[#131622]'} text-[#fbf4e4]`
+          : 'bg-[#16110d] text-[#fbf4e4]'
       } overflow-hidden touch-none select-none ${className}`}
       style={{
         ...(lightweightClone ? undefined : { clipPath: PIXEL_CARD_CLIP_PATH }),
@@ -535,7 +537,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         />
       )}
 
-      {/* Top colored pixel accent stripe */}
+      {/* Top spell-element pixel accent stripe */}
       {isWall ? (
         <div className="relative z-10 flex h-[6px] w-full shrink-0 border-b border-[#8b7257]/45">
           <div className="flex-1" style={{ backgroundColor: staticTrimColor }} />
@@ -543,10 +545,11 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
           <div className="flex-1" style={{ backgroundColor: staticTrimColor }} />
         </div>
       ) : (
-        <div
-          className="h-[5px] w-full shrink-0"
-          style={{ backgroundColor: data.shattered ? '#dc2626' : playerTintColor }}
-        />
+        <div className="relative z-10 flex h-[5px] w-full shrink-0">
+          <div className="flex-1" style={{ backgroundColor: spellTrimColor }} />
+          <div className="w-16" style={{ backgroundColor: data.shattered ? '#fca5a5' : vis.secondaryColor }} />
+          <div className="flex-1" style={{ backgroundColor: spellTrimColor }} />
+        </div>
       )}
 
       {/* Card Header Strip (Caster · Mode | Element · Stability Tier) */}
@@ -554,14 +557,18 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         className={`relative z-10 border-b-[3px] px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 ${
           isWall
             ? 'border-[#8b7257] text-[#1f150d]'
-            : `border-[#8b7257]/70 ${isCrimsonCaster ? 'bg-[#2a1412]' : 'bg-[#172138]'} text-[#fbf4e4]`
+            : 'border-[#8b7257]/70 text-[#fbf4e4]'
         }`}
         style={
           isWall
             ? {
                 background: `linear-gradient(90deg, ${staticAccentSoft} 0%, #fdf8ea 52%, ${staticAccentSoft} 100%)`,
               }
-            : undefined
+            : {
+                background: data.shattered
+                  ? 'linear-gradient(90deg, #3b1111 0%, #240c0c 52%, #3b1111 100%)'
+                  : `linear-gradient(90deg, color-mix(in srgb, ${vis.primaryColor} 22%, #19130f) 0%, #19130f 52%, color-mix(in srgb, ${vis.primaryColor} 22%, #19130f) 100%)`,
+              }
         }
       >
         <div className="flex items-center gap-2 min-w-0">

@@ -309,6 +309,17 @@ export function createDamageEffectRig(
         accentGroup.add(m);
         elementParts.push(m);
       }
+    } else if (element === 'LIGHTNING') {
+      // Jagged light-blue thunderbolt cross-bolts + crackling static ring
+      const sparkGeo = trackGeo(new THREE.ConeGeometry(0.11, 2.25, 4));
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const m = new THREE.Mesh(sparkGeo, i % 2 === 0 ? coreShader : rimBasic);
+        m.rotation.set(0.18, 0, ang);
+        m.renderOrder = 16;
+        accentGroup.add(m);
+        elementParts.push(m);
+      }
     } else {
       // AIR: Third razor horizontal vacuum-crescent + twin spinning wind-shear rings
       const slashC = new THREE.Mesh(slashGeo, coreShader);
@@ -367,6 +378,11 @@ export function createDamageEffectRig(
         } else if (element === 'EARTH') {
           const jut = easeOutBack(Math.min(1, u * 2.1));
           p.scale.set(scBase * 0.9, scBase * Math.max(0.05, jut * (1.1 - u * 0.25)), scBase * 0.9);
+        } else if (element === 'LIGHTNING') {
+          const ang = (i / 6) * Math.PI * 2 + Math.floor(simTime * 18) * 0.45;
+          p.rotation.set(0.2, 0, ang);
+          p.scale.set(scBase * 0.85, scBase * (0.5 + pop * 1.45), scBase * 0.85);
+          p.visible = Math.sin(simTime * 36 + i * 2.1) > -0.65;
         } else {
           p.scale.setScalar(scBase * (0.5 + pop * 1.35));
           p.rotation.z = simTime * (i === 0 ? 12 : -9) * dir;
@@ -443,6 +459,17 @@ export function createDamageEffectRig(
         lancePivot.add(m);
         accentParts.push(m);
       }
+    } else if (element === 'LIGHTNING') {
+      // High-voltage railgun discharge rings + radiating electric fork spikes
+      const forkGeo = trackGeo(new THREE.ConeGeometry(0.11, 1.95, 4));
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const m = new THREE.Mesh(forkGeo, i % 2 === 0 ? rimBasic : coreShader);
+        m.rotation.set(0, 0, ang);
+        m.renderOrder = 16;
+        lancePivot.add(m);
+        accentParts.push(m);
+      }
     } else {
       // FIRE: Blazing star-corona thermal ring + slag needles radiating out of the wound
       const needleGeo = trackGeo(new THREE.ConeGeometry(0.14, 1.55, 6));
@@ -493,6 +520,11 @@ export function createDamageEffectRig(
         } else if (element === 'WATER') {
           m.scale.set(0.6 + pierce * 1.15, 0.5 + easeOutExpo(u) * 1.4, 0.5 + easeOutExpo(u) * 1.4);
           m.rotation.x = simTime * (i === 0 ? 8 : -7);
+        } else if (element === 'LIGHTNING') {
+          const ang = (i / 6) * Math.PI * 2 + Math.floor(simTime * 18) * 0.5;
+          m.rotation.set(0.18, 0.18, ang);
+          m.scale.set(0.82, 0.65 + easeOutExpo(u) * 1.45, 0.82);
+          m.visible = Math.sin(simTime * 38 + i * 2.3) > -0.62;
         } else {
           const ang = (i / 6) * Math.PI * 2 + simTime * 2.5;
           m.rotation.set(0.25, 0.25, ang);
@@ -573,6 +605,17 @@ export function createDamageEffectRig(
         orbitGroup.add(m);
         orbiters.push(m);
       }
+    } else if (element === 'LIGHTNING') {
+      // Crackling light-blue Tesla arc coils spiraling violently down the beam
+      const coilGeo = trackGeo(new THREE.TorusGeometry(1.12, 0.065, 5, 10));
+      for (let i = 0; i < 5; i++) {
+        const m = new THREE.Mesh(coilGeo, i % 2 === 0 ? rimBasic : coreShader);
+        m.rotation.y = Math.PI / 2;
+        m.position.x = -0.95 + i * 0.56;
+        m.renderOrder = 17;
+        orbitGroup.add(m);
+        orbiters.push(m);
+      }
     } else {
       // AIR: 4 razor sonic vortex rings ripping horizontally through the target
       const bladeRingGeo = trackGeo(new THREE.TorusGeometry(1.16, 0.05, 6, 22));
@@ -623,6 +666,11 @@ export function createDamageEffectRig(
           const rad = THREE.MathUtils.lerp(0.62, 1.48, xFrac);
           m.position.set(-1.1 + xFrac * 2.8, Math.cos(ang) * rad, Math.sin(ang) * rad);
           m.rotation.set(simTime * 5 + i, simTime * 6, 0);
+        } else if (element === 'LIGHTNING') {
+          m.rotation.x = Math.floor(simTime * 16 + i) * 0.65;
+          const rScale = 0.82 + (i % 3) * 0.18 + Math.sin(simTime * 22 + i) * 0.16;
+          m.scale.set(rScale, rScale, rScale);
+          m.visible = Math.sin(simTime * 36 + i * 1.8) > -0.58;
         } else {
           m.rotation.x = simTime * (9 + i * 2.6) * (i % 2 === 0 ? 1 : -1);
           const rScale = 0.78 + i * 0.17 + Math.sin(simTime * 11 + i) * 0.1;
@@ -690,6 +738,16 @@ export function createDamageEffectRig(
         radialGroup.add(m);
         radialParts.push(m);
       }
+    } else if (element === 'LIGHTNING') {
+      // 8 snapping jagged electric arc spikes exploding out of the ball-lightning core!
+      const boltGeo = trackGeo(new THREE.ConeGeometry(0.14, 2.1, 4));
+      boltGeo.translate(0, 0.95, 0);
+      for (let i = 0; i < 8; i++) {
+        const m = new THREE.Mesh(boltGeo, i % 2 === 0 ? rimBasic : coreShader);
+        m.renderOrder = 16;
+        radialGroup.add(m);
+        radialParts.push(m);
+      }
     } else {
       // AIR: Dual concentric pressurized barometric shock domes snapping outward
       const shellGeo = trackGeo(new THREE.SphereGeometry(1.25, 16, 12));
@@ -752,6 +810,13 @@ export function createDamageEffectRig(
           m.position.set(Math.cos(ang) * r, Math.sin(ang) * r * 0.72, Math.sin(ang * 2) * 0.45);
           m.rotation.set(0, 0, ang - Math.PI / 2);
           m.scale.set(scBase * 0.75, scBase * (0.5 + easeOutExpo(blastU) * 1.25), scBase * 0.75);
+        } else if (element === 'LIGHTNING') {
+          const ang = (i / 8) * Math.PI * 2 + Math.floor(simTime * 16) * 0.4;
+          const r = 0.25 + easeOutExpo(blastU) * 1.65;
+          m.visible = u >= implodeFrac * 0.78 && Math.sin(simTime * 34 + i * 1.9) > -0.6;
+          m.position.set(Math.cos(ang) * r, Math.sin(ang) * r * 0.85, Math.sin(ang * 2) * 0.5);
+          m.rotation.set(0.25, 0, ang - Math.PI / 2);
+          m.scale.set(scBase * 0.85, scBase * (0.55 + easeOutExpo(blastU) * 1.35), scBase * 0.85);
         } else {
           const sU = Math.max(0, blastU - i * 0.14);
           m.visible = sU > 0.01;

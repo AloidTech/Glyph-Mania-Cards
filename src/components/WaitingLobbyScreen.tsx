@@ -581,6 +581,34 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* Arena Sky / Time of Day */}
+            <div className="space-y-1.5 sm:col-span-2">
+              <div className="font-px text-[8px] text-[#5e4730]">ARENA SKY</div>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { value: 'day', label: 'Day (Sunny)' },
+                    { value: 'night', label: 'Night (Lit Runway)' },
+                    { value: 'random', label: 'Random' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => onUpdateSettings({ arenaTimeOfDay: opt.value })}
+                    className={`font-px text-[7.5px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
+                      (settings.arenaTimeOfDay ?? 'day') === opt.value
+                        ? 'bg-[#201710] text-[#f4d18b]'
+                        : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
       </main>

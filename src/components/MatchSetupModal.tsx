@@ -4,7 +4,7 @@ import {
   formatSecondsShort,
   getTimeBracketStunMultiplier,
 } from '../engine/sigilRegistry';
-import type { StampAssistMode } from '../engine/types';
+import type { ArenaTimeOfDay, StampAssistMode } from '../engine/types';
 import {
   DurationPixelIcon,
   ShieldAnchorPixelIcon,
@@ -18,6 +18,7 @@ export interface MatchSettings {
   startingHp: number;
   defendWindowSec: number;
   stampMode: StampAssistMode;
+  arenaTimeOfDay: ArenaTimeOfDay;
   p1Name: string;
   p2Name: string;
 }
@@ -28,6 +29,7 @@ export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
   startingHp: 100,
   defendWindowSec: 10,
   stampMode: 'stamp',
+  arenaTimeOfDay: 'day',
   p1Name: 'Player 1',
   p2Name: 'Player 2',
 };
@@ -40,6 +42,11 @@ const STAMP_MODE_OPTIONS: Array<{ value: StampAssistMode; label: string; sub: st
   { value: 'stamp', label: 'Stamp Ink', sub: 'Draws onto pad' },
   { value: 'preview', label: 'Draw Guide', sub: 'Faint trace preview' },
   { value: 'none', label: 'No Stamps', sub: 'Pure freehand' },
+];
+const ARENA_TIME_OPTIONS: Array<{ value: ArenaTimeOfDay; label: string; sub: string }> = [
+  { value: 'day', label: 'Day', sub: 'Sunny clear sky' },
+  { value: 'night', label: 'Night', sub: 'Lanterns & stars' },
+  { value: 'random', label: 'Random', sub: 'Pick each match' },
 ];
 
 interface MatchSetupModalProps {
@@ -67,6 +74,9 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
   const [startingHp, setStartingHp] = useState(initialSettings.startingHp);
   const [defendWindowSec, setDefendWindowSec] = useState(initialSettings.defendWindowSec);
   const [stampMode, setStampMode] = useState<StampAssistMode>(initialSettings.stampMode ?? 'stamp');
+  const [arenaTimeOfDay, setArenaTimeOfDay] = useState<ArenaTimeOfDay>(
+    initialSettings.arenaTimeOfDay ?? 'day',
+  );
   const [p1Name, setP1Name] = useState(initialSettings.p1Name);
   const [p2Name, setP2Name] = useState(initialSettings.p2Name);
   const [rulesExpanded, setRulesExpanded] = useState(false);
@@ -79,6 +89,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
     setStartingHp(initialSettings.startingHp);
     setDefendWindowSec(initialSettings.defendWindowSec);
     setStampMode(initialSettings.stampMode ?? 'stamp');
+    setArenaTimeOfDay(initialSettings.arenaTimeOfDay ?? 'day');
     setP1Name(initialSettings.p1Name);
     setP2Name(initialSettings.p2Name);
     setRulesExpanded(false);
@@ -98,6 +109,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
       startingHp,
       defendWindowSec,
       stampMode,
+      arenaTimeOfDay,
       p1Name: p1Name.trim() || 'Player 1',
       p2Name: p2Name.trim() || 'Player 2',
     });
@@ -373,6 +385,49 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                         type="button"
                         disabled={step !== 1}
                         onClick={() => setStampMode(opt.value)}
+                        className={`py-2 px-1.5 border-[3px] transition-colors flex flex-col items-center leading-tight cursor-pointer ${
+                          active
+                            ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'
+                            : 'bg-[#fbf4e4] text-[#1f150d] border-[#4f3a26] hover:bg-[#e7d4b0]'
+                        }`}
+                      >
+                        <span className="font-px text-[7.5px] sm:text-[8px] whitespace-nowrap">
+                          {opt.label}
+                        </span>
+                        <span
+                          className={`text-[12px] mt-0.5 leading-none ${
+                            active ? 'text-[#cbb89d]' : 'text-[#5e4730]'
+                          }`}
+                        >
+                          {opt.sub}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Arena Sky / Time of Day */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-px text-[8.5px] text-[#1f150d]">Arena Sky</span>
+                  <span className="text-[16px] text-[#5e4730]">
+                    {arenaTimeOfDay === 'day'
+                      ? 'Sunny daylight'
+                      : arenaTimeOfDay === 'night'
+                        ? 'Starry lit night'
+                        : 'Random per match'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {ARENA_TIME_OPTIONS.map((opt) => {
+                    const active = arenaTimeOfDay === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={step !== 1}
+                        onClick={() => setArenaTimeOfDay(opt.value)}
                         className={`py-2 px-1.5 border-[3px] transition-colors flex flex-col items-center leading-tight cursor-pointer ${
                           active
                             ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'

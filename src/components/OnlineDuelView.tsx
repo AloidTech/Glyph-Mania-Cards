@@ -612,7 +612,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             ? 'burn-flail'
             : element === 'WATER'
               ? 'soaked-shiver'
-              : element === 'EARTH'
+              : element === 'EARTH' || element === 'LIGHTNING'
                 ? 'stun-knockdown'
                 : element === 'AIR'
                   ? 'wind-pushback'
@@ -2330,6 +2330,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               }}
               winner={winnerFighter}
               isFullscreen={isFullscreen}
+              nightMode={Boolean(match.arenaNightMode)}
               onToggleFullscreen={onToggleFullscreen}
               onCounterCast={() => {
                 if (reactionSubmitting) return;

@@ -38,7 +38,7 @@ import type {
 } from './types';
 
 const ALLOWED_LABELS_BY_ROLE: Record<SigilRole, string[]> = {
-  effector: ['eff-fire', 'eff-water', 'eff-earth', 'eff-air'],
+  effector: ['eff-fire', 'eff-water', 'eff-earth', 'eff-air', 'eff-lighting'],
   form: ['aug-form-dash', 'aug-form-whirl', 'aug-form-condense', 'aug-form-compress'],
   position: ['aug-position'],
 };
@@ -130,6 +130,7 @@ const DEFAULT_CLASS_LABELS = [
   'aug-form-whirl',
   'aug-form-condense',
   'aug-form-compress',
+  'eff-lighting',
 ];
 
 const MODEL_JSON_URLS = resolveModelAssetUrls(MODEL_FILENAMES.modelJson);
@@ -621,7 +622,7 @@ export class GlyphRecognizer {
         activeFeatureBackbone: 'quickdraw-512',
         classLabels: this.state.compiledModels?.classLabels ?? DEFAULT_CLASS_LABELS,
         note: this.state.compiledModels
-          ? 'QuickDraw CNN + Condense v4 MLP (Built-in)'
+          ? 'QuickDraw CNN + 9 Core Sigils MLP (Built-in)'
           : 'CNN weights unavailable — load group1-shard1of1.bin in Dev Console',
       };
       return;
@@ -660,7 +661,8 @@ export class GlyphRecognizer {
   private async ensureMlpJson(): Promise<MlpModelFile> {
     if (this.cachedMlpJson) return this.cachedMlpJson;
     const mlpRes = await fetchWithAssetFallback(MLP_JSON_URLS);
-    const parsed = (await mlpRes.json()) as MlpModelFile;
+    const parsedRaw = (await mlpRes.json()) as MlpModelFile & { mlpModel?: MlpModelFile };
+    const parsed = parsedRaw.mlpModel ?? parsedRaw;
     this.cachedMlpJson = parsed;
     return parsed;
   }
@@ -689,7 +691,7 @@ export class GlyphRecognizer {
       mode: 'tfjs',
       note: this.state.activeSavedModel
         ? this.state.note
-        : `QuickDraw CNN + Condense v4 MLP (${labelName})`,
+        : `QuickDraw CNN + 9 Core Sigils MLP (${labelName})`,
       compiledModels,
       classLabels: this.state.activeSavedModel
         ? this.state.classLabels
@@ -1862,6 +1864,10 @@ export class GlyphRecognizer {
           0.32 + (closedStrokes >= 1 && density > 0.18 ? 0.35 : 0) + (regionStrokes.length >= 2 ? 0.2 : 0),
         'eff-air':
           0.32 + (totalTurn > 7 ? 0.4 : 0) + (centerRatio < 0.25 && aspect > 1.1 ? 0.18 : 0),
+        'eff-lighting':
+          0.3 +
+          (aspect < 0.85 ? 0.3 : 0) +
+          (closedStrokes === 0 && totalTurn >= 2.2 && totalTurn <= 6.2 ? 0.28 : 0),
       };
       const ranked = Object.entries(scores)
         .map(([label, confidence]) => ({ label, confidence: Math.min(0.95, confidence) }))
@@ -2138,6 +2144,18 @@ export const CANONICAL_SIGIL_STROKES: Record<string, Array<Array<[number, number
     buildWindGustSpiral([-0.14, 0.04], -0.46, -0.34, 0.42, Math.PI * 0.14, -1, Math.PI * 1.88),
     buildWindGustSpiral([0.12, -0.02], 0.46, -0.34, 0.42, Math.PI * 0.58, -1, Math.PI * 1.88),
     buildWindGustSpiral([0.0, 0.08], 0.0, 0.48, 0.42, -Math.PI * 0.36, 1, Math.PI * 1.88),
+  ],
+  // Crisp zigzag lightning bolt sigil (eff-lighting)
+  'eff-lighting': [
+    [
+      [0.24, -0.88],
+      [-0.44, -0.04],
+      [0.14, -0.04],
+      [-0.28, 0.88],
+      [0.48, -0.14],
+      [-0.08, -0.14],
+      [0.24, -0.88],
+    ],
   ],
   // Right-pointing cardinal anchor arrow `→` (aug-position)
   'aug-position': [

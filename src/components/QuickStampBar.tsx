@@ -51,7 +51,7 @@ interface QuickStampBarProps {
   isStationary?: boolean;
 }
 
-const ELEMENTS_LIST: ElementId[] = ['FIRE', 'WATER', 'EARTH', 'AIR'];
+const ELEMENTS_LIST: ElementId[] = ['FIRE', 'WATER', 'EARTH', 'AIR', 'LIGHTNING'];
 const FORMS_LIST: FormKey[] = ['dash', 'whirl', 'condense', 'compress'];
 const CARDINAL_LABELS: Record<CardinalSlot, { short: string; dir: string }> = {
   N: { short: 'N', dir: 'Top' },

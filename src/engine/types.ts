@@ -2,11 +2,12 @@ export type SlotKey = 'C' | 'N' | 'E' | 'S' | 'W' | 'NW' | 'NE' | 'SW' | 'SE';
 export type CardinalSlot = 'N' | 'E' | 'S' | 'W';
 export type DiagonalSlot = 'NW' | 'NE' | 'SW' | 'SE';
 export type SigilRole = 'effector' | 'position' | 'form';
-export type ElementId = 'FIRE' | 'WATER' | 'EARTH' | 'AIR';
+export type ElementId = 'FIRE' | 'WATER' | 'EARTH' | 'AIR' | 'LIGHTNING';
 export type FormKey = 'dash' | 'whirl' | 'condense' | 'compress';
 export type SpellFormKey = FormKey | 'base';
 export type MovementMode = 'PROJECTILE' | 'STATIONARY';
 export type StampAssistMode = 'stamp' | 'preview' | 'none';
+export type ArenaTimeOfDay = 'day' | 'night' | 'random';
 export type DamageCategory = 'THERMAL' | 'SPIRITUAL' | 'KINETIC';
 export type ShapeType = 'SPHERE' | 'RING_VORTEX' | 'LANCE_RAY';
 

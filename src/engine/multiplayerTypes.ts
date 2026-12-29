@@ -8,7 +8,7 @@ import type {
   Stroke,
 } from './types';
 import type { DeductedSigilInfo } from './glyphResolver';
-import type { StampAssistMode } from './types';
+import type { ArenaTimeOfDay, StampAssistMode } from './types';
 
 export type RoomPrivacy = 'public' | 'private';
 
@@ -24,6 +24,7 @@ export interface LobbySettings {
   counterTimeSec: 10 | 15 | 20 | 30;
   reactionWindowSec: 10 | 15 | 20;
   stampMode: StampAssistMode;
+  arenaTimeOfDay: ArenaTimeOfDay;
 }
 
 export const DEFAULT_LOBBY_SETTINGS: LobbySettings = {
@@ -34,6 +35,7 @@ export const DEFAULT_LOBBY_SETTINGS: LobbySettings = {
   counterTimeSec: 15,
   reactionWindowSec: 15,
   stampMode: 'stamp',
+  arenaTimeOfDay: 'day',
 };
 
 export type RoomMemberStatus = 'lobby' | 'ready' | 'matching' | 'in-battle' | 'disconnected';
@@ -229,6 +231,7 @@ export interface OnlineMatchSnapshot {
   intro: OnlineIntroState | null;
   winnerSeat: 0 | 1 | null;
   winReason: 'ko' | 'forfeit' | null;
+  arenaNightMode?: boolean;
 }
 
 export interface DisconnectPauseState {

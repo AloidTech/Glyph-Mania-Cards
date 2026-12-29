@@ -32,7 +32,12 @@ export interface Arena3DStage {
   group: THREE.Group;
   envTexture: THREE.Texture;
   clouds: THREE.Group;
-  update: (elapsedSec: number, dtSec?: number, skyTheme?: ArenaSkyTheme) => void;
+  update: (
+    elapsedSec: number,
+    dtSec?: number,
+    skyTheme?: ArenaSkyTheme,
+    nightMode?: boolean,
+  ) => void;
   dispose: () => void;
 }
 
@@ -355,8 +360,8 @@ function createRoofTileTexture(
   return tex;
 }
 
-/** Procedural harmonious retro sky dome texture (sun & radial scatter are blended smoothly in skyMat shader). */
-function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTexture {
+/** Procedural harmonious retro sky dome texture (sun/moon & radial scatter are blended smoothly in skyMat shader). */
+function createPixelSkyDomeTexture(theme: ArenaSkyTheme | 'night' = 'day'): THREE.CanvasTexture {
   const w = 256;
   const h = 128;
   const canvas = document.createElement('canvas');
@@ -366,7 +371,14 @@ function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTe
   if (ctx) {
     // Rich continuous vertical atmospheric gradient tuned per theme
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    if (theme === 'crimson') {
+    if (theme === 'night') {
+      grad.addColorStop(0.0, '#040814');
+      grad.addColorStop(0.24, '#091229');
+      grad.addColorStop(0.46, '#122042');
+      grad.addColorStop(0.68, '#1b2e57');
+      grad.addColorStop(0.84, '#243a64');
+      grad.addColorStop(1.0, '#2b4068');
+    } else if (theme === 'crimson') {
       grad.addColorStop(0.0, '#361218');
       grad.addColorStop(0.22, '#661d2b');
       grad.addColorStop(0.42, '#9c323f');
@@ -381,23 +393,25 @@ function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTe
       grad.addColorStop(0.76, '#7b99be');
       grad.addColorStop(1.0, '#a6b7ca');
     } else {
-      grad.addColorStop(0.0, '#2a1d17');
-      grad.addColorStop(0.22, '#523626');
-      grad.addColorStop(0.42, '#8f613c');
-      grad.addColorStop(0.62, '#c9935b');
-      grad.addColorStop(0.80, '#e2be8b');
-      grad.addColorStop(1.0, '#ead4b0');
+      grad.addColorStop(0.0, '#1e6ec4');
+      grad.addColorStop(0.22, '#3892e3');
+      grad.addColorStop(0.45, '#6bb8f5');
+      grad.addColorStop(0.68, '#a5d8fb');
+      grad.addColorStop(0.86, '#d7effc');
+      grad.addColorStop(1.0, '#eaf5fc');
     }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
     // Subtle soft atmospheric cloud wisps tinted natively from the sky palette
     ctx.fillStyle =
-      theme === 'crimson'
-        ? 'rgba(255, 224, 206, 0.34)'
-        : theme === 'cobalt'
-          ? 'rgba(218, 236, 255, 0.30)'
-          : 'rgba(251, 244, 228, 0.36)';
+      theme === 'night'
+        ? 'rgba(130, 165, 224, 0.16)'
+        : theme === 'crimson'
+          ? 'rgba(255, 224, 206, 0.34)'
+          : theme === 'cobalt'
+            ? 'rgba(218, 236, 255, 0.30)'
+            : 'rgba(255, 255, 255, 0.62)';
     const wisps: Array<[number, number, number, number]> = [
       [14, 52, 42, 2],
       [22, 50, 24, 2],
@@ -412,11 +426,13 @@ function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTe
     }
 
     ctx.fillStyle =
-      theme === 'crimson'
-        ? 'rgba(244, 178, 152, 0.22)'
-        : theme === 'cobalt'
-          ? 'rgba(176, 208, 244, 0.20)'
-          : 'rgba(232, 198, 152, 0.24)';
+      theme === 'night'
+        ? 'rgba(84, 118, 178, 0.14)'
+        : theme === 'crimson'
+          ? 'rgba(244, 178, 152, 0.22)'
+          : theme === 'cobalt'
+            ? 'rgba(176, 208, 244, 0.20)'
+            : 'rgba(218, 238, 255, 0.42)';
     const lowerWisps: Array<[number, number, number]> = [
       [18, 54, 36],
       [94, 60, 42],
@@ -431,6 +447,34 @@ function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTe
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Soft radial glow texture used for additive runway lantern light pools and flame halos. */
+function createRadialGlowTexture(
+  innerHex: string,
+  midHex: string,
+  outerRgba = 'rgba(0, 0, 0, 0)',
+): THREE.CanvasTexture {
+  const size = 96;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const cx = size / 2;
+    const grad = ctx.createRadialGradient(cx, cx, 0, cx, cx, cx);
+    grad.addColorStop(0.0, innerHex);
+    grad.addColorStop(0.32, midHex);
+    grad.addColorStop(1.0, outerRgba);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
@@ -1130,14 +1174,15 @@ export function createArena3DStage(
     return t;
   };
 
-  // Warm Dusk-Amber Twilight Sky & Horizon Fog (harmonized seamlessly to blended sky horizons)
-  const bgColor = new THREE.Color('#e2be8b');
-  const fogInstance = new THREE.Fog('#e2be8b', 54, 132);
+  // Sunny Clear-Day Sky & Horizon Fog (crossfades smoothly into Night / Crimson / Cobalt)
+  const bgColor = new THREE.Color('#cce7fb');
+  const fogInstance = new THREE.Fog('#cce7fb', 58, 138);
   scene.background = bgColor;
   scene.fog = fogInstance;
 
-  // Harmonious Sky Dome with Smooth Dusk-Amber / Crimson / Cobalt Crossfade + 3D Spherical Sun & Scatter
+  // Harmonious Sky Dome with Smooth Dusk-Amber / Night / Crimson / Cobalt Crossfade + 3D Sun/Moon & Twinkling Stars
   const skyDayTex = trackTex(createPixelSkyDomeTexture('day'));
+  const skyNightTex = trackTex(createPixelSkyDomeTexture('night'));
   const skyRedTex = trackTex(createPixelSkyDomeTexture('crimson'));
   const skyBlueTex = trackTex(createPixelSkyDomeTexture('cobalt'));
   const skySunDir = new THREE.Vector3(0.42, 0.43, -0.79).normalize();
@@ -1145,10 +1190,13 @@ export function createArena3DStage(
     new THREE.ShaderMaterial({
       uniforms: {
         tDay: { value: skyDayTex },
+        tNight: { value: skyNightTex },
         tCrimson: { value: skyRedTex },
         tCobalt: { value: skyBlueTex },
+        uNightMix: { value: 0.0 },
         uRedMix: { value: 0.0 },
         uBlueMix: { value: 0.0 },
+        uTime: { value: 0.0 },
         uSunDir: { value: skySunDir },
       },
       vertexShader: /* glsl */ `
@@ -1162,50 +1210,94 @@ export function createArena3DStage(
       `,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDay;
+        uniform sampler2D tNight;
         uniform sampler2D tCrimson;
         uniform sampler2D tCobalt;
+        uniform float uNightMix;
         uniform float uRedMix;
         uniform float uBlueMix;
+        uniform float uTime;
         uniform vec3 uSunDir;
         varying vec2 vUv;
         varying vec3 vDir;
+
+        float skyHash(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
         void main() {
           vec3 colDay = texture2D(tDay, vUv).rgb;
+          vec3 colNight = texture2D(tNight, vUv).rgb;
           vec3 colRed = texture2D(tCrimson, vUv).rgb;
           vec3 colBlue = texture2D(tCobalt, vUv).rgb;
-          float sumMix = clamp(uRedMix + uBlueMix, 0.0, 1.0);
-          float dayW = max(0.0, 1.0 - sumMix);
-          vec3 baseSky = colDay * dayW + colRed * uRedMix + colBlue * uBlueMix;
 
-          // Theme-harmonized sun core, atmospheric corona, and horizon haze
-          vec3 sunCore = vec3(1.0, 0.96, 0.84) * dayW
+          vec3 baseAmbient = mix(colDay, colNight, uNightMix);
+          // At night, keep cast skies moody & deep instead of blindingly bright
+          vec3 castRed = mix(colRed, colRed * vec3(0.45, 0.34, 0.42), uNightMix);
+          vec3 castBlue = mix(colBlue, colBlue * vec3(0.38, 0.42, 0.58), uNightMix);
+
+          float sumMix = clamp(uRedMix + uBlueMix, 0.0, 1.0);
+          float baseW = max(0.0, 1.0 - sumMix);
+          vec3 baseSky = baseAmbient * baseW + castRed * uRedMix + castBlue * uBlueMix;
+
+          // Theme-harmonized sun/moon core, atmospheric corona, and horizon haze
+          vec3 dayCore = vec3(1.0, 0.99, 0.90);
+          vec3 nightCore = vec3(0.92, 0.96, 1.0);
+          vec3 dayCorona = vec3(1.0, 0.93, 0.72);
+          vec3 nightCorona = vec3(0.38, 0.52, 0.82);
+          vec3 dayHaze = vec3(0.86, 0.94, 1.0);
+          vec3 nightHaze = vec3(0.18, 0.27, 0.46);
+
+          vec3 sunCore = mix(dayCore, nightCore, uNightMix) * baseW
             + vec3(1.0, 0.95, 0.88) * uRedMix
             + vec3(0.95, 0.98, 1.0) * uBlueMix;
-          vec3 sunCorona = vec3(0.97, 0.82, 0.56) * dayW
-            + vec3(0.96, 0.67, 0.52) * uRedMix
-            + vec3(0.72, 0.86, 0.97) * uBlueMix;
-          vec3 sunHaze = vec3(0.91, 0.77, 0.58) * dayW
-            + vec3(0.91, 0.64, 0.56) * uRedMix
-            + vec3(0.55, 0.72, 0.90) * uBlueMix;
+          vec3 sunCorona = mix(dayCorona, nightCorona, uNightMix) * baseW
+            + vec3(0.96, 0.67, 0.52) * uRedMix * mix(1.0, 0.52, uNightMix)
+            + vec3(0.72, 0.86, 0.97) * uBlueMix * mix(1.0, 0.52, uNightMix);
+          vec3 sunHaze = mix(dayHaze, nightHaze, uNightMix) * baseW
+            + vec3(0.91, 0.64, 0.56) * uRedMix * mix(1.0, 0.45, uNightMix)
+            + vec3(0.55, 0.72, 0.90) * uBlueMix * mix(1.0, 0.45, uNightMix);
 
           vec3 dir = normalize(vDir);
           float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
 
-          // Broad atmospheric scatter melting the sun naturally into surrounding sky
-          float wideGlow = pow(sunDot, 5.0) * 0.36;
-          float midHalo = pow(sunDot, 28.0) * 0.48;
-          // Crisp circular inner glow & solar disc (zero equirectangular stretching)
-          float innerCorona = smoothstep(0.986, 0.9958, sunDot) * 0.62;
+          // Broad atmospheric scatter melting the sun/moon naturally into surrounding sky
+          float wideGlow = pow(sunDot, mix(5.0, 9.0, uNightMix)) * mix(0.36, 0.22, uNightMix);
+          float midHalo = pow(sunDot, mix(28.0, 36.0, uNightMix)) * mix(0.48, 0.34, uNightMix);
+          float innerCorona = smoothstep(0.986, 0.9958, sunDot) * mix(0.62, 0.48, uNightMix);
           float sunDisc = smoothstep(0.9960, 0.9974, sunDot);
-          // Gentle directional warmth near the horizon under the sun
+          // Subtle crescent shadow carve when night moon is active
+          vec3 moonShadowDir = normalize(uSunDir + vec3(0.026, 0.018, 0.0));
+          float crescentCut = smoothstep(0.9964, 0.9978, dot(dir, moonShadowDir)) * uNightMix * baseW;
+
           float horizonBand = pow(1.0 - clamp(abs(dir.y), 0.0, 1.0), 3.6);
-          float horizonSunWash = horizonBand * pow(sunDot, 2.2) * 0.28;
+          float horizonSunWash = horizonBand * pow(sunDot, 2.2) * mix(0.28, 0.14, uNightMix);
 
           vec3 col = baseSky;
           col = mix(col, sunHaze, clamp(horizonSunWash, 0.0, 0.42));
+
+          // Crisp twinkling starfield across the upper night dome
+          if (uNightMix > 0.01 && dir.y > 0.06) {
+            vec2 starUv = vec2(atan(dir.z, dir.x) * 26.0, asin(clamp(dir.y, -1.0, 1.0)) * 52.0);
+            vec2 cell = floor(starUv);
+            vec2 f = fract(starUv) - 0.5;
+            float r = skyHash(cell);
+            if (r > 0.962) {
+              vec2 jitter = (vec2(skyHash(cell + 17.1), skyHash(cell + 41.7)) - 0.5) * 0.55;
+              float dist = length(f - jitter);
+              float starShape = smoothstep(0.26, 0.05, dist);
+              float twinkle = 0.62 + 0.38 * sin(uTime * (1.8 + r * 3.5) + r * 62.83);
+              float heightFade = smoothstep(0.06, 0.28, dir.y);
+              vec3 starTint = r > 0.986 ? vec3(1.0, 0.93, 0.78) : vec3(0.84, 0.92, 1.0);
+              col += starTint * starShape * twinkle * heightFade * uNightMix * (1.0 - sunDisc) * 0.92;
+            }
+          }
+
           col = mix(col, sunCorona, clamp(wideGlow + midHalo, 0.0, 0.78));
           col = mix(col, mix(sunCorona, sunCore, 0.65), innerCorona);
-          col = mix(col, sunCore, sunDisc);
+          col = mix(col, sunCore, sunDisc * (1.0 - crescentCut * 0.86));
 
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -1227,12 +1319,12 @@ export function createArena3DStage(
   scene.environment = envTexture;
   pmrem.dispose();
 
-  // Balanced Warm Candlelit Twilight 3-Point Lighting Rig (preserves rich color saturation & crisp shadows)
-  const hemiLight = new THREE.HemisphereLight('#f3d5aa', '#8a6f52', 0.96);
+  // Balanced Sunny Daylight 3-Point Lighting Rig (smoothly transitions to cool moonlight + runway lamps at night)
+  const hemiLight = new THREE.HemisphereLight('#cde6ff', '#a8967a', 0.98);
   hemiLight.position.set(0, 26, 0);
   group.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight('#ffe6b8', 1.40);
+  const keyLight = new THREE.DirectionalLight('#fff5d6', 1.48);
   keyLight.position.set(10, 19, 13);
   if (!isSoftwareGl) {
     keyLight.castShadow = true;
@@ -1248,7 +1340,7 @@ export function createArena3DStage(
   }
   group.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight('#f4d18b', 0.54);
+  const rimLight = new THREE.DirectionalLight('#b5d8ff', 0.54);
   rimLight.position.set(-11, 11, -15);
   group.add(rimLight);
 
@@ -1522,6 +1614,298 @@ export function createArena3DStage(
     const curbCap = new THREE.Mesh(southCapGeo, stoneTrimMat);
     curbCap.position.set(px, ARENA_3D_GROUND_Y + 0.295, 4.35);
     group.add(curb, curbCap);
+  }
+
+  // ── Night-Ready Environmental Runway Lighting Rig (Lantern Bollards, Pillar Braziers, Curb Lamps, Pools & Point Lights) ──
+  const glowAmberTex = trackTex(
+    createRadialGlowTexture('rgba(255, 226, 150, 0.95)', 'rgba(255, 166, 62, 0.42)'),
+  );
+  const glowCrimsonTex = trackTex(
+    createRadialGlowTexture('rgba(255, 178, 138, 0.9)', 'rgba(239, 68, 68, 0.36)'),
+  );
+  const glowCobaltTex = trackTex(
+    createRadialGlowTexture('rgba(196, 226, 255, 0.9)', 'rgba(59, 130, 246, 0.36)'),
+  );
+
+  const lampIronMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#272326', roughness: 0.56, metalness: 0.68 }),
+  );
+  const lanternGlassAmberMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#fde68a',
+      emissive: '#f59e0b',
+      emissiveIntensity: 0.65,
+      roughness: 0.24,
+      metalness: 0.08,
+    }),
+  );
+  const lanternGlassCrimsonMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#fecaca',
+      emissive: '#ef4444',
+      emissiveIntensity: 0.6,
+      roughness: 0.24,
+      metalness: 0.08,
+    }),
+  );
+  const lanternGlassCobaltMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#bfdbfe',
+      emissive: '#3b82f6',
+      emissiveIntensity: 0.6,
+      roughness: 0.24,
+      metalness: 0.08,
+    }),
+  );
+
+  const lanternHaloAmberMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: glowAmberTex,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const lanternHaloCrimsonMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: glowCrimsonTex,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const lanternHaloCobaltMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: glowCobaltTex,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+
+  const poolAmberMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: glowAmberTex,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    }),
+  );
+  const poolCrimsonMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: glowCrimsonTex,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    }),
+  );
+  const poolCobaltMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: glowCobaltTex,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    }),
+  );
+
+  const bollardBaseGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.12, 0.32));
+  const bollardPostGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.44, 0.14));
+  const bollardCollarGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.06, 0.24));
+  const bollardGlassGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.22, 0.16));
+  const bollardRoofGeo = trackGeo(new THREE.ConeGeometry(0.19, 0.14, 4));
+  const haloCardGeo = trackGeo(new THREE.PlaneGeometry(1.15, 1.15));
+  const poolDecalGeo = trackGeo(new THREE.PlaneGeometry(2.8, 2.5));
+  const thresholdLightGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.04, 0.36));
+  const markerGemGeo = trackGeo(new THREE.BoxGeometry(0.12, 0.09, 0.12));
+  const brazierBowlGeo = trackGeo(new THREE.CylinderGeometry(0.34, 0.18, 0.18, 6));
+  const brazierFlameGeo = trackGeo(new THREE.OctahedronGeometry(0.18, 0));
+  const curbLampGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.055, 0.14));
+
+  const flickeringFlames: Array<{ mesh: THREE.Mesh; baseY: number; phase: number }> = [];
+
+  // Composite Runway Edge Lantern Bollards flanking BOTH north & south runway sides (z = ±2.52)
+  const runwayLampXs = [-7.5, -5.0, -2.5, 0, 2.5, 5.0, 7.5];
+  for (let i = 0; i < runwayLampXs.length; i++) {
+    const lx = runwayLampXs[i];
+    const tint = lx <= -4.5 ? 'crimson' : lx >= 4.5 ? 'cobalt' : 'amber';
+    const glassMat =
+      tint === 'crimson'
+        ? lanternGlassCrimsonMat
+        : tint === 'cobalt'
+          ? lanternGlassCobaltMat
+          : lanternGlassAmberMat;
+    const haloMat =
+      tint === 'crimson'
+        ? lanternHaloCrimsonMat
+        : tint === 'cobalt'
+          ? lanternHaloCobaltMat
+          : lanternHaloAmberMat;
+    const poolMat =
+      tint === 'crimson' ? poolCrimsonMat : tint === 'cobalt' ? poolCobaltMat : poolAmberMat;
+
+    for (const sideZ of [-1, 1] as const) {
+      const lz = sideZ * 2.52;
+      const bollard = new THREE.Group();
+      bollard.position.set(lx, ARENA_3D_GROUND_Y, lz);
+
+      const bBase = new THREE.Mesh(bollardBaseGeo, lampIronMat);
+      bBase.position.y = 0.06;
+      const bPost = new THREE.Mesh(bollardPostGeo, lampIronMat);
+      bPost.position.y = 0.34;
+      const bCollar = new THREE.Mesh(bollardCollarGeo, brassMat);
+      bCollar.position.y = 0.56;
+      const bGlass = new THREE.Mesh(bollardGlassGeo, glassMat);
+      bGlass.position.y = 0.7;
+      const bTop = new THREE.Mesh(bollardCollarGeo, brassMat);
+      bTop.position.y = 0.84;
+      const bRoof = new THREE.Mesh(bollardRoofGeo, lampIronMat);
+      bRoof.rotation.y = Math.PI / 4;
+      bRoof.position.y = 0.94;
+
+      // Crossed additive halo cards around the lamp glass so it gleams from every camera angle
+      const hA = new THREE.Mesh(haloCardGeo, haloMat);
+      hA.position.y = 0.7;
+      const hB = new THREE.Mesh(haloCardGeo, haloMat);
+      hB.rotation.y = Math.PI / 2;
+      hB.position.y = 0.7;
+
+      bollard.add(bBase, bPost, bCollar, bGlass, bTop, bRoof, hA, hB);
+      group.add(bollard);
+
+      // Soft warm ground light pool spilling inward onto the duel runway stones
+      const pool = new THREE.Mesh(poolDecalGeo, poolMat);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(lx, ARENA_3D_GROUND_Y + 0.022, sideZ * 1.92);
+      group.add(pool);
+    }
+  }
+
+  // Recessed runway end-threshold guide strips at X = ±8.35
+  for (const sideX of [-1, 1] as const) {
+    const tMat = sideX < 0 ? lanternGlassCrimsonMat : lanternGlassCobaltMat;
+    for (const tz of [-1.8, -0.6, 0.6, 1.8]) {
+      const strip = new THREE.Mesh(thresholdLightGeo, tMat);
+      strip.position.set(sideX * 8.35, ARENA_3D_GROUND_Y + 0.09, tz);
+      group.add(strip);
+    }
+  }
+
+  // Glowing corner rune gems atop the 4 low stones framing P1 & P2 casting circles
+  for (const wx of [-ARENA_3D_WIZARD_X, ARENA_3D_WIZARD_X]) {
+    const gemMat = wx < 0 ? lanternGlassCrimsonMat : lanternGlassCobaltMat;
+    for (const dx of [-1.22, 1.22]) {
+      for (const dz of [-1.22, 1.22]) {
+        const gem = new THREE.Mesh(markerGemGeo, gemMat);
+        gem.position.set(wx + dx, ARENA_3D_GROUND_Y + 0.185, dz);
+        group.add(gem);
+      }
+    }
+  }
+
+  // North Obelisk Pillar Braziers (elevated flickering flame beacons framing the background lane)
+  const brazierHaloGeo = trackGeo(new THREE.PlaneGeometry(1.75, 1.75));
+  for (let idx = 0; idx < pillarXs.length; idx++) {
+    const px = pillarXs[idx];
+    const isCenter = px === 0;
+    const isOuter = Math.abs(px) > 5;
+    const shaftScaleY = isCenter ? 1.42 : isOuter ? 1.12 : 0.98;
+    const shaftH = 1.56 * shaftScaleY;
+    const topY = ARENA_3D_GROUND_Y + 0.42 + shaftH + 0.34;
+    const flameMat = isCenter
+      ? lanternGlassAmberMat
+      : px < 0
+        ? lanternGlassCrimsonMat
+        : lanternGlassCobaltMat;
+    const haloMat = isCenter
+      ? lanternHaloAmberMat
+      : px < 0
+        ? lanternHaloCrimsonMat
+        : lanternHaloCobaltMat;
+
+    const armGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.08, 0.68));
+    const bracket = new THREE.Mesh(armGeo, lampIronMat);
+    bracket.position.set(px, topY - 0.02, -4.04);
+    const bowl = new THREE.Mesh(brazierBowlGeo, lampIronMat);
+    bowl.position.set(px, topY + 0.08, -3.72);
+    const flame = new THREE.Mesh(brazierFlameGeo, flameMat);
+    flame.position.set(px, topY + 0.28, -3.72);
+    const fhA = new THREE.Mesh(brazierHaloGeo, haloMat);
+    fhA.position.set(px, topY + 0.3, -3.72);
+    const fhB = new THREE.Mesh(brazierHaloGeo, haloMat);
+    fhB.rotation.y = Math.PI / 2;
+    fhB.position.set(px, topY + 0.3, -3.72);
+    group.add(bracket, bowl, flame, fhA, fhB);
+    flickeringFlames.push({ mesh: flame, baseY: topY + 0.28, phase: idx * 1.45 });
+
+    // South curb low recessed guide lamps (+Z) so side view stays clean and softly lit
+    const cLamp = new THREE.Mesh(curbLampGeo, lanternGlassAmberMat);
+    cLamp.position.set(px, ARENA_3D_GROUND_Y + 0.34, 4.35);
+    group.add(cLamp);
+  }
+
+  // Real Three.js PointLight pool illuminating the runway stones, pillars, and both wizards at night (zero shadow maps)
+  const runwayPointLights: Array<{
+    light: THREE.PointLight;
+    baseNightIntensity: number;
+    baseDayIntensity: number;
+    phase: number;
+  }> = [
+    {
+      light: new THREE.PointLight('#ff9a62', 0, 12, 1.45),
+      baseNightIntensity: 3.1,
+      baseDayIntensity: 0.0,
+      phase: 0.2,
+    },
+    {
+      light: new THREE.PointLight('#ffd078', 0, 15, 1.38),
+      baseNightIntensity: 3.8,
+      baseDayIntensity: 0.0,
+      phase: 1.7,
+    },
+    {
+      light: new THREE.PointLight('#9ec7ff', 0, 12, 1.45),
+      baseNightIntensity: 3.1,
+      baseDayIntensity: 0.0,
+      phase: 3.1,
+    },
+    {
+      light: new THREE.PointLight('#ffb762', 0, 11, 1.5),
+      baseNightIntensity: 2.35,
+      baseDayIntensity: 0.0,
+      phase: 4.4,
+    },
+    {
+      light: new THREE.PointLight('#ffb762', 0, 11, 1.5),
+      baseNightIntensity: 2.35,
+      baseDayIntensity: 0.0,
+      phase: 5.5,
+    },
+  ];
+  runwayPointLights[0].light.position.set(-ARENA_3D_WIZARD_X, ARENA_3D_GROUND_Y + 1.45, 0.35);
+  runwayPointLights[1].light.position.set(0, ARENA_3D_GROUND_Y + 1.75, 0.25);
+  runwayPointLights[2].light.position.set(ARENA_3D_WIZARD_X, ARENA_3D_GROUND_Y + 1.45, 0.35);
+  runwayPointLights[3].light.position.set(-3.4, ARENA_3D_GROUND_Y + 2.35, -3.4);
+  runwayPointLights[4].light.position.set(3.4, ARENA_3D_GROUND_Y + 2.35, -3.4);
+  for (const pl of runwayPointLights) {
+    group.add(pl.light);
   }
 
   // Grand Arcane Citadel Materials: Crisp Pixel Sandstone Walls (world-proportioned brick UVs per structure),
@@ -2517,61 +2901,87 @@ export function createArena3DStage(
   const CLOUD_WRAP_SPAN = 92; // Wraps seamlessly from -46 to +46 beyond horizon edges
 
   // Pre-allocated atmospheric color palettes & scratch state (zero GC in tick loop!)
-  const PAL_BG_DAY = new THREE.Color('#e2be8b');
+  const PAL_BG_DAY = new THREE.Color('#cce7fb');
+  const PAL_BG_NIGHT = new THREE.Color('#1a2845');
   const PAL_BG_RED = new THREE.Color('#e8a892');
   const PAL_BG_BLUE = new THREE.Color('#8cb2de');
 
-  const PAL_HEMI_SKY_DAY = new THREE.Color('#f3d5aa');
+  const PAL_HEMI_SKY_DAY = new THREE.Color('#cde6ff');
+  const PAL_HEMI_SKY_NIGHT = new THREE.Color('#5a7db8');
   const PAL_HEMI_SKY_RED = new THREE.Color('#ffb5a7');
   const PAL_HEMI_SKY_BLUE = new THREE.Color('#8ec5ff');
 
-  const PAL_HEMI_GND_DAY = new THREE.Color('#8a6f52');
+  const PAL_HEMI_GND_DAY = new THREE.Color('#a8967a');
+  const PAL_HEMI_GND_NIGHT = new THREE.Color('#1e2438');
   const PAL_HEMI_GND_RED = new THREE.Color('#9e746a');
   const PAL_HEMI_GND_BLUE = new THREE.Color('#7a879e');
 
-  const PAL_KEY_DAY = new THREE.Color('#ffe6b8');
+  const PAL_KEY_DAY = new THREE.Color('#fff5d6');
+  const PAL_KEY_NIGHT = new THREE.Color('#9fc0f2');
   const PAL_KEY_RED = new THREE.Color('#ffd6c2');
   const PAL_KEY_BLUE = new THREE.Color('#d8eaff');
 
-  const PAL_RIM_DAY = new THREE.Color('#f4d18b');
+  const PAL_RIM_DAY = new THREE.Color('#b5d8ff');
+  const PAL_RIM_NIGHT = new THREE.Color('#6b8fd4');
   const PAL_RIM_RED = new THREE.Color('#ff7b89');
   const PAL_RIM_BLUE = new THREE.Color('#60a5fa');
 
   // Distinct complementary cloud crest & underside colors so clouds read vividly against EVERY sky
-  const PAL_CLOUD_TOP_DAY = new THREE.Color('#fbf4e4');
+  const PAL_CLOUD_TOP_DAY = new THREE.Color('#fffdf8');
+  const PAL_CLOUD_TOP_NIGHT = new THREE.Color('#6d85b3');
   const PAL_CLOUD_TOP_RED = new THREE.Color('#ffe0cf');
   const PAL_CLOUD_TOP_BLUE = new THREE.Color('#e6f2ff');
 
-  const PAL_CLOUD_SHADE_DAY = new THREE.Color('#a6835c');
+  const PAL_CLOUD_SHADE_DAY = new THREE.Color('#9ebad9');
+  const PAL_CLOUD_SHADE_NIGHT = new THREE.Color('#1b2640');
   const PAL_CLOUD_SHADE_RED = new THREE.Color('#68253c');
   const PAL_CLOUD_SHADE_BLUE = new THREE.Color('#22396b');
 
-  // Adaptive sky-contrast bird silhouettes (dark espresso in amber dusk, bright warm/cool ivory in dramatic cast skies)
-  const PAL_BIRD_DAY = new THREE.Color('#201710');
+  // Adaptive sky-contrast bird silhouettes
+  const PAL_BIRD_DAY = new THREE.Color('#1e293b');
+  const PAL_BIRD_NIGHT = new THREE.Color('#7c95c2');
   const PAL_BIRD_RED = new THREE.Color('#fef3c7');
   const PAL_BIRD_BLUE = new THREE.Color('#e0f2fe');
 
+  const PAL_LANTERN_DAY = new THREE.Color('#fde047');
+  const PAL_LANTERN_NIGHT = new THREE.Color('#fff3b0');
+
+  const tmpBase = new THREE.Color();
+  let curNightMix = 0;
   let curRedMix = 0;
   let curBlueMix = 0;
 
   const blendTriColor = (
     target: THREE.Color,
     cDay: THREE.Color,
+    cNight: THREE.Color,
     cRed: THREE.Color,
     cBlue: THREE.Color,
-    wDay: number,
+    nightMix: number,
+    wBase: number,
     wRed: number,
     wBlue: number,
   ) => {
+    tmpBase.copy(cDay).lerp(cNight, nightMix);
     target.setRGB(
-      cDay.r * wDay + cRed.r * wRed + cBlue.r * wBlue,
-      cDay.g * wDay + cRed.g * wRed + cBlue.g * wBlue,
-      cDay.b * wDay + cRed.b * wRed + cBlue.b * wBlue,
+      tmpBase.r * wBase + cRed.r * wRed + cBlue.r * wBlue,
+      tmpBase.g * wBase + cRed.g * wRed + cBlue.g * wBlue,
+      tmpBase.b * wBase + cRed.b * wRed + cBlue.b * wBlue,
     );
   };
 
-  const update = (elapsedSec: number, dtSec = 0.016, skyTheme: ArenaSkyTheme = 'day') => {
-    // Cinematic atmospheric sky swell on spell casts & smooth graceful return to sunlit day
+  const update = (
+    elapsedSec: number,
+    dtSec = 0.016,
+    skyTheme: ArenaSkyTheme = 'day',
+    nightMode = false,
+  ) => {
+    // Smooth atmospheric crossfade for Day/Night toggle & spell-cast sky swells
+    const targetNight = nightMode ? 1 : 0;
+    curNightMix = THREE.MathUtils.damp(curNightMix, targetNight, 3.0, dtSec);
+    if (curNightMix < 0.002 && targetNight === 0) curNightMix = 0;
+    if (curNightMix > 0.998 && targetNight === 1) curNightMix = 1;
+
     const targetRed = skyTheme === 'crimson' ? 1 : 0;
     const targetBlue = skyTheme === 'cobalt' ? 1 : 0;
     const redLambda = targetRed > curRedMix ? 2.8 : 1.7;
@@ -2584,43 +2994,145 @@ export function createArena3DStage(
     const mixSum = curRedMix + curBlueMix;
     const normRed = mixSum > 1 ? curRedMix / mixSum : curRedMix;
     const normBlue = mixSum > 1 ? curBlueMix / mixSum : curBlueMix;
-    const normDay = Math.max(0, 1 - normRed - normBlue);
+    const normBase = Math.max(0, 1 - normRed - normBlue);
 
+    skyMat.uniforms.uNightMix.value = curNightMix;
     skyMat.uniforms.uRedMix.value = normRed;
     skyMat.uniforms.uBlueMix.value = normBlue;
+    skyMat.uniforms.uTime.value = elapsedSec;
 
-    blendTriColor(bgColor, PAL_BG_DAY, PAL_BG_RED, PAL_BG_BLUE, normDay, normRed, normBlue);
+    blendTriColor(
+      bgColor,
+      PAL_BG_DAY,
+      PAL_BG_NIGHT,
+      PAL_BG_RED,
+      PAL_BG_BLUE,
+      curNightMix,
+      normBase,
+      normRed,
+      normBlue,
+    );
     fogInstance.color.copy(bgColor);
-    blendTriColor(hemiLight.color, PAL_HEMI_SKY_DAY, PAL_HEMI_SKY_RED, PAL_HEMI_SKY_BLUE, normDay, normRed, normBlue);
-    blendTriColor(hemiLight.groundColor, PAL_HEMI_GND_DAY, PAL_HEMI_GND_RED, PAL_HEMI_GND_BLUE, normDay, normRed, normBlue);
-    blendTriColor(keyLight.color, PAL_KEY_DAY, PAL_KEY_RED, PAL_KEY_BLUE, normDay, normRed, normBlue);
-    blendTriColor(rimLight.color, PAL_RIM_DAY, PAL_RIM_RED, PAL_RIM_BLUE, normDay, normRed, normBlue);
-    rimLight.intensity = 0.52 + (normRed + normBlue) * 0.38;
+    blendTriColor(
+      hemiLight.color,
+      PAL_HEMI_SKY_DAY,
+      PAL_HEMI_SKY_NIGHT,
+      PAL_HEMI_SKY_RED,
+      PAL_HEMI_SKY_BLUE,
+      curNightMix,
+      normBase,
+      normRed,
+      normBlue,
+    );
+    blendTriColor(
+      hemiLight.groundColor,
+      PAL_HEMI_GND_DAY,
+      PAL_HEMI_GND_NIGHT,
+      PAL_HEMI_GND_RED,
+      PAL_HEMI_GND_BLUE,
+      curNightMix,
+      normBase,
+      normRed,
+      normBlue,
+    );
+    blendTriColor(
+      keyLight.color,
+      PAL_KEY_DAY,
+      PAL_KEY_NIGHT,
+      PAL_KEY_RED,
+      PAL_KEY_BLUE,
+      curNightMix,
+      normBase,
+      normRed,
+      normBlue,
+    );
+    blendTriColor(
+      rimLight.color,
+      PAL_RIM_DAY,
+      PAL_RIM_NIGHT,
+      PAL_RIM_RED,
+      PAL_RIM_BLUE,
+      curNightMix,
+      normBase,
+      normRed,
+      normBlue,
+    );
+
+    // Lower ambient & key light smoothly at night so runway lamps & braziers carve warm pools
+    hemiLight.intensity = THREE.MathUtils.lerp(0.96, 0.34, curNightMix);
+    keyLight.intensity = THREE.MathUtils.lerp(1.4, 0.56, curNightMix);
+    rimLight.intensity =
+      THREE.MathUtils.lerp(0.52, 0.34, curNightMix) + (normRed + normBlue) * 0.32;
+
+    // Practical runway lamps, ground light pools, halos, stained glass & casting circles ramp up at night
+    const lampPulse = 0.94 + Math.sin(elapsedSec * 5.2) * 0.04 + Math.sin(elapsedSec * 11.7) * 0.02;
+    const nightBoost = curNightMix;
+    lanternGlassAmberMat.emissiveIntensity = THREE.MathUtils.lerp(0.45, 2.25 * lampPulse, nightBoost);
+    lanternGlassCrimsonMat.emissiveIntensity = THREE.MathUtils.lerp(0.42, 2.05 * lampPulse, nightBoost);
+    lanternGlassCobaltMat.emissiveIntensity = THREE.MathUtils.lerp(0.42, 2.05 * lampPulse, nightBoost);
+    stainedGoldMat.emissiveIntensity = THREE.MathUtils.lerp(0.55, 1.85, nightBoost);
+    stainedTealMat.emissiveIntensity = THREE.MathUtils.lerp(0.45, 1.65, nightBoost);
+    lanternGlowMat.color.copy(PAL_LANTERN_DAY).lerp(PAL_LANTERN_NIGHT, nightBoost);
+
+    lanternHaloAmberMat.opacity = nightBoost * 0.52 * lampPulse;
+    lanternHaloCrimsonMat.opacity = nightBoost * 0.44 * lampPulse;
+    lanternHaloCobaltMat.opacity = nightBoost * 0.44 * lampPulse;
+    poolAmberMat.opacity = nightBoost * 0.46 * lampPulse;
+    poolCrimsonMat.opacity = nightBoost * 0.38 * lampPulse;
+    poolCobaltMat.opacity = nightBoost * 0.38 * lampPulse;
+
+    p1PedMat.opacity = THREE.MathUtils.lerp(0.86, 0.98, nightBoost);
+    p2PedMat.opacity = THREE.MathUtils.lerp(0.86, 0.98, nightBoost);
+
+    for (const pl of runwayPointLights) {
+      const flicker =
+        0.92 +
+        Math.sin(elapsedSec * 4.8 + pl.phase) * 0.05 +
+        Math.cos(elapsedSec * 9.3 + pl.phase * 1.4) * 0.03;
+      pl.light.intensity = THREE.MathUtils.lerp(
+        pl.baseDayIntensity,
+        pl.baseNightIntensity * flicker,
+        nightBoost,
+      );
+    }
+
+    for (const fl of flickeringFlames) {
+      const s = 0.88 + Math.sin(elapsedSec * 7.6 + fl.phase) * 0.16;
+      fl.mesh.scale.set(0.95, s * (1 + nightBoost * 0.25), 0.95);
+      fl.mesh.position.y = fl.baseY + Math.sin(elapsedSec * 5.2 + fl.phase) * 0.025;
+      fl.mesh.rotation.y = elapsedSec * 1.8 + fl.phase;
+    }
 
     blendTriColor(
       cloudTopMat.color,
       PAL_CLOUD_TOP_DAY,
+      PAL_CLOUD_TOP_NIGHT,
       PAL_CLOUD_TOP_RED,
       PAL_CLOUD_TOP_BLUE,
-      normDay,
+      curNightMix,
+      normBase,
       normRed,
       normBlue,
     );
     blendTriColor(
       cloudShadeMat.color,
       PAL_CLOUD_SHADE_DAY,
+      PAL_CLOUD_SHADE_NIGHT,
       PAL_CLOUD_SHADE_RED,
       PAL_CLOUD_SHADE_BLUE,
-      normDay,
+      curNightMix,
+      normBase,
       normRed,
       normBlue,
     );
     blendTriColor(
       birdMat.color,
       PAL_BIRD_DAY,
+      PAL_BIRD_NIGHT,
       PAL_BIRD_RED,
       PAL_BIRD_BLUE,
-      normDay,
+      curNightMix,
+      normBase,
       normRed,
       normBlue,
     );

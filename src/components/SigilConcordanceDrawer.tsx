@@ -128,10 +128,28 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     tacticalNote:
       'Fastest tick cadence (0.4s interval) via Gale Shear plus horizontal Wind Pushback and a light -2s base Stun (scaled by Form duration; -6s+ when Clash-Boosted).',
   },
-
-  // ── 05–08: Diagonal Form Augmentors ──
   {
     index: '05',
+    mlLabel: 'eff-lighting',
+    name: SIGIL_TABLE['eff-lighting'].displayLabel,
+    category: 'effector',
+    categoryLabel: 'Effector',
+    slotLabel: 'Center (C)',
+    validSlots: ['C'],
+    accentColor: ELEMENT_VISUALS.LIGHTNING.primaryColor,
+    coverSrc: SIGIL_COVER_IMAGES['eff-lighting'],
+    drawable: true,
+    elementId: 'LIGHTNING',
+    description: SIGIL_TABLE['eff-lighting'].description,
+    drawingTip:
+      'Draw a sharp downward zigzag lightning bolt with clean diagonal strokes from top-right to bottom-left.',
+    tacticalNote:
+      'Conductive light-blue electricity (20 DMG) with Static Shock (-3s base Stun at 30s bracket). Tears through Water (0.88×) and Air (0.92×), but is grounded by solid Earth (1.42×).',
+  },
+
+  // ── Diagonal Form Augmentors ──
+  {
+    index: '06',
     mlLabel: 'aug-form-dash',
     name: SIGIL_TABLE['aug-form-dash'].displayLabel,
     category: 'form',
@@ -149,7 +167,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
       'High-velocity blitz form (×1.32 hit, ×1.48 speed, 2× pierce, faster ×0.85 cadence). Cleaves right through Whirl waves (×1.20) before they form, but stalls against dense Compress spheres (×0.84). Leaving forms blank casts a neutral Bolt (×1.00).',
   },
   {
-    index: '06',
+    index: '07',
     mlLabel: 'aug-form-whirl',
     name: SIGIL_TABLE['aug-form-whirl'].displayLabel,
     category: 'form',
@@ -167,7 +185,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
       'Launches a rolling wave current with smaller initial impact (×0.45) that lasts twice as long (×2.00 duration -> Earth Stun -8s), crashing with continuous Wave Current surges while keeping elemental effects at ×1.00.',
   },
   {
-    index: '07',
+    index: '08',
     mlLabel: 'aug-form-condense',
     name: SIGIL_TABLE['aug-form-condense'].displayLabel,
     category: 'form',
@@ -185,7 +203,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
       'Forges a piercing arrow/spear with the highest initial hit damage (×1.65) and inflicts Bleeding (low continuous 2 DMG ticks for 3.0s) across up to 3 targets.',
   },
   {
-    index: '08',
+    index: '09',
     mlLabel: 'aug-form-compress',
     name: SIGIL_TABLE['aug-form-compress'].displayLabel,
     category: 'form',
@@ -203,9 +221,9 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
       'Dense pressurized sphere dealing strong initial damage (×1.25, below Condense) while massively boosting status effect power (×1.85) and tick speed (0.55× interval). Strongest status amplifier.',
   },
 
-  // ── 09: Positional Anchor ──
+  // ── 10: Positional Anchor ──
   {
-    index: '09',
+    index: '10',
     mlLabel: 'aug-position',
     name: 'Position Anchor',
     category: 'position',
@@ -223,9 +241,9 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
       'Essential for stabilizing complex two-stage spells. Fill all 4 cardinal anchors to guarantee maximum Stage 2 stability (+30%).',
   },
 
-  // ── 10–11: Phenomenon Card Modes ──
+  // ── 11–12: Phenomenon Card Modes ──
   {
-    index: '10',
+    index: '11',
     mlLabel: 'aug-pos-projection',
     name: 'Projectile Mode',
     category: 'mode',
@@ -244,7 +262,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
       'Delivers 100% direct hit damage plus Stage 2 payloads. Overpowering a rival Projectile in a clash triggers a +35% Power Surge; breaching a Stationary Wall deals normal 1.0× base damage (no surge).',
   },
   {
-    index: '11',
+    index: '12',
     mlLabel: 'aug-pos-station',
     name: 'Stationary Mode',
     category: 'mode',
@@ -264,7 +282,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
   },
 ];
 
-const CLASH_ELEMENTS: ElementId[] = ['FIRE', 'WATER', 'EARTH', 'AIR'];
+const CLASH_ELEMENTS: ElementId[] = ['FIRE', 'WATER', 'EARTH', 'AIR', 'LIGHTNING'];
 const CLASH_FORMS: SpellFormKey[] = ['dash', 'whirl', 'condense', 'compress', 'base'];
 const CLASH_FORM_LABELS: Record<SpellFormKey, string> = {
   dash: 'Dash',

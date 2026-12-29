@@ -8,7 +8,7 @@
 export const MODEL_FILENAMES = {
   modelJson: 'model_b652eae4.json',
   shardBin: 'group1-shard1of1.bin',
-  mlpJson: 'condense_classifier_v4_model_02c5a057.json',
+  mlpJson: 'glyph_mania_9_core_sigils.symbolpack_8468b4f5.json',
 } as const;
 
 function trimTrailingSlash(url: string): string {

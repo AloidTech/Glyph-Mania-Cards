@@ -150,6 +150,17 @@ const ELEMENT_PALETTES: Record<ElementId, ElementPixelPalette> = {
     smokeRamp: [0xe2e8f0, 0x94a3b8, 0x64748b],
     shardRamp: [0xf8fafc, 0x67e8f9, 0x0e7490, 0x334155],
   },
+  LIGHTNING: {
+    ink: 0x0c4a6e,     // Electric deep-sky outline
+    shadow: 0x0284c7,  // Vivid sky-blue trough
+    mid: 0x38bdf8,     // Electric light-blue body
+    bright: 0x7dd3fc,  // Bright sky plasma rim
+    core: 0xf0f9ff,    // White-ice electric core
+    smoke: 0xbae6fd,   // Ionized ozone wisp
+    sparkRamp: [0xffffff, 0xf0f9ff, 0x7dd3fc, 0x38bdf8, 0x0284c7],
+    smokeRamp: [0xe0f2fe, 0xbae6fd, 0x7dd3fc],
+    shardRamp: [0xf0f9ff, 0x7dd3fc, 0x38bdf8, 0x0284c7],
+  },
 };
 
 export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({

@@ -79,6 +79,16 @@ export function inferClosestElementId(labelOrId: string, color?: string): Elemen
   if (lower.includes('earth') || lower.includes('stone') || lower.includes('rock') || lower.includes('quake')) {
     return 'EARTH';
   }
+  if (
+    lower.includes('lightn') ||
+    lower.includes('lighting') ||
+    lower.includes('electr') ||
+    lower.includes('thunder') ||
+    lower.includes('volt') ||
+    lower.includes('shock')
+  ) {
+    return 'LIGHTNING';
+  }
   return 'AIR';
 }
 

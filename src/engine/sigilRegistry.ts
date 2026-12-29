@@ -119,6 +119,8 @@ export const SIGIL_COVER_IMAGES: Record<string, string> = {
   'eff-water': '/assets/aistudio/eff-water_65c93301.png',
   'eff-earth': '/assets/aistudio/eff-earth_b00e64fd.png',
   'eff-air': '/assets/aistudio/eff-air_9570c7c6.png',
+  'eff-lighting':
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cpolygon points='76,12 30,68 62,68 46,116 98,54 64,54' fill='%237dd3fc' stroke='%230284c7' stroke-width='6' stroke-linejoin='round'/%3E%3Cpolygon points='71,28 45,62 66,62 56,96 84,58 63,58' fill='%23f0f9ff'/%3E%3C/svg%3E",
   'aug-form-dash': '/assets/aistudio/aug-form-dash_22c4a0dd.png',
   'aug-form-whirl': '/assets/aistudio/aug-form-whirl_8fcefb43.png',
   'aug-form-condense': '/assets/aistudio/aug-form-condense_c2919e0e.png',
@@ -173,6 +175,16 @@ export const SIGIL_TABLE: Record<string, SigilDefinition> = {
     baseHitDamage: 16,
     damageCategory: 'KINETIC',
     description: 'Cutting gale force that amplifies speed and follow-up hits.',
+  },
+  'eff-lighting': {
+    systemKey: 'SIGIL_EFF_LIGHTNING_BOLT',
+    mlLabel: 'eff-lighting',
+    displayLabel: 'Lightning',
+    role: 'effector',
+    elementId: 'LIGHTNING',
+    baseHitDamage: 20,
+    damageCategory: 'KINETIC',
+    description: 'High-voltage electricity that cracks through Water and Air with a jolting stun.',
   },
   'aug-position': {
     systemKey: 'SIGIL_POS_STATIONARY',
@@ -338,6 +350,14 @@ export const ELEMENT_VISUALS: Record<ElementId, ElementVisualData> = {
     palette: ['#334155', '#64748b', '#cbd5e1'],
     particleVfxKey: 'vfx_air_gale',
   },
+  LIGHTNING: {
+    elementId: 'LIGHTNING',
+    name: 'Lightning',
+    primaryColor: '#0284c7',
+    secondaryColor: '#38bdf8',
+    palette: ['#0284c7', '#38bdf8', '#7dd3fc', '#e0f2fe'],
+    particleVfxKey: 'vfx_lightning_bolt',
+  },
 };
 
 /**
@@ -383,6 +403,16 @@ export const ELEMENT_EFFECTS: Record<ElementId, StatusEffectDefinition[]> = {
       intervalTicks: 4,
       durationTicks: 24,
       baseMagnitude: 0.25,
+    },
+  ],
+  LIGHTNING: [
+    {
+      effectType: 'STUNNED',
+      label: 'Static Shock',
+      baseTickDamage: 3,
+      intervalTicks: 5,
+      durationTicks: 18,
+      baseMagnitude: 0.4,
     },
   ],
 };
@@ -440,6 +470,8 @@ export function computeElementStunPenaltySec(
 
   let baseSec = 0;
   if (element === 'EARTH') {
+    baseSec = (durationTicks / 6) * scale;
+  } else if (element === 'LIGHTNING') {
     baseSec = (durationTicks / 6) * scale;
   } else if (element === 'AIR') {
     baseSec = (durationTicks / 12) * scale;

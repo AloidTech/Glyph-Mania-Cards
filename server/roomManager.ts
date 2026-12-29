@@ -192,6 +192,7 @@ interface InternalMatch {
   participantNames: [string, string];
   status: 'in-match' | 'paused-disconnect' | 'finished';
   settings: LobbySettings;
+  arenaNightMode: boolean;
   disconnectPause: DisconnectPauseState | null;
   phase: OnlineMatchSnapshot['phase'];
   turnNumber: number;
@@ -382,6 +383,13 @@ function normalizeSettings(
     patch.stampMode === 'none'
   ) {
     next.stampMode = patch.stampMode;
+  }
+  if (
+    patch.arenaTimeOfDay === 'day' ||
+    patch.arenaTimeOfDay === 'night' ||
+    patch.arenaTimeOfDay === 'random'
+  ) {
+    next.arenaTimeOfDay = patch.arenaTimeOfDay;
   }
   return next;
 }
@@ -1115,6 +1123,7 @@ export class MultiplayerRoomManager {
           intro: introSnap,
           winnerSeat: activeMatch.winnerSeat,
           winReason: activeMatch.winReason,
+          arenaNightMode: activeMatch.arenaNightMode,
         }
       : null;
 
@@ -1436,6 +1445,13 @@ export class MultiplayerRoomManager {
     }
 
     const matchSettings: LobbySettings = { ...room.settings };
+    const resolvedTime = matchSettings.arenaTimeOfDay ?? 'day';
+    const arenaNightMode =
+      resolvedTime === 'night'
+        ? true
+        : resolvedTime === 'random'
+          ? Math.random() < 0.5
+          : false;
     const totalMs = matchSettings.castTimeSec * 1000;
     const matchId = crypto.randomBytes(10).toString('hex');
 
@@ -1446,6 +1462,7 @@ export class MultiplayerRoomManager {
       participantNames: [p0.nickname, p1.nickname],
       status: 'in-match',
       settings: matchSettings,
+      arenaNightMode,
       disconnectPause: null,
       phase: 'intro',
       turnNumber: 1,
@@ -1530,9 +1547,9 @@ export class MultiplayerRoomManager {
       if (!member.isHost) return;
       if (now - member.lastActionAt < 120) return;
       member.lastActionAt = now;
-      const prevRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}`;
+      const prevRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}:${room.settings.arenaTimeOfDay ?? 'day'}`;
       room.settings = normalizeSettings(room.settings, msg.settings, room.members.size);
-      const nextRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}`;
+      const nextRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}:${room.settings.arenaTimeOfDay ?? 'day'}`;
       // If battle rules changed, unready idle lobby non-hosts so they review rules before accepting challenges
       if (prevRulesKey !== nextRulesKey) {
         for (const m of room.members.values()) {

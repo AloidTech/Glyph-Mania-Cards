@@ -82,6 +82,7 @@ interface SpellStudioArenaLayerProps {
   reactionSlowMo?: ReactionSlowMoState;
   hideCharacters: boolean;
   cameraMode: ArenaCameraMode;
+  nightMode?: boolean;
   p0HudRef: React.RefObject<HTMLDivElement | null>;
   p1HudRef: React.RefObject<HTMLDivElement | null>;
   onReadyChange?: (ready: boolean) => void;
@@ -401,6 +402,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
   reactionSlowMo,
   hideCharacters,
   cameraMode,
+  nightMode = false,
   p0HudRef,
   p1HudRef,
   onReadyChange,
@@ -432,6 +434,8 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
   hideCharsRef.current = hideCharacters;
   const cameraModeRef = useRef<ArenaCameraMode>(cameraMode);
   cameraModeRef.current = cameraMode;
+  const nightModeRef = useRef<boolean>(nightMode);
+  nightModeRef.current = nightMode;
   const onReadyChangeRef = useRef(onReadyChange);
   onReadyChangeRef.current = onReadyChange;
 
@@ -1401,8 +1405,8 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
         skyTheme = castingPlayerRef.current === 0 ? 'crimson' : 'cobalt';
       }
 
-      // Ambient 3D arena life: casting sky transitions, drifting clouds, banners, crystals & circling birds
-      stage.update(simTimeSec, dt, skyTheme);
+      // Ambient 3D arena life: day/night crossfade, casting sky transitions, drifting clouds, banners, runway lamps & circling birds
+      stage.update(simTimeSec, dt, skyTheme, nightModeRef.current);
 
       // Update 3D Wizard models & combat animations on simulation time
       wiz0.root.visible = !hideChars;
@@ -1418,10 +1422,10 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
               ((cl.phase === 'incoming-approach' || cl.phase === 'clash-lock') &&
                 ((cl.incoming.casterId === 0 &&
                   cl.incoming.mode === 'PROJECTILE' &&
-                  FORM_MODEL_RECIPES[cl.incoming.stage1Form].archetype === 'beam') ||
+                  cl.incoming.stage1Form === 'whirl') ||
                   (cl.counter.casterId === 0 &&
                     cl.counter.mode === 'PROJECTILE' &&
-                    FORM_MODEL_RECIPES[cl.counter.stage1Form].archetype === 'beam')))),
+                    cl.counter.stage1Form === 'whirl')))),
         );
         const clCast1 = Boolean(
           cl &&
@@ -1429,10 +1433,10 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
               ((cl.phase === 'incoming-approach' || cl.phase === 'clash-lock') &&
                 ((cl.incoming.casterId === 1 &&
                   cl.incoming.mode === 'PROJECTILE' &&
-                  FORM_MODEL_RECIPES[cl.incoming.stage1Form].archetype === 'beam') ||
+                  cl.incoming.stage1Form === 'whirl') ||
                   (cl.counter.casterId === 1 &&
                     cl.counter.mode === 'PROJECTILE' &&
-                    FORM_MODEL_RECIPES[cl.counter.stage1Form].archetype === 'beam')))),
+                    cl.counter.stage1Form === 'whirl')))),
         );
         updateWizard3DAnimation(wiz0, simTimeSec, {
           isCasting:
@@ -1767,7 +1771,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
           const span = Math.max(1.2, Math.abs(clashX - startX));
           const baseScale = 1.06;
 
-          if (rig.archetype === 'beam') {
+          if (rig.isWhirlBeam) {
             const tipX = startX + (clashX - startX) * flightU;
             const beamPulse = rig.isWhirlBeam ? 1 + Math.sin(simTimeSec * 16) * 0.1 : 1;
             renderContinuousBeam(
@@ -1871,7 +1875,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
           pushOffset: number,
         ) => {
           const rig = ensureRig(slot, contender.stage1Form, contender.element);
-          if (rig.archetype === 'beam') {
+          if (rig.isWhirlBeam) {
             const beamPulse = 1.14 + Math.sin(simTimeSec * (rig.isWhirlBeam ? 17 : 12)) * 0.1;
             renderContinuousBeam(
               rig,
@@ -1997,7 +2001,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
             const dissolveVal = (1 - u) * 0.52 + rig.preset.dissolve;
             const alphaVal = Math.min(1, 0.38 + u * 0.85);
 
-            if (rig.archetype === 'beam') {
+            if (rig.isWhirlBeam) {
               // Authentic growing muzzle beam firing out of the counter's directional magic circle
               const muzzleTipX = ctrStartX + ctrDir * (0.85 + 2.25 * easeOutQuad(u));
               renderContinuousBeam(
@@ -2435,7 +2439,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
           const sc = isSurge ? 1.36 : 1.16;
           let wy = ARENA_3D_CAST_Y;
 
-          if (rig.archetype === 'beam') {
+          if (rig.isWhirlBeam) {
             // Winning beam stays anchored to its blazing launch portal and blasts straight through into the loser
             const beamPulse = rig.isWhirlBeam ? 1 + Math.sin(simTimeSec * 16) * 0.13 : 1;
             renderContinuousBeam(
@@ -2667,7 +2671,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
               // Elastic overshoot summon emerging forward from the directional magic circle (z = 0)!
               const overshoot = 1 + 1.75 * Math.pow(u - 1, 3) + 0.85 * Math.pow(u - 1, 2);
               const sc = Math.max(0.14, 1.04 * overshoot);
-              if (rig.archetype === 'beam') {
+              if (rig.isWhirlBeam) {
                 const muzzleTipX = fromX + dir * (0.85 + 2.15 * easeOutQuad(u));
                 renderContinuousBeam(
                   rig,
@@ -2869,7 +2873,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
 
             // Place back-anchored projectile rear so its LEADING FRONT TIP sits strictly at tipX!
             let bx = tipX - dir * rigWorldLen;
-            if (act.phase === 'launching' && rig.archetype !== 'beam') {
+            if (act.phase === 'launching' && !rig.isWhirlBeam) {
               // Emerge cleanly out of the launch portal at fromX without slipping behind it
               const emergedRear = fromX + (bx - fromX) * launchBlend;
               bx = dir > 0 ? Math.max(fromX, emergedRear) : Math.min(fromX, emergedRear);
@@ -2883,7 +2887,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
               sideFocusYBoost = Math.max(0, (by - ARENA_3D_CAST_Y) * 0.42);
             }
 
-            if (rig.archetype === 'beam') {
+            if (rig.isWhirlBeam) {
               // TRUE BEAM ANIMATION: tail stays anchored in the blazing magic portal at fromX while the lance head stretches to tipX!
               const beamRadScale = baseScale * (act.phase === 'resuming-impact' ? 1.18 : 1.06);
               renderContinuousBeam(
@@ -3045,7 +3049,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
             // Trailing 3D particles (spawn rate scales with timeScale so bullet-time trails drift cleanly without clumping!)
             const particleChance = 0.82 * Math.max(0.24, timeScale);
             if (Math.random() < particleChance) {
-              if (rig.archetype === 'beam') {
+              if (rig.isWhirlBeam) {
                 // Emit sparks both from the piercing lance tip AND streaming along the active beam shaft
                 const along = Math.random() < 0.55 ? 1.0 : Math.random();
                 const px = fromX + (tipX - fromX) * along;

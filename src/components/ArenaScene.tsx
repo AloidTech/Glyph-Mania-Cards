@@ -178,6 +178,7 @@ interface ArenaSceneProps {
   };
   winner: ArenaFighterState | null;
   isFullscreen: boolean;
+  nightMode?: boolean;
   onToggleFullscreen: () => void;
   onCounterCast: () => void;
   onTakeHit: () => void;
@@ -317,6 +318,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   nextTurnPrompt,
   winner,
   isFullscreen,
+  nightMode = false,
   onToggleFullscreen,
   onCounterCast,
   onTakeHit,
@@ -923,6 +925,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
           reactionSlowMo={effectiveReactionSlowMo}
           hideCharacters={hideCharacters}
           cameraMode={cameraMode}
+          nightMode={nightMode}
           p0HudRef={p0HudRef}
           p1HudRef={p1HudRef}
           onReadyChange={setThreeVfxReady}

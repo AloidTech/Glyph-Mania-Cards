@@ -402,7 +402,8 @@ export async function pullCloudAdminRecords(): Promise<{
           data.elementId === 'FIRE' ||
           data.elementId === 'WATER' ||
           data.elementId === 'EARTH' ||
-          data.elementId === 'AIR'
+          data.elementId === 'AIR' ||
+          data.elementId === 'LIGHTNING'
             ? data.elementId
             : 'AIR',
         baseHitDamage: typeof data.baseHitDamage === 'number' ? data.baseHitDamage : 18,

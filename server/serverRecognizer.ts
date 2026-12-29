@@ -27,7 +27,7 @@ import type {
 } from '../src/engine/types.ts';
 
 const ALLOWED_LABELS_BY_ROLE: Record<SigilRole, string[]> = {
-  effector: ['eff-fire', 'eff-water', 'eff-earth', 'eff-air'],
+  effector: ['eff-fire', 'eff-water', 'eff-earth', 'eff-air', 'eff-lighting'],
   form: ['aug-form-dash', 'aug-form-whirl', 'aug-form-condense', 'aug-form-compress'],
   position: ['aug-position'],
 };
@@ -43,6 +43,7 @@ const DEFAULT_CLASS_LABELS = [
   'aug-form-whirl',
   'aug-form-condense',
   'aug-form-compress',
+  'eff-lighting',
 ];
 
 const CANVAS_SIZE = 330;
@@ -704,7 +705,8 @@ class ServerGlyphRecognizer {
       }
 
       const modelJson = JSON.parse(modelRaw) as CnnModelJson;
-      const mlpJson = JSON.parse(mlpRaw) as MlpModelFile;
+      const mlpParsedRaw = JSON.parse(mlpRaw) as MlpModelFile & { mlpModel?: MlpModelFile };
+      const mlpJson = mlpParsedRaw.mlpModel ?? mlpParsedRaw;
       this.compiledModels = compilePureGlyphModels(
         modelJson,
         binBuffer,
@@ -713,7 +715,7 @@ class ServerGlyphRecognizer {
       );
       this.classLabels = this.compiledModels.classLabels;
       this.ready = true;
-      console.log('[ServerRecognizer] QuickDraw CNN + Condense v4 MLP ready (Pure FP32).');
+      console.log('[ServerRecognizer] QuickDraw CNN + 9 Core Sigils MLP ready (Pure FP32).');
     } catch (err) {
       console.error('[ServerRecognizer] Failed to load models:', err);
       this.ready = false;
