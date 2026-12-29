@@ -61,9 +61,35 @@ interface IsolatedRegion {
 }
 
 interface CutoutArtifact {
-  cutoutDataUrl: string;
-  tensorPreviewDataUrl: string;
+  cutoutDataUrl?: string;
+  tensorPreviewDataUrl?: string;
   tensor28: Float32Array;
+}
+
+const READBACK_MAX_DIM = 330;
+let sharedFloodStack = new Int32Array(0);
+let sharedCropCanvas: HTMLCanvasElement | null = null;
+let sharedDilatedCanvas: HTMLCanvasElement | null = null;
+let sharedMidCanvas: HTMLCanvasElement | null = null;
+let sharedSmallCanvas: HTMLCanvasElement | null = null;
+const stampStrokesCache = new Map<string, Stroke[]>();
+
+function getSharedFloodStack(minLen: number): Int32Array {
+  if (sharedFloodStack.length < minLen) {
+    sharedFloodStack = new Int32Array(minLen);
+  }
+  return sharedFloodStack;
+}
+
+function getScratchCanvas(
+  existing: HTMLCanvasElement | null,
+  w: number,
+  h: number,
+): HTMLCanvasElement {
+  const c = existing ?? document.createElement('canvas');
+  if (c.width !== w) c.width = w;
+  if (c.height !== h) c.height = h;
+  return c;
 }
 
 interface MlpWeightEntry {
@@ -216,9 +242,10 @@ function floodFillLabel(
   gapTolerancePx = 0,
 ): { labels: Int32Array; blobs: SegBlob[] } {
   const data = imgData.data;
-  const labels = new Int32Array(w * h);
+  const totalPx = w * h;
+  const labels = new Int32Array(totalPx);
   let nextLabel = 0;
-  const stack = new Int32Array(w * h);
+  const stack = getSharedFloodStack(totalPx);
 
   const x0 = bounds ? Math.max(0, Math.floor(bounds.minX)) : 0;
   const y0 = bounds ? Math.max(0, Math.floor(bounds.minY)) : 0;
@@ -410,6 +437,7 @@ function prepareCutoutAndTensor(
   imgData: ImageData,
   w: number,
   region: IsolatedRegion,
+  includePreviews = false,
 ): CutoutArtifact {
   const data = imgData.data;
   const { minX, minY, maxX, maxY } = region.box;
@@ -421,11 +449,10 @@ function prepareCutoutAndTensor(
   const ox = Math.floor((side - bw) / 2);
   const oy = Math.floor((side - bh) / 2);
 
-  // 1. Build crisp binary ink mask + square black-on-white cutout canvas
+  // 1. Build crisp binary ink mask + square black-on-white cutout canvas (reusing scratch canvas)
   const inkMask = new Uint8Array(side * side);
-  const cropCanvas = document.createElement('canvas');
-  cropCanvas.width = side;
-  cropCanvas.height = side;
+  sharedCropCanvas = getScratchCanvas(sharedCropCanvas, side, side);
+  const cropCanvas = sharedCropCanvas;
   const cropCtx = cropCanvas.getContext('2d')!;
   const cropImg = cropCtx.createImageData(side, side);
   cropImg.data.fill(255); // pure white background
@@ -454,7 +481,7 @@ function prepareCutoutAndTensor(
     }
   }
   cropCtx.putImageData(cropImg, 0, 0);
-  const cutoutDataUrl = cropCanvas.toDataURL('image/png');
+  const cutoutDataUrl = includePreviews ? cropCanvas.toDataURL('image/png') : undefined;
 
   // 2. Density-aware stroke preservation before 28x28 downsampling:
   //    Only dilate when strokes are genuinely thin relative to the cutout box (low ink fill ratio),
@@ -470,9 +497,8 @@ function prepareCutoutAndTensor(
 
   let sourceForDownsample: HTMLCanvasElement = cropCanvas;
   if (dilateRadius > 0) {
-    const dilatedCanvas = document.createElement('canvas');
-    dilatedCanvas.width = side;
-    dilatedCanvas.height = side;
+    sharedDilatedCanvas = getScratchCanvas(sharedDilatedCanvas, side, side);
+    const dilatedCanvas = sharedDilatedCanvas;
     const dctx = dilatedCanvas.getContext('2d')!;
     const dImg = dctx.createImageData(side, side);
     dImg.data.fill(255);
@@ -508,9 +534,8 @@ function prepareCutoutAndTensor(
   // 3. Progressive 2-step downsample (side -> 56 -> 28) for clean anti-aliased strokes
   let currentCanvas = sourceForDownsample;
   if (side > 56) {
-    const mid = document.createElement('canvas');
-    mid.width = 56;
-    mid.height = 56;
+    sharedMidCanvas = getScratchCanvas(sharedMidCanvas, 56, 56);
+    const mid = sharedMidCanvas;
     const mctx = mid.getContext('2d')!;
     mctx.fillStyle = '#ffffff';
     mctx.fillRect(0, 0, 56, 56);
@@ -520,9 +545,8 @@ function prepareCutoutAndTensor(
     currentCanvas = mid;
   }
 
-  const small = document.createElement('canvas');
-  small.width = 28;
-  small.height = 28;
+  sharedSmallCanvas = getScratchCanvas(sharedSmallCanvas, 28, 28);
+  const small = sharedSmallCanvas;
   const sctx = small.getContext('2d')!;
   sctx.fillStyle = '#ffffff';
   sctx.fillRect(0, 0, 28, 28);
@@ -541,20 +565,25 @@ function prepareCutoutAndTensor(
   }
 
   // Peak-contrast normalize so ink hits crisp 1.0 (matches QuickDraw stroke contrast)
-  const previewImg = sctx.createImageData(28, 28);
+  let tensorPreviewDataUrl: string | undefined;
+  const previewImg = includePreviews ? sctx.createImageData(28, 28) : null;
   for (let i = 0; i < 28 * 28; i++) {
     let v = maxVal > 0.05 ? Math.min(1, tensor28[i] / maxVal) : tensor28[i];
     if (v < 0.04) v = 0;
     tensor28[i] = v;
 
-    const shade = Math.round((1 - v) * 255);
-    previewImg.data[i * 4] = shade;
-    previewImg.data[i * 4 + 1] = shade;
-    previewImg.data[i * 4 + 2] = shade;
-    previewImg.data[i * 4 + 3] = 255;
+    if (previewImg) {
+      const shade = Math.round((1 - v) * 255);
+      previewImg.data[i * 4] = shade;
+      previewImg.data[i * 4 + 1] = shade;
+      previewImg.data[i * 4 + 2] = shade;
+      previewImg.data[i * 4 + 3] = 255;
+    }
   }
-  sctx.putImageData(previewImg, 0, 0);
-  const tensorPreviewDataUrl = small.toDataURL('image/png');
+  if (previewImg) {
+    sctx.putImageData(previewImg, 0, 0);
+    tensorPreviewDataUrl = small.toDataURL('image/png');
+  }
 
   return { cutoutDataUrl, tensorPreviewDataUrl, tensor28 };
 }
@@ -577,6 +606,7 @@ export class GlyphRecognizer {
 
   private initPromise: Promise<void> | null = null;
   private cachedMlpJson: MlpModelFile | null = null;
+  private readbackCanvas: HTMLCanvasElement | null = null;
 
   public getStatus(): { mode: RecognizerState['mode']; note: string } {
     return { mode: this.state.mode, note: this.state.note };
@@ -782,12 +812,16 @@ export class GlyphRecognizer {
    * Runs the proven v1 spatial segmentation pipeline on the canvas pixels,
    * extracts crisp un-smudged cutouts + 28x28 tensors, and classifies each slot.
    */
-  public async read(canvas: HTMLCanvasElement, strokes: Stroke[] = []): Promise<RawReading> {
+  public async read(
+    canvas: HTMLCanvasElement,
+    strokes: Stroke[] = [],
+    options?: { includePreviews?: boolean },
+  ): Promise<RawReading> {
     await this.init();
 
-    const w = canvas.width;
-    const h = canvas.height;
-    if (w === 0 || h === 0) {
+    const srcW = canvas.width;
+    const srcH = canvas.height;
+    if (srcW === 0 || srcH === 0) {
       return {
         source: this.state.mode === 'tfjs' ? 'tfjs' : 'geometric-fallback',
         sigils: {},
@@ -796,8 +830,15 @@ export class GlyphRecognizer {
       };
     }
 
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) {
+    // Copy/downsample into a dedicated willReadFrequently readback canvas (<=330px)
+    // so SpellCard's live display canvas stays GPU-accelerated and flood-fill avoids high-DPR blowup.
+    const maxSrcDim = Math.max(srcW, srcH);
+    const scaleDown = maxSrcDim > READBACK_MAX_DIM ? READBACK_MAX_DIM / maxSrcDim : 1;
+    const w = Math.max(1, Math.round(srcW * scaleDown));
+    const h = Math.max(1, Math.round(srcH * scaleDown));
+    this.readbackCanvas = getScratchCanvas(this.readbackCanvas, w, h);
+    const rctx = this.readbackCanvas.getContext('2d', { willReadFrequently: true });
+    if (!rctx) {
       return {
         source: this.state.mode === 'tfjs' ? 'tfjs' : 'geometric-fallback',
         sigils: {},
@@ -805,11 +846,16 @@ export class GlyphRecognizer {
         stray: [],
       };
     }
+    rctx.clearRect(0, 0, w, h);
+    rctx.imageSmoothingEnabled = true;
+    rctx.imageSmoothingQuality = 'high';
+    rctx.drawImage(canvas, 0, 0, w, h);
 
-    const imgData = ctx.getImageData(0, 0, w, h);
-    // Derive pixel scale from actual canvas dimensions so mobile zoom/DPR shifts stay accurate
+    const imgData = rctx.getImageData(0, 0, w, h);
+    // Derive pixel scale from readback dimensions so mobile zoom/DPR shifts stay accurate
     const dpr = Math.max(1, Math.min(w, h) / 330);
     const globalGapTolerance = 2 * dpr;
+    const includePreviews = Boolean(options?.includePreviews);
 
     // ── STAGE 1: Global flood fill & adaptive noise filtering (exact v1 math) ──
     const { labels, blobs: allBlobs } = floodFillLabel(
@@ -1247,7 +1293,7 @@ export class GlyphRecognizer {
     >) {
       const box = computeTightRegionBox(region);
 
-      const cutout = prepareCutoutAndTensor(imgData, w, region);
+      const cutout = prepareCutoutAndTensor(imgData, w, region, includePreviews);
       const prediction = await this.classifyRegion(
         slotKey,
         region,
@@ -1908,6 +1954,10 @@ export const CANONICAL_SIGIL_STROKES: Record<string, Array<Array<[number, number
  * (`condense`, `compress`) automatically rotate to face their slot's compass direction.
  */
 export function buildStampStrokes(slot: SlotKey, mlLabel: string): Stroke[] {
+  const cacheKey = `${slot}:${mlLabel}`;
+  const cached = stampStrokesCache.get(cacheKey);
+  if (cached) return cached;
+
   const box = SLOT_GUIDE_BOX[slot];
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2;
@@ -1965,13 +2015,15 @@ export function buildStampStrokes(slot: SlotKey, mlLabel: string): Stroke[] {
   const usableRy = Math.max(0.024, box.h * fillRatio - strokePad);
   const scale = Math.min(usableRx, usableRy) / halfSpan;
 
-  return rotatedStrokes.map((coords) => ({
+  const result: Stroke[] = rotatedStrokes.map((coords) => ({
     points: coords.map(([nx, ny]) => ({
       x: cx + (nx - midX) * scale,
       y: cy + (ny - midY) * scale,
     })),
     stampLabel: mlLabel,
   }));
+  stampStrokesCache.set(cacheKey, result);
+  return result;
 }
 
 export function elementIdToMlLabel(element: ElementId): string {

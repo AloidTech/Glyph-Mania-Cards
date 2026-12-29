@@ -416,16 +416,29 @@ export const HomePixelBackdrop: React.FC = () => {
 export const ArenaFallbackSkySvg: React.FC = () => {
   return (
     <svg className="w-full h-full" viewBox="0 0 900 220" preserveAspectRatio="xMidYMax slice">
-      {/* Stepped Azure Daylight Sky Bands */}
-      <rect x="0" y="0" width="900" height="44" fill="#6caee8" />
-      <rect x="0" y="44" width="900" height="44" fill="#84bff0" />
-      <rect x="0" y="88" width="900" height="44" fill="#a2d2f6" />
-      <rect x="0" y="132" width="900" height="44" fill="#bfe1fa" />
-      <rect x="0" y="176" width="900" height="44" fill="#d6ecfb" />
-
-      {/* Warm Sun Glow */}
-      <rect x="640" y="20" width="44" height="44" fill="#fef08a" opacity="0.32" />
-      <rect x="650" y="30" width="24" height="24" fill="#fffef5" opacity="0.88" />
+      <defs>
+        <linearGradient id="fallback-sky-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#5b9bd5" />
+          <stop offset="32%" stopColor="#7eb6e6" />
+          <stop offset="65%" stopColor="#b0d6f5" />
+          <stop offset="88%" stopColor="#dcebf7" />
+          <stop offset="100%" stopColor="#efe7da" />
+        </linearGradient>
+        <radialGradient id="fallback-sun-halo" cx="73.5%" cy="22%" r="36%">
+          <stop offset="0%" stopColor="#fffdf4" stopOpacity="1" />
+          <stop offset="14%" stopColor="#fff4d1" stopOpacity="0.88" />
+          <stop offset="34%" stopColor="#f9e2b3" stopOpacity="0.42" />
+          <stop offset="64%" stopColor="#d9e4ee" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="#a7cef0" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      {/* Harmonious Blended Sky Gradient */}
+      <rect x="0" y="0" width="900" height="220" fill="url(#fallback-sky-grad)" />
+      {/* Smooth Sun Atmospheric Scatter + Circular Sun Disc */}
+      <rect x="0" y="0" width="900" height="220" fill="url(#fallback-sun-halo)" />
+      <circle cx="662" cy="48" r="22" fill="#fff3c9" opacity="0.42" />
+      <circle cx="662" cy="48" r="14" fill="#fff8e1" opacity="0.88" />
+      <circle cx="662" cy="48" r="9.5" fill="#fffef7" />
 
       {/* Sculpted Multi-Tone Pixel Clouds */}
       <g>

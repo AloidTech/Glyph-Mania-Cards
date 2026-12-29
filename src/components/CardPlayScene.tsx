@@ -1229,7 +1229,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       if (rem <= 0) {
         window.clearInterval(intervalId);
       }
-    }, 40);
+    }, 200);
 
     return () => window.clearInterval(intervalId);
   }, [data?.id, data?.shattered, stage, useExternalLock, lockTotalSec]);
@@ -1246,7 +1246,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       const intervalId = window.setInterval(() => {
         const delta = Math.min(950, performance.now() - tickStart);
         setLocalRemainingMs(Math.max(0, baseMs - delta));
-      }, 40);
+      }, 200);
       return () => window.clearInterval(intervalId);
     }
   }, [data?.id, data?.shattered, useExternalLock, externalLockSecondsLeft, lockTotalSec, stage]);
@@ -1264,7 +1264,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       if (rem <= 0) {
         window.clearInterval(intervalId);
       }
-    }, 50);
+    }, 200);
 
     return () => window.clearInterval(intervalId);
   }, [data?.id, data?.shattered, stage, autoSkipTotalSec]);
@@ -1631,7 +1631,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             style={{ opacity: isUnlocked ? 0.55 : 0.85 }}
           >
             <div
-              className="h-full mx-auto transition-[width] duration-75 ease-linear"
+              className="h-full mx-auto transition-[width] duration-200 ease-linear"
               style={{
                 width: `${isUnlocked ? autoSkipProgressPct : timeProgressPct}%`,
                 background: isUnlocked

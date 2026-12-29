@@ -409,6 +409,7 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
 
   const activeRef = useRef(active);
   activeRef.current = active;
+  const wakeRenderLoopRef = useRef<(() => void) | null>(null);
   const fightersRef = useRef(fighters);
   fightersRef.current = fighters;
   const activePlayerRef = useRef(activePlayer);
@@ -1292,19 +1293,20 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       }
     };
 
+    let loopRunning = false;
+
     const tick = () => {
       if (disposed) return;
+
+      if (!activeRef.current) {
+        wasActive = false;
+        loopRunning = false;
+        return;
+      }
 
       const now = performance.now();
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
-
-      if (!activeRef.current) {
-        wasActive = false;
-        if (isSoftwareGl) rafId = window.setTimeout(tick, 140);
-        else rafId = requestAnimationFrame(tick);
-        return;
-      }
 
       elapsedSec += dt;
       hitStopFlash = Math.max(0, hitStopFlash - dt * 5.2);
@@ -3631,14 +3633,26 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       }
     };
 
-    if (isSoftwareGl) {
-      rafId = window.setTimeout(tick, 16);
-    } else {
-      rafId = requestAnimationFrame(tick);
+    const wakeLoop = () => {
+      if (disposed || loopRunning || !activeRef.current) return;
+      loopRunning = true;
+      lastTime = performance.now();
+      if (isSoftwareGl) {
+        rafId = window.setTimeout(tick, 16);
+      } else {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    wakeRenderLoopRef.current = wakeLoop;
+    if (activeRef.current) {
+      wakeLoop();
     }
 
     return () => {
       disposed = true;
+      loopRunning = false;
+      wakeRenderLoopRef.current = null;
       cancelAnimationFrame(rafId);
       window.clearTimeout(rafId);
       window.clearTimeout(fsSyncTimer);
@@ -3701,6 +3715,12 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       }
     };
   }, [p0HudRef, p1HudRef]);
+
+  useEffect(() => {
+    if (active) {
+      wakeRenderLoopRef.current?.();
+    }
+  }, [active]);
 
   return (
     <div

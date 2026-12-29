@@ -40,7 +40,7 @@ interface GeometricFractureCluster {
  * When `protectDrawingArea` is enabled, the central drawing canvas is masked so only faint,
  * edge-kissing hairlines touch its outer margin and strokes remain completely clear.
  */
-export const StabilityCrackOverlay: React.FC<StabilityCrackOverlayProps> = ({
+const StabilityCrackOverlayInner: React.FC<StabilityCrackOverlayProps> = ({
   stabilityPercent,
   variant,
   inverted = false,
@@ -459,3 +459,5 @@ export const StabilityCrackOverlay: React.FC<StabilityCrackOverlayProps> = ({
     </svg>
   );
 };
+
+export const StabilityCrackOverlay = React.memo(StabilityCrackOverlayInner);

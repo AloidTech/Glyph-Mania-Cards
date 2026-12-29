@@ -355,7 +355,7 @@ function createRoofTileTexture(
   return tex;
 }
 
-/** Procedural stepped retro pixel sky dome texture for Day, Crimson Cast, or Cobalt Cast atmospheres. */
+/** Procedural harmonious retro sky dome texture (sun & radial scatter are blended smoothly in skyMat shader). */
 function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTexture {
   const w = 256;
   const h = 128;
@@ -364,97 +364,65 @@ function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTe
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const bands: Array<[number, number, string]> =
-      theme === 'crimson'
-        ? [
-            [0, 22, '#541426'],
-            [22, 38, '#7c1e34'],
-            [38, 54, '#ad2e44'],
-            [54, 68, '#d45158'],
-            [68, 82, '#eb8372'],
-            [82, 128, '#f09c86'],
-          ]
-        : theme === 'cobalt'
-          ? [
-              [0, 22, '#111d47'],
-              [22, 38, '#1b3473'],
-              [38, 54, '#2751a1'],
-              [54, 68, '#4176c7'],
-              [68, 82, '#6fa3e0'],
-              [82, 128, '#87b8eb'],
-            ]
-          : [
-              [0, 22, '#6caee8'],
-              [22, 38, '#84bff0'],
-              [38, 54, '#a2d2f6'],
-              [54, 68, '#bfe1fa'],
-              [68, 82, '#d6ecfb'],
-              [82, 128, '#d6ebfa'],
-            ];
-
-    for (const [y0, y1, col] of bands) {
-      ctx.fillStyle = col;
-      ctx.fillRect(0, y0, w, y1 - y0);
-    }
-
-    // Crisp retro 2px dither stitches along every sky band boundary
-    const stitches: Array<[number, string]> = [
-      [21, bands[1][2]],
-      [37, bands[2][2]],
-      [53, bands[3][2]],
-      [67, bands[4][2]],
-    ];
-    for (const [sy, scol] of stitches) {
-      ctx.fillStyle = scol;
-      for (let x = 0; x < w; x += 4) {
-        ctx.fillRect(x, sy, 2, 2);
-        ctx.fillRect(x + 2, sy - 2, 2, 2);
-      }
-    }
-
-    // Celestial disc glow high in the back-right sky
-    const sunX = 182;
-    const sunY = 36;
+    // Rich continuous vertical atmospheric gradient tuned per theme
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
     if (theme === 'crimson') {
-      ctx.fillStyle = 'rgba(253, 186, 116, 0.32)';
-      ctx.fillRect(sunX - 22, sunY - 15, 44, 30);
-      ctx.fillStyle = 'rgba(254, 215, 170, 0.72)';
-      ctx.fillRect(sunX - 12, sunY - 8, 24, 16);
-      ctx.fillStyle = '#fff7ed';
-      ctx.fillRect(sunX - 5, sunY - 5, 10, 10);
+      grad.addColorStop(0.0, '#461524');
+      grad.addColorStop(0.22, '#6d2336');
+      grad.addColorStop(0.42, '#a33c4b');
+      grad.addColorStop(0.60, '#cf6a65');
+      grad.addColorStop(0.76, '#e5947d');
+      grad.addColorStop(1.0, '#eab097');
     } else if (theme === 'cobalt') {
-      ctx.fillStyle = 'rgba(147, 197, 253, 0.30)';
-      ctx.fillRect(sunX - 22, sunY - 15, 44, 30);
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
-      ctx.fillRect(sunX - 12, sunY - 8, 24, 16);
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(sunX - 5, sunY - 5, 10, 10);
+      grad.addColorStop(0.0, '#0f1c42');
+      grad.addColorStop(0.22, '#1b356e');
+      grad.addColorStop(0.42, '#2d579d');
+      grad.addColorStop(0.60, '#4f80c2');
+      grad.addColorStop(0.76, '#7ba4d9');
+      grad.addColorStop(1.0, '#9fc0e6');
     } else {
-      ctx.fillStyle = 'rgba(254, 240, 138, 0.34)';
-      ctx.fillRect(sunX - 20, sunY - 14, 40, 28);
-      ctx.fillStyle = 'rgba(255, 251, 235, 0.72)';
-      ctx.fillRect(sunX - 11, sunY - 8, 22, 16);
-      ctx.fillStyle = '#fffef5';
-      ctx.fillRect(sunX - 5, sunY - 5, 10, 10);
+      grad.addColorStop(0.0, '#5a97d1');
+      grad.addColorStop(0.24, '#79b2e2');
+      grad.addColorStop(0.44, '#9ec9ee');
+      grad.addColorStop(0.62, '#c1ddf4');
+      grad.addColorStop(0.78, '#dce9f3');
+      grad.addColorStop(1.0, '#e8e4da');
     }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
 
-    // High-altitude pixel cloud wisps (tinted so they remain legible in dramatic skies)
+    // Subtle soft atmospheric cloud wisps tinted natively from the sky palette
     ctx.fillStyle =
       theme === 'crimson'
-        ? 'rgba(255, 226, 210, 0.62)'
+        ? 'rgba(255, 224, 206, 0.34)'
         : theme === 'cobalt'
-          ? 'rgba(219, 234, 254, 0.58)'
-          : 'rgba(255, 255, 255, 0.75)';
-    const wisps: Array<[number, number, number]> = [
-      [18, 54, 36],
-      [26, 52, 20],
-      [92, 60, 44],
-      [104, 58, 18],
-      [204, 56, 34],
-      [212, 54, 16],
-      [142, 46, 26],
+          ? 'rgba(218, 236, 255, 0.30)'
+          : 'rgba(255, 252, 244, 0.42)';
+    const wisps: Array<[number, number, number, number]> = [
+      [14, 52, 42, 2],
+      [22, 50, 24, 2],
+      [88, 58, 52, 2],
+      [102, 56, 22, 2],
+      [198, 54, 42, 2],
+      [208, 52, 18, 2],
+      [138, 44, 30, 2],
     ];
-    for (const [wx, wy, ww] of wisps) {
+    for (const [wx, wy, ww, wh] of wisps) {
+      ctx.fillRect(wx, wy, ww, wh);
+    }
+
+    ctx.fillStyle =
+      theme === 'crimson'
+        ? 'rgba(244, 178, 152, 0.22)'
+        : theme === 'cobalt'
+          ? 'rgba(176, 208, 244, 0.20)'
+          : 'rgba(232, 238, 244, 0.28)';
+    const lowerWisps: Array<[number, number, number]> = [
+      [18, 54, 36],
+      [94, 60, 42],
+      [202, 56, 34],
+    ];
+    for (const [wx, wy, ww] of lowerWisps) {
       ctx.fillRect(wx, wy, ww, 2);
     }
   }
@@ -463,8 +431,8 @@ function createPixelSkyDomeTexture(theme: ArenaSkyTheme = 'day'): THREE.CanvasTe
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }
@@ -1162,16 +1130,17 @@ export function createArena3DStage(
     return t;
   };
 
-  // Bright azure daylight sky & distant horizon fog (smoothly transitions to Crimson/Cobalt on casts)
-  const bgColor = new THREE.Color('#d6ebfa');
-  const fogInstance = new THREE.Fog('#d6ebfa', 54, 132);
+  // Bright sky & distant horizon fog (harmonized seamlessly to blended sky horizons)
+  const bgColor = new THREE.Color('#dce8f0');
+  const fogInstance = new THREE.Fog('#dce8f0', 54, 132);
   scene.background = bgColor;
   scene.fog = fogInstance;
 
-  // Stepped Pixel Sky Dome with Smooth Day / Crimson / Cobalt Shader Crossfade
+  // Harmonious Sky Dome with Smooth Day / Crimson / Cobalt Crossfade + 3D Spherical Sun & Scatter
   const skyDayTex = trackTex(createPixelSkyDomeTexture('day'));
   const skyRedTex = trackTex(createPixelSkyDomeTexture('crimson'));
   const skyBlueTex = trackTex(createPixelSkyDomeTexture('cobalt'));
+  const skySunDir = new THREE.Vector3(0.42, 0.43, -0.79).normalize();
   const skyMat = trackMat(
     new THREE.ShaderMaterial({
       uniforms: {
@@ -1180,11 +1149,14 @@ export function createArena3DStage(
         tCobalt: { value: skyBlueTex },
         uRedMix: { value: 0.0 },
         uBlueMix: { value: 0.0 },
+        uSunDir: { value: skySunDir },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
+        varying vec3 vDir;
         void main() {
           vUv = uv;
+          vDir = normalize(position);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
@@ -1194,15 +1166,48 @@ export function createArena3DStage(
         uniform sampler2D tCobalt;
         uniform float uRedMix;
         uniform float uBlueMix;
+        uniform vec3 uSunDir;
         varying vec2 vUv;
+        varying vec3 vDir;
         void main() {
           vec3 colDay = texture2D(tDay, vUv).rgb;
           vec3 colRed = texture2D(tCrimson, vUv).rgb;
           vec3 colBlue = texture2D(tCobalt, vUv).rgb;
           float sumMix = clamp(uRedMix + uBlueMix, 0.0, 1.0);
           float dayW = max(0.0, 1.0 - sumMix);
-          vec3 blended = colDay * dayW + colRed * uRedMix + colBlue * uBlueMix;
-          gl_FragColor = vec4(blended, 1.0);
+          vec3 baseSky = colDay * dayW + colRed * uRedMix + colBlue * uBlueMix;
+
+          // Theme-harmonized sun core, atmospheric corona, and horizon haze
+          vec3 sunCore = vec3(1.0, 0.99, 0.94) * dayW
+            + vec3(1.0, 0.95, 0.88) * uRedMix
+            + vec3(0.95, 0.98, 1.0) * uBlueMix;
+          vec3 sunCorona = vec3(0.97, 0.89, 0.72) * dayW
+            + vec3(0.96, 0.67, 0.52) * uRedMix
+            + vec3(0.72, 0.86, 0.97) * uBlueMix;
+          vec3 sunHaze = vec3(0.89, 0.88, 0.83) * dayW
+            + vec3(0.91, 0.64, 0.56) * uRedMix
+            + vec3(0.55, 0.72, 0.90) * uBlueMix;
+
+          vec3 dir = normalize(vDir);
+          float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
+
+          // Broad atmospheric scatter melting the sun naturally into surrounding sky
+          float wideGlow = pow(sunDot, 5.0) * 0.36;
+          float midHalo = pow(sunDot, 28.0) * 0.48;
+          // Crisp circular inner glow & solar disc (zero equirectangular stretching)
+          float innerCorona = smoothstep(0.986, 0.9958, sunDot) * 0.62;
+          float sunDisc = smoothstep(0.9960, 0.9974, sunDot);
+          // Gentle directional warmth near the horizon under the sun
+          float horizonBand = pow(1.0 - clamp(abs(dir.y), 0.0, 1.0), 3.6);
+          float horizonSunWash = horizonBand * pow(sunDot, 2.2) * 0.28;
+
+          vec3 col = baseSky;
+          col = mix(col, sunHaze, clamp(horizonSunWash, 0.0, 0.42));
+          col = mix(col, sunCorona, clamp(wideGlow + midHalo, 0.0, 0.78));
+          col = mix(col, mix(sunCorona, sunCore, 0.65), innerCorona);
+          col = mix(col, sunCore, sunDisc);
+
+          gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -1212,7 +1217,7 @@ export function createArena3DStage(
       depthWrite: false,
     }),
   );
-  const skyDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(96, 24, 16)), skyMat);
+  const skyDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(96, 32, 20)), skyMat);
   skyDome.renderOrder = -10;
   group.add(skyDome);
 
@@ -2512,9 +2517,9 @@ export function createArena3DStage(
   const CLOUD_WRAP_SPAN = 92; // Wraps seamlessly from -46 to +46 beyond horizon edges
 
   // Pre-allocated atmospheric color palettes & scratch state (zero GC in tick loop!)
-  const PAL_BG_DAY = new THREE.Color('#d6ebfa');
-  const PAL_BG_RED = new THREE.Color('#eb9380');
-  const PAL_BG_BLUE = new THREE.Color('#80b0e6');
+  const PAL_BG_DAY = new THREE.Color('#dce8f0');
+  const PAL_BG_RED = new THREE.Color('#e8a892');
+  const PAL_BG_BLUE = new THREE.Color('#8cb2de');
 
   const PAL_HEMI_SKY_DAY = new THREE.Color('#c8e2ff');
   const PAL_HEMI_SKY_RED = new THREE.Color('#ffb5a7');

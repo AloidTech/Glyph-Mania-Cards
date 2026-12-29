@@ -83,7 +83,7 @@ function hasStampedLabelInSlot(strokes: Stroke[], slot: SlotKey, mlLabel: string
   return strokes.some((s) => s.stampLabel === mlLabel && strokeCenterInSlot(s, slot));
 }
 
-export const QuickStampBar: React.FC<QuickStampBarProps> = ({
+const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
   activePlayer = 0,
   assistMode = 'stamp',
   strokes,
@@ -518,3 +518,5 @@ export const QuickStampBar: React.FC<QuickStampBarProps> = ({
     </div>
   );
 };
+
+export const QuickStampBar = React.memo(QuickStampBarInner);

@@ -25,7 +25,7 @@ const EMISSION_LABELS: Record<ResolvedGlyph['emissionPattern'], string> = {
   DUAL_STAGE_CHAIN: 'Two-Stage Chain (Top → Bot)',
 };
 
-export const StabilityPreviewPanel: React.FC<StabilityPreviewPanelProps> = ({
+const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
   activePlayer = 0,
   glyph,
   castTimeSec = 30,
@@ -328,3 +328,5 @@ export const StabilityPreviewPanel: React.FC<StabilityPreviewPanelProps> = ({
     </section>
   );
 };
+
+export const StabilityPreviewPanel = React.memo(StabilityPreviewPanelInner);

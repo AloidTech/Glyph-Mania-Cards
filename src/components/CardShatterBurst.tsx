@@ -1,5 +1,6 @@
-import React, { useId } from 'react';
-import { PhenoPreviewCard, type PhenoFlashData } from './PhenoFlashOverlay';
+import React, { useId, useMemo } from 'react';
+import { ELEMENT_VISUALS } from '../engine/sigilRegistry';
+import { drawInvertedGlyphStrokes, PhenoPreviewCard, type PhenoFlashData } from './PhenoFlashOverlay';
 
 interface CardShatterBurstProps {
   data: PhenoFlashData;
@@ -387,6 +388,23 @@ export const CardShatterBurst: React.FC<CardShatterBurstProps> = ({ data, isStat
   const shardStrokeColor = isStatic ? '#111111' : '#ffffff';
   const shardGlowColor = isStatic ? 'rgba(192, 38, 211, 0.72)' : 'rgba(192, 132, 252, 0.85)';
 
+  // Render the drawn glyph ONCE to a reusable bitmap data URL instead of 12 duplicate 2x-DPR canvas draws
+  const glyphSnapshotUrl = useMemo(() => {
+    if (!data.strokes || data.strokes.length === 0 || typeof document === 'undefined') {
+      return null;
+    }
+    try {
+      const off = document.createElement('canvas');
+      off.width = 272;
+      off.height = 272;
+      const accentColor = data.isCounter ? '#f59e0b' : ELEMENT_VISUALS[data.element].primaryColor;
+      drawInvertedGlyphStrokes(off, data.strokes, accentColor, isStatic);
+      return off.toDataURL('image/png');
+    } catch {
+      return null;
+    }
+  }, [data.id, data.strokes, data.element, data.isCounter, isStatic]);
+
   return (
     <div className="pointer-events-none absolute inset-0 z-30 overflow-visible">
       {/* 1. Electric Violet / Crimson-White Radial Impact Aura behind the exploding shards (Image 2 glow) */}
@@ -426,6 +444,8 @@ export const CardShatterBurst: React.FC<CardShatterBurstProps> = ({ data, isStat
               <PhenoPreviewCard
                 data={data}
                 tabletopMode
+                lightweightClone
+                glyphSnapshotUrl={glyphSnapshotUrl}
                 showFooter={false}
                 showProgressBar={false}
               />

@@ -17,6 +17,16 @@
   --warn: #b45309;
   --red: #d62828;
   --blue: #1d4ed8;
+  /* Dark beige homepage theme tokens */
+  --be-bg: #14100c;
+  --be-surface: #2a2118;
+  --be-surface-hi: #3a2e22;
+  --be-border: #8b7257;
+  --be-border-hi: #c4aa88;
+  --be-ivory: #f3e8d6;
+  --be-muted: #cbb89d;
+  --be-gold: #f4d18b;
+  --be-gold-bright: #fff4d1;
 }
 
 * {
@@ -205,10 +215,10 @@ summary.expandable-summary::-webkit-details-marker {
 
 @keyframes mage-red-tint {
   0% { filter: drop-shadow(0 0 0 rgba(220, 38, 38, 0)); }
-  10% { filter: drop-shadow(0 0 16px rgba(220, 38, 38, 1)) brightness(1.18) saturate(2); }
-  28% { filter: drop-shadow(0 0 8px rgba(220, 38, 38, 0.7)) brightness(1.05) saturate(1.5); }
-  48% { filter: drop-shadow(0 0 15px rgba(220, 38, 38, 0.95)) brightness(1.14) saturate(1.85); }
-  72% { filter: drop-shadow(0 0 7px rgba(220, 38, 38, 0.55)); }
+  10% { filter: drop-shadow(0 0 6px rgba(220, 38, 38, 0.95)) brightness(1.18) saturate(1.9); }
+  28% { filter: drop-shadow(0 0 3px rgba(220, 38, 38, 0.65)) brightness(1.05) saturate(1.4); }
+  48% { filter: drop-shadow(0 0 6px rgba(220, 38, 38, 0.9)) brightness(1.14) saturate(1.75); }
+  72% { filter: drop-shadow(0 0 3px rgba(220, 38, 38, 0.5)); }
   100% { filter: drop-shadow(0 0 0 rgba(220, 38, 38, 0)); }
 }
 
@@ -671,8 +681,8 @@ summary.expandable-summary::-webkit-details-marker {
 }
 
 @keyframes mage-burn-tint {
-  0%, 100% { filter: drop-shadow(0 0 12px rgba(249, 115, 22, 0.9)) brightness(1.16) saturate(1.8); }
-  50% { filter: drop-shadow(0 0 18px rgba(220, 38, 38, 1)) brightness(1.24) saturate(2.1); }
+  0%, 100% { filter: drop-shadow(0 0 5px rgba(249, 115, 22, 0.85)) brightness(1.16) saturate(1.75); }
+  50% { filter: drop-shadow(0 0 7px rgba(220, 38, 38, 0.95)) brightness(1.22) saturate(2); }
 }
 
 .animate-mage-burn-flail {
@@ -693,8 +703,8 @@ summary.expandable-summary::-webkit-details-marker {
 }
 
 @keyframes mage-soaked-tint {
-  0%, 100% { filter: drop-shadow(0 0 10px rgba(37, 99, 235, 0.85)) saturate(1.45) brightness(0.98); }
-  50% { filter: drop-shadow(0 0 15px rgba(56, 189, 248, 0.95)) saturate(1.65) brightness(1.06); }
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(37, 99, 235, 0.8)) saturate(1.4) brightness(0.98); }
+  50% { filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.9)) saturate(1.6) brightness(1.06); }
 }
 
 .animate-mage-soaked-shiver {
@@ -1109,11 +1119,535 @@ summary.expandable-summary::-webkit-details-marker {
   animation: pair-energy-pulse 900ms ease-in-out infinite;
 }
 
+/* ── Dark Beige Homepage Interactive Desk Animations ───────────────────────── */
+
+@keyframes home-ember-float {
+  0% {
+    transform: translate3d(0, 6px, 0) scale(0.8);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  75% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(var(--ember-dx, 6px), -34px, 0) scale(0.35);
+    opacity: 0;
+  }
+}
+
+.animate-home-ember-float {
+  animation: home-ember-float var(--ember-dur, 3.6s) ease-out var(--ember-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes home-card-glow {
+  0%, 100% {
+    opacity: 0.62;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.03);
+  }
+}
+
+.animate-home-card-glow {
+  animation: home-card-glow 2.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes home-card-nudge {
+  0% { transform: translate3d(0, 0, 0) rotateY(var(--card-deg, 0deg)) rotate(0deg); }
+  20% { transform: translate3d(-6px, -2px, 0) rotateY(var(--card-deg, 0deg)) rotate(-3deg); }
+  45% { transform: translate3d(7px, -3px, 0) rotateY(var(--card-deg, 0deg)) rotate(3deg); }
+  70% { transform: translate3d(-4px, -1px, 0) rotateY(var(--card-deg, 0deg)) rotate(-1.5deg); }
+  100% { transform: translate3d(0, 0, 0) rotateY(var(--card-deg, 0deg)) rotate(0deg); }
+}
+
+.animate-home-card-nudge {
+  animation: home-card-nudge 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes home-label-bob {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+.animate-home-label-bob {
+  animation: home-label-bob 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes home-label-ignite {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.92;
+  }
+  35% {
+    transform: translate3d(0, -8px, 0) scale(1.16);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, -14px, 0) scale(1.22);
+    opacity: 1;
+  }
+}
+
+.animate-home-label-ignite {
+  animation: home-label-ignite 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  color: #fffaf0 !important;
+  text-shadow: 0 2px 0 #261b10 !important;
+  will-change: transform, opacity;
+}
+
+@keyframes home-bottom-label-ignite {
+  0% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+  40% {
+    transform: scale(1.14);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
+.animate-home-bottom-label-ignite {
+  animation: home-bottom-label-ignite 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  color: #fffaf0 !important;
+  text-shadow:
+    0 0 8px #fff6d6,
+    0 0 20px #f4d18b,
+    0 0 38px rgba(244, 198, 106, 0.95),
+    0 2px 0 #261b10 !important;
+  will-change: transform, opacity;
+}
+
+@keyframes home-book-outline-pulse {
+  0%, 100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.animate-home-book-outline {
+  animation: home-book-outline-pulse 2.6s ease-in-out infinite;
+  will-change: opacity;
+}
+
+@keyframes home-book-light-burst {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  45% {
+    opacity: 0.95;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 0.78;
+    transform: scale(1.24);
+  }
+}
+
+.animate-home-book-light-burst {
+  animation: home-book-light-burst 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes home-page-fan-1 {
+  0% { transform: rotateY(0deg); }
+  100% { transform: rotateY(-128deg); }
+}
+
+@keyframes home-page-fan-2 {
+  0% { transform: rotateY(0deg); }
+  100% { transform: rotateY(-78deg); }
+}
+
+/* ── Exact One-Point Tabletop Perspective Plane & Cards ─────────────────────── */
+
+.home-table-stage {
+  transform-style: preserve-3d;
+}
+
+.home-table-cards-plane {
+  transform-style: preserve-3d;
+  transform-origin: 50% 50%;
+}
+
+.home-perspective {
+  transform-style: preserve-3d;
+}
+
+.home-card-inner {
+  transform-style: preserve-3d;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.home-card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* Passive idle flip-up and settle-down animation (15s inactivity delay, 7s flat hold) */
+@keyframes home-card-passive-peek {
+  0% {
+    transform: translate3d(0, 0, 0) rotateY(0deg);
+  }
+  3.2% {
+    transform: translate3d(var(--peek-dx, 0px), -14px, 56px) rotateY(90deg);
+  }
+  6.2% {
+    transform: translate3d(var(--peek-dx, 0px), -6px, 26px) rotateY(180deg);
+  }
+  8.5% {
+    transform: translate3d(0, 0, 0) rotateY(180deg);
+  }
+  91.5% {
+    transform: translate3d(0, 0, 0) rotateY(180deg);
+  }
+  94.5% {
+    transform: translate3d(var(--peek-dx, 0px), -14px, 56px) rotateY(90deg);
+  }
+  97.5% {
+    transform: translate3d(0, -4px, 16px) rotateY(0deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotateY(0deg);
+  }
+}
+
+.animate-home-card-passive-peek {
+  animation: home-card-passive-peek 8200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes home-card-flip-to-front {
+  0% {
+    transform: translate3d(0, 0, 0) rotateY(0deg);
+  }
+  42% {
+    transform: translate3d(0, -14px, 56px) rotateY(108deg);
+  }
+  78% {
+    transform: translate3d(0, -3px, 14px) rotateY(180deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotateY(180deg);
+  }
+}
+
+@keyframes home-card-flip-to-back {
+  0% {
+    transform: translate3d(0, 0, 0) rotateY(180deg);
+  }
+  42% {
+    transform: translate3d(0, -14px, 56px) rotateY(72deg);
+  }
+  78% {
+    transform: translate3d(0, -3px, 14px) rotateY(0deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotateY(0deg);
+  }
+}
+
+.animate-home-card-flip-front {
+  animation: home-card-flip-to-front 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-home-card-flip-back {
+  animation: home-card-flip-to-back 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes home-passive-label-fade {
+  0% { opacity: 0; transform: translate3d(0, 5px, 0); }
+  5% { opacity: 0; transform: translate3d(0, 5px, 0); }
+  9% { opacity: 1; transform: translate3d(0, 0, 0); }
+  90% { opacity: 1; transform: translate3d(0, 0, 0); }
+  95% { opacity: 0; transform: translate3d(0, -4px, 0); }
+  100% { opacity: 0; transform: translate3d(0, -4px, 0); }
+}
+
+.animate-home-passive-label {
+  animation: home-passive-label-fade 8200ms ease-out forwards;
+}
+
+/* Exact angled grimoire book sitting on the right-back table edge */
+.home-book-stage {
+  perspective: 620px;
+}
+
+.home-book-3d {
+  transform-style: preserve-3d;
+  transform: rotateX(58deg) rotateZ(-22deg);
+  transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.home-book-3d-opening {
+  transform: rotateX(22deg) rotateZ(0deg) translate3d(-12px, -18px, 44px) scale(1.22);
+}
+
+.home-book-cover {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.home-book-cover-open {
+  transform: rotateY(-156deg);
+}
+
+.home-book-page-turn-1 {
+  transform-origin: left center;
+  animation: home-page-fan-1 560ms cubic-bezier(0.22, 1, 0.36, 1) 120ms forwards;
+}
+
+.home-book-page-turn-2 {
+  transform-origin: left center;
+  animation: home-page-fan-2 520ms cubic-bezier(0.22, 1, 0.36, 1) 200ms forwards;
+}
+
+@keyframes home-hint-fade {
+  0% { opacity: 0; transform: translate3d(0, 4px, 0); }
+  15% { opacity: 1; transform: translate3d(0, 0, 0); }
+  80% { opacity: 1; transform: translate3d(0, 0, 0); }
+  100% { opacity: 0; transform: translate3d(0, -4px, 0); }
+}
+
+.animate-home-hint-fade {
+  animation: home-hint-fade 1.9s ease-out forwards;
+}
+
+@keyframes home-firefly-drift-a {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(4px, -7px, 0) scale(1.1);
+  }
+  50% {
+    opacity: 0.6;
+    transform: translate3d(-3px, -11px, 0) scale(0.92);
+  }
+  75% {
+    opacity: 0.98;
+    transform: translate3d(-6px, -4px, 0) scale(1.06);
+  }
+  100% {
+    opacity: 0.35;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+}
+
+@keyframes home-firefly-drift-b {
+  0% {
+    opacity: 0.88;
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+  30% {
+    opacity: 0.28;
+    transform: translate3d(-5px, 6px, 0) scale(0.8);
+  }
+  62% {
+    opacity: 1;
+    transform: translate3d(5px, 2px, 0) scale(1.12);
+  }
+  85% {
+    opacity: 0.55;
+    transform: translate3d(2px, -5px, 0) scale(0.9);
+  }
+  100% {
+    opacity: 0.88;
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+}
+
+@keyframes home-candle-flicker {
+  0%, 100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  37% {
+    opacity: 0.82;
+    transform: scale(0.97);
+  }
+  56% {
+    opacity: 0.98;
+    transform: scale(1.03);
+  }
+  74% {
+    opacity: 0.86;
+    transform: scale(0.985);
+  }
+  89% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes home-candle-flame-dance {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  20% {
+    transform: translate3d(-0.6px, -1px, 0) scale(0.95, 1.07);
+  }
+  44% {
+    transform: translate3d(0.7px, 0.4px, 0) scale(1.05, 0.96);
+  }
+  68% {
+    transform: translate3d(-0.4px, -0.8px, 0) scale(0.98, 1.05);
+  }
+  86% {
+    transform: translate3d(0.5px, -0.4px, 0) scale(1.04, 1.02);
+  }
+}
+
+.animate-home-firefly {
+  animation: home-firefly-drift-a var(--ff-dur, 5.2s) ease-in-out var(--ff-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-home-firefly-alt {
+  animation: home-firefly-drift-b var(--ff-dur, 6.1s) ease-in-out var(--ff-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-home-candle-flicker {
+  animation: home-candle-flicker 2.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-home-candle-flame {
+  animation: home-candle-flame-dance 1.15s ease-in-out infinite;
+  transform-origin: 50% 85%;
+  will-change: transform;
+}
+
+@keyframes home-candle-tip-hop {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  28% {
+    transform: translateY(8px);
+  }
+  48% {
+    transform: translateY(0px);
+  }
+  72% {
+    transform: translateY(8px);
+  }
+  84% {
+    transform: translateY(0px);
+  }
+}
+
+.animate-home-flame-tip-hop {
+  animation: home-candle-tip-hop 1.1s steps(2, end) infinite;
+  will-change: transform;
+}
+
+/* ── v4 Layered Stage Architecture & Seal Button (HTML/CSS Reference) ──────── */
+
+.home-v4-shell {
+  touch-action: manipulation;
+  background-color: #0d0907;
+}
+
+.home-v4-stage {
+  position: relative;
+  width: min(100vw, calc(var(--app-h, 100dvh) * 941 / 1672));
+  aspect-ratio: 941 / 1672;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+@media (orientation: landscape) {
+  .home-v4-stage {
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+  }
+}
+
+.home-v4-fx {
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+.home-v4-ui {
+  pointer-events: none;
+}
+
+.home-v4-seal-btn {
+  border-radius: 50%;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+
+.home-v4-seal-btn:hover {
+  transform: scale(1.05);
+}
+
+.home-v4-seal-btn:active {
+  transform: scale(0.95);
+}
+
+.home-v4-seal-btn:focus-visible,
+.home-v4-focus:focus-visible {
+  outline: 3px solid #ffd9a0;
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .home-v4-seal-btn {
+    transition-duration: 1ms;
+  }
   .scene-pan {
     transition-duration: 1ms;
   }
   .animate-pixel-cloud-drift {
+    animation: none;
+  }
+  .home-card-inner,
+  .home-book-3d,
+  .home-book-cover {
+    transition-duration: 1ms;
+  }
+  .animate-home-ember-float,
+  .animate-home-card-glow,
+  .animate-home-label-bob,
+  .animate-home-book-outline,
+  .animate-home-firefly,
+  .animate-home-firefly-alt,
+  .animate-home-candle-flicker,
+  .animate-home-candle-flame,
+  .animate-home-flame-tip-hop,
+  .animate-home-card-passive-peek,
+  .animate-home-passive-label {
     animation: none;
   }
   .animate-card-shake,
@@ -1174,7 +1708,16 @@ summary.expandable-summary::-webkit-details-marker {
   .animate-shatter-core-flash,
   .animate-shatter-web-flash,
   .animate-shatter-debris,
-  .animate-shatter-banner-in {
+  .animate-shatter-banner-in,
+  .animate-home-card-nudge,
+  .animate-home-card-flip-front,
+  .animate-home-card-flip-back,
+  .animate-home-label-ignite,
+  .animate-home-bottom-label-ignite,
+  .animate-home-book-light-burst,
+  .animate-home-hint-fade,
+  .home-book-page-turn-1,
+  .home-book-page-turn-2 {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }

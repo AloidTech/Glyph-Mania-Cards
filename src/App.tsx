@@ -1049,7 +1049,7 @@ export default function App() {
     }
     const timer = window.setTimeout(() => {
       void runReadNow(strokes);
-    }, 180);
+    }, 300);
     return () => window.clearTimeout(timer);
   }, [strokes, runReadNow]);
 
@@ -2340,10 +2340,10 @@ export default function App() {
     const id = window.setInterval(() => {
       setTurnTimeLeftSec((prev) => {
         if (prev <= 0) return 0;
-        const next = Math.max(0, Math.round((prev - 0.1) * 10) / 10);
+        const next = Math.max(0, Math.round((prev - 1) * 10) / 10);
         return next;
       });
-    }, 100);
+    }, 1000);
     return () => window.clearInterval(id);
   }, [
     screen,
@@ -4257,6 +4257,7 @@ export default function App() {
           signedInUser={signedInUser}
           playerProfile={playerProfile}
           authBusy={authBusy}
+          overlayOpen={concordanceOpen || setupOpen}
           onChangeNickname={handleChangeNickname}
           onGoogleSignIn={() => void handleGoogleSignIn()}
           onGoogleSignOut={() => void handleGoogleSignOut()}
@@ -4563,9 +4564,10 @@ export default function App() {
               <div data-tutorial-target="cast-timer" className="w-full max-w-[316px] sm:max-w-[348px] mland:max-w-[244px]">
                 <HudTimerBar
                   pct={timerPct}
-                  label={tutorialActive ? 'FREE' : `${turnTimeLeftSec.toFixed(1)}s`}
+                  label={tutorialActive ? 'FREE' : `${Math.ceil(turnTimeLeftSec)}s`}
                   urgent={Boolean(stunNotice) || timerUrgent}
                   positive={tutorialActive}
+                  transitionDurationMs={1000}
                   className={stunNotice ? 'animate-stun-timer-hit' : ''}
                 >
                   {stunNotice && (

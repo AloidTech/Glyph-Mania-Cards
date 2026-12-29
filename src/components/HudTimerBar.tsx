@@ -14,6 +14,8 @@ export interface HudTimerBarProps {
   compact?: boolean;
   /** Optional extra classes for the outer dark beveled frame */
   className?: string;
+  /** Optional transition duration for smooth bar glide when ticked at lower frequency */
+  transitionDurationMs?: number;
   /** Optional extra content rendered inside the frame below the bar row (e.g. stun notice) */
   children?: React.ReactNode;
 }
@@ -25,13 +27,14 @@ export interface HudTimerBarProps {
  * - Recessed dark track with cool silver-grey fill + bright white leading cap block (turns red when urgent)
  * - Crisp bold white tabular countdown readout on the right.
  */
-export const HudTimerBar: React.FC<HudTimerBarProps> = ({
+const HudTimerBarInner: React.FC<HudTimerBarProps> = ({
   pct,
   label,
   urgent = false,
   positive = false,
   compact = false,
   className = '',
+  transitionDurationMs = 100,
   children,
 }) => {
   const clampedPct = Math.max(0, Math.min(100, pct));
@@ -72,10 +75,11 @@ export const HudTimerBar: React.FC<HudTimerBarProps> = ({
           } bg-[#0b0e14] border border-[#2a3040] overflow-hidden`}
         >
           <div
-            className="h-full flex justify-end transition-[width,background-color] duration-100 ease-linear"
+            className="h-full flex justify-end transition-[width,background-color] ease-linear"
             style={{
               width: `${clampedPct}%`,
               background: fillBg,
+              transitionDuration: `${transitionDurationMs}ms`,
             }}
           >
             {clampedPct > 2 && (
@@ -102,3 +106,5 @@ export const HudTimerBar: React.FC<HudTimerBarProps> = ({
     </div>
   );
 };
+
+export const HudTimerBar = React.memo(HudTimerBarInner);

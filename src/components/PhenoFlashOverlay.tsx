@@ -328,6 +328,10 @@ export interface PhenoPreviewCardProps {
   progressColor?: string;
   className?: string;
   style?: React.CSSProperties;
+  /** Skip heavy crack overlay SVGs and canvas redraws for cloned shatter shards. */
+  lightweightClone?: boolean;
+  /** Optional pre-rendered glyph data URL reused across shatter shards. */
+  glyphSnapshotUrl?: string | null;
   onPointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
   onPointerMove?: (e: React.PointerEvent<HTMLDivElement>) => void;
   onPointerUp?: (e: React.PointerEvent<HTMLDivElement>) => void;
@@ -348,6 +352,8 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
   progressColor = '#fde047',
   className = '',
   style,
+  lightweightClone = false,
+  glyphSnapshotUrl = null,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -358,6 +364,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
   const isWall = data.isWall || data.mode === 'STATIONARY';
 
   useEffect(() => {
+    if (lightweightClone && glyphSnapshotUrl) return;
     const canvas = glyphCanvasRef.current;
     if (!canvas) return;
     const accentColor = data.isCounter ? '#f59e0b' : ELEMENT_VISUALS[data.element].primaryColor;
@@ -368,7 +375,7 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
       canvas.height = side;
     }
     drawInvertedGlyphStrokes(canvas, data.strokes, accentColor, isWall);
-  }, [data.id, data.strokes, data.element, data.isCounter, isWall]);
+  }, [data.id, data.strokes, data.element, data.isCounter, isWall, lightweightClone, glyphSnapshotUrl]);
 
   const vis = ELEMENT_VISUALS[data.element];
   const hasStrokes = Boolean(data.strokes && data.strokes.length > 0);
@@ -432,12 +439,14 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
         />
       )}
 
-      {/* Progressive Stability Cracks (dark ink on white Stationary card, inverted on dark Projectile card) */}
-      <StabilityCrackOverlay
-        stabilityPercent={data.requiredStability}
-        variant="card"
-        inverted={!isWall}
-      />
+      {/* Progressive Stability Cracks (skip heavy masked SVGs inside 12 shatter shard clones) */}
+      {!lightweightClone && (
+        <StabilityCrackOverlay
+          stabilityPercent={data.requiredStability}
+          variant="card"
+          inverted={!isWall}
+        />
+      )}
 
       {/* Top colored pixel accent stripe (Elemental prism trim on White Static cards; Player hue on Projectile cards) */}
       {isWall ? (
@@ -621,11 +630,20 @@ export const PhenoPreviewCard: React.FC<PhenoPreviewCardProps> = ({
           </svg>
 
           {hasStrokes ? (
-            <canvas
-              ref={glyphCanvasRef}
-              aria-label="Drawn spell glyph preview"
-              className="relative z-10 h-full w-full block"
-            />
+            lightweightClone && glyphSnapshotUrl ? (
+              <img
+                src={glyphSnapshotUrl}
+                alt=""
+                aria-hidden="true"
+                className="relative z-10 h-full w-full block object-contain"
+              />
+            ) : (
+              <canvas
+                ref={glyphCanvasRef}
+                aria-label="Drawn spell glyph preview"
+                className="relative z-10 h-full w-full block"
+              />
+            )
           ) : (
             <div className="relative z-10 h-full w-full flex items-center justify-center">
               <ElementPixelIcon element={data.element} className="w-16 h-16 opacity-25" />

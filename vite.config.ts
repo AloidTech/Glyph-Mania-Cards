@@ -39,6 +39,41 @@ export default defineConfig(() => {
         '@': path.resolve(import.meta.dirname, '.'),
       },
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react-vendor',
+                test: /node_modules[/\\](?:react|react-dom|scheduler)[/\\]/,
+                priority: 40,
+              },
+              {
+                name: 'three-vendor',
+                test: /node_modules[/\\]three[/\\]/,
+                priority: 30,
+              },
+              {
+                name: 'pixi-vendor',
+                test: /node_modules[/\\]pixi\.js[/\\]/,
+                priority: 30,
+              },
+              {
+                name: 'tfjs-vendor',
+                test: /node_modules[/\\]@tensorflow[/\\]/,
+                priority: 30,
+              },
+              {
+                name: 'firebase-vendor',
+                test: /node_modules[/\\](?:firebase|@firebase)[/\\]/,
+                priority: 25,
+              },
+            ],
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

@@ -678,4 +678,42 @@ export const PausePixelIcon: React.FC<{ className?: string }> = ({
   </svg>
 );
 
+const HOME_CARD_DIAMOND_GRID: string[] = [
+  '................',
+  '.......##.......',
+  '......####......',
+  '.....##..##.....',
+  '....##.##.##....',
+  '...##.####.##...',
+  '..##.######.##..',
+  '.##.###..###.##.',
+  '.##.###..###.##.',
+  '..##.######.##..',
+  '...##.####.##...',
+  '....##.##.##....',
+  '.....##..##.....',
+  '......####......',
+  '.......##.......',
+  '................',
+];
+
+/** Crisp 16x16 shared pixel-art diamond emblem for all homepage tarot cards (inherits currentColor) */
+export const HomeCardPixelEmblem: React.FC<{
+  id?: 'local' | 'online' | 'tutorial';
+  className?: string;
+}> = ({ className = 'w-10 h-10' }) => (
+  <svg
+    viewBox="0 0 16 16"
+    aria-hidden="true"
+    className={className}
+    shapeRendering="crispEdges"
+    fill="currentColor"
+  >
+    {HOME_CARD_DIAMOND_GRID.map((row, y) =>
+      row.split('').map((ch, x) =>
+        ch === '#' ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" /> : null,
+      ),
+    )}
+  </svg>
+);
 

@@ -80,7 +80,7 @@ const ExpandToolsIcon: React.FC = () => (
  * Spaced-out icon drawing toolbar docked cleanly above the Spell Card drawing pad.
  * Provides Undo, Redo, mutually exclusive Draw and Eraser buttons, Clear, Guides, and Collapse/Expand.
  */
-export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
+const FloatingDrawToolbarInner: React.FC<FloatingDrawToolbarProps> = ({
   activePlayer = 0,
   minimized,
   disabled,
@@ -264,3 +264,5 @@ export const FloatingDrawToolbar: React.FC<FloatingDrawToolbarProps> = ({
     </div>
   );
 };
+
+export const FloatingDrawToolbar = React.memo(FloatingDrawToolbarInner);

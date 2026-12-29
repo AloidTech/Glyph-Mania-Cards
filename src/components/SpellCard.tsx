@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { buildStampStrokes } from '../engine/glyphRecognizer';
 import {
   ELEMENT_VISUALS,
@@ -202,7 +202,7 @@ const LEFT_HALF_CLIP =
 const RIGHT_HALF_CLIP =
   'polygon(52% 0%, 100% 0%, 100% 100%, 52% 100%, 47% 86%, 56% 70%, 44% 52%, 55% 34%, 46% 18%)';
 
-export const SpellCard: React.FC<SpellCardProps> = ({
+const SpellCardInner: React.FC<SpellCardProps> = ({
   activePlayer,
   strokes,
   reading,
@@ -236,12 +236,18 @@ export const SpellCard: React.FC<SpellCardProps> = ({
   const erasingRef = useRef(false);
   const eraseDraftRef = useRef<Stroke[] | null>(null);
   const eraseDidModifyRef = useRef(false);
+  const eraseDirtyRef = useRef(false);
   const lastErasePtRef = useRef<{ x: number; y: number } | null>(null);
   const strokesRef = useRef<Stroke[]>(strokes);
   strokesRef.current = strokes;
 
+  // Offscreen committed-ink layer so live pointermove only blits committed ink + draws active stroke
+  const committedCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const renderRafRef = useRef<number | null>(null);
+  const cachedRectRef = useRef<DOMRect | null>(null);
+  const eraserCursorElRef = useRef<HTMLDivElement | null>(null);
+
   const cardFrameRef = useRef<HTMLDivElement | null>(null);
-  const [eraserCursor, setEraserCursor] = useState<{ x: number; y: number } | null>(null);
   const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
   const [shuffleGhostMode, setShuffleGhostMode] = useState<MovementMode | null>(null);
   const [shuffleSeq, setShuffleSeq] = useState(0);
@@ -261,7 +267,7 @@ export const SpellCard: React.FC<SpellCardProps> = ({
   const isStationary = movementMode === 'STATIONARY';
   const elementVisual = glyph.element ? ELEMENT_VISUALS[glyph.element] : null;
   const crackMeta = getStabilityCrackMeta(glyph.stability.totalPercent);
-  const highlightedSet = new Set(highlightedSlots);
+  const highlightedSet = useMemo(() => new Set(highlightedSlots), [highlightedSlots]);
 
   const handleCardSwipeDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (disabled) return;
@@ -354,14 +360,7 @@ export const SpellCard: React.FC<SpellCardProps> = ({
     }
   }, [breaking, canvasRef]);
 
-  const drawCanvas = (list: Stroke[]) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const W = canvas.width;
-    const H = canvas.height;
+  const renderStrokeList = (ctx: CanvasRenderingContext2D, W: number, H: number, list: Stroke[]) => {
     ctx.clearRect(0, 0, W, H);
     ctx.lineWidth = Math.max(2, W * 0.0145);
     ctx.lineCap = 'round';
@@ -369,29 +368,130 @@ export const SpellCard: React.FC<SpellCardProps> = ({
     ctx.strokeStyle = INK;
     ctx.fillStyle = INK;
 
-    for (const stroke of list) {
-      const pts = stroke.points.map((q) => ({ x: q.x * W, y: q.y * H }));
-      if (pts.length === 0) continue;
-      if (pts.length === 1) {
+    for (let s = 0; s < list.length; s++) {
+      const pts = list[s].points;
+      const len = pts.length;
+      if (len === 0) continue;
+      if (len === 1) {
         ctx.beginPath();
-        ctx.arc(pts[0].x, pts[0].y, ctx.lineWidth / 2, 0, Math.PI * 2);
+        ctx.arc(pts[0].x * W, pts[0].y * H, ctx.lineWidth / 2, 0, Math.PI * 2);
         ctx.fill();
         continue;
       }
       ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length - 1; i++) {
-        ctx.quadraticCurveTo(
-          pts[i].x,
-          pts[i].y,
-          (pts[i].x + pts[i + 1].x) / 2,
-          (pts[i].y + pts[i + 1].y) / 2,
-        );
+      ctx.moveTo(pts[0].x * W, pts[0].y * H);
+      for (let i = 1; i < len - 1; i++) {
+        const px = pts[i].x * W;
+        const py = pts[i].y * H;
+        const nx = pts[i + 1].x * W;
+        const ny = pts[i + 1].y * H;
+        ctx.quadraticCurveTo(px, py, (px + nx) * 0.5, (py + ny) * 0.5);
       }
-      const last = pts[pts.length - 1];
-      ctx.lineTo(last.x, last.y);
+      const last = pts[len - 1];
+      ctx.lineTo(last.x * W, last.y * H);
       ctx.stroke();
     }
+  };
+
+  const renderSingleStroke = (ctx: CanvasRenderingContext2D, W: number, H: number, stroke: Stroke) => {
+    const pts = stroke.points;
+    const len = pts.length;
+    if (len === 0) return;
+    ctx.lineWidth = Math.max(2, W * 0.0145);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = INK;
+    ctx.fillStyle = INK;
+    if (len === 1) {
+      ctx.beginPath();
+      ctx.arc(pts[0].x * W, pts[0].y * H, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x * W, pts[0].y * H);
+    for (let i = 1; i < len - 1; i++) {
+      const px = pts[i].x * W;
+      const py = pts[i].y * H;
+      const nx = pts[i + 1].x * W;
+      const ny = pts[i + 1].y * H;
+      ctx.quadraticCurveTo(px, py, (px + nx) * 0.5, (py + ny) * 0.5);
+    }
+    const last = pts[len - 1];
+    ctx.lineTo(last.x * W, last.y * H);
+    ctx.stroke();
+  };
+
+  const ensureCommittedCanvas = (side: number): HTMLCanvasElement => {
+    let off = committedCanvasRef.current;
+    if (!off) {
+      off = document.createElement('canvas');
+      committedCanvasRef.current = off;
+    }
+    if (off.width !== side || off.height !== side) {
+      off.width = side;
+      off.height = side;
+    }
+    return off;
+  };
+
+  const redrawCommitted = (list: Stroke[]) => {
+    const canvas = canvasRef.current;
+    if (!canvas || canvas.width === 0 || canvas.height === 0) return;
+    const off = ensureCommittedCanvas(canvas.width);
+    const octx = off.getContext('2d');
+    if (octx) {
+      renderStrokeList(octx, off.width, off.height, list);
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(off, 0, 0);
+  };
+
+  const flushLiveFrame = () => {
+    renderRafRef.current = null;
+    const canvas = canvasRef.current;
+    if (!canvas || canvas.width === 0 || canvas.height === 0) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    if (erasingRef.current && eraseDirtyRef.current && eraseDraftRef.current) {
+      eraseDirtyRef.current = false;
+      redrawCommitted(eraseDraftRef.current);
+      return;
+    }
+
+    const active = activeStrokeRef.current;
+    if (active) {
+      const off = committedCanvasRef.current;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (off && off.width === canvas.width && off.height === canvas.height) {
+        ctx.drawImage(off, 0, 0);
+      }
+      renderSingleStroke(ctx, canvas.width, canvas.height, active);
+    }
+  };
+
+  const scheduleLiveFrame = () => {
+    if (renderRafRef.current !== null) return;
+    renderRafRef.current = window.requestAnimationFrame(flushLiveFrame);
+  };
+
+  const updateEraserCursorDom = (
+    pt: { x: number; y: number } | null,
+    rect?: DOMRect | null,
+  ) => {
+    const el = eraserCursorElRef.current;
+    if (!el) return;
+    if (!pt) {
+      el.style.opacity = '0';
+      return;
+    }
+    const r = rect ?? cachedRectRef.current ?? canvasRef.current?.getBoundingClientRect();
+    if (!r) return;
+    el.style.opacity = '1';
+    el.style.transform = `translate3d(${(pt.x * r.width).toFixed(1)}px, ${(pt.y * r.height).toFixed(1)}px, 0) translate(-50%, -50%)`;
   };
 
   useEffect(() => {
@@ -399,23 +499,31 @@ export const SpellCard: React.FC<SpellCardProps> = ({
     if (!canvas) return;
 
     const resize = () => {
+      cachedRectRef.current = null;
       // Use untransformed layout dimensions (clientWidth/Height) so 3D card shuffle/slam
       // CSS transforms never skew the backing canvas aspect ratio or degrade glyph recognition.
       const cssW = canvas.clientWidth || canvas.getBoundingClientRect().width;
       const cssH = canvas.clientHeight || canvas.getBoundingClientRect().height;
-      const dpr = window.devicePixelRatio || 1;
+      // Cap DPR at 2 to prevent oversized buffers on 3x phones while keeping crisp ink.
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
       const side = Math.max(1, Math.round(Math.min(cssW, cssH) * dpr));
       if (canvas.width !== side || canvas.height !== side) {
         canvas.width = side;
         canvas.height = side;
       }
-      drawCanvas(strokesRef.current);
+      redrawCommitted(strokesRef.current);
     };
 
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (renderRafRef.current !== null) {
+        window.cancelAnimationFrame(renderRafRef.current);
+        renderRafRef.current = null;
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -425,8 +533,13 @@ export const SpellCard: React.FC<SpellCardProps> = ({
     erasingRef.current = false;
     eraseDraftRef.current = null;
     eraseDidModifyRef.current = false;
+    eraseDirtyRef.current = false;
     lastErasePtRef.current = null;
-    drawCanvas(strokes);
+    if (renderRafRef.current !== null) {
+      window.cancelAnimationFrame(renderRafRef.current);
+      renderRafRef.current = null;
+    }
+    redrawCommitted(strokes);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [strokes]);
 
@@ -436,55 +549,61 @@ export const SpellCard: React.FC<SpellCardProps> = ({
     erasingRef.current = false;
     eraseDraftRef.current = null;
     eraseDidModifyRef.current = false;
+    eraseDirtyRef.current = false;
     lastErasePtRef.current = null;
     if (drawTool !== 'erase') {
-      setEraserCursor(null);
+      updateEraserCursorDom(null);
     }
-    drawCanvas(strokesRef.current);
+    redrawCommitted(strokesRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawTool]);
 
-  const toNorm = (clientX: number, clientY: number) => {
-    const canvas = canvasRef.current!;
-    const r = canvas.getBoundingClientRect();
+  const toNorm = (clientX: number, clientY: number, rect?: DOMRect | null) => {
+    const r = rect ?? canvasRef.current!.getBoundingClientRect();
     return {
       x: Math.max(0, Math.min(1, (clientX - r.left) / r.width)),
       y: Math.max(0, Math.min(1, (clientY - r.top) / r.height)),
     };
   };
 
-  const applyEraseSweep = (fromPt: { x: number; y: number }, toPt: { x: number; y: number }) => {
+  const applyEraseSweep = (fromPt: { x: number; y: number }, toPt: { x: number; y: number }): boolean => {
     const draft = eraseDraftRef.current;
-    if (!draft || draft.length === 0) return;
+    if (!draft || draft.length === 0) return false;
     let changed = false;
     const next: Stroke[] = [];
-    for (const st of draft) {
-      const res = erasePartialStroke(st, fromPt, toPt, ERASE_RADIUS);
+    for (let i = 0; i < draft.length; i++) {
+      const res = erasePartialStroke(draft[i], fromPt, toPt, ERASE_RADIUS);
       if (res.changed) changed = true;
-      for (const piece of res.strokes) {
-        next.push(piece);
+      for (let j = 0; j < res.strokes.length; j++) {
+        next.push(res.strokes[j]);
       }
     }
     if (changed) {
       eraseDraftRef.current = next;
       eraseDidModifyRef.current = true;
-      drawCanvas(next);
+      eraseDirtyRef.current = true;
     }
+    return changed;
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (disabled) return;
     onPadInteract();
     e.currentTarget.setPointerCapture(e.pointerId);
-    const pt = toNorm(e.clientX, e.clientY);
+    const rect = e.currentTarget.getBoundingClientRect();
+    cachedRectRef.current = rect;
+    const pt = toNorm(e.clientX, e.clientY, rect);
 
     if (drawTool === 'erase') {
       erasingRef.current = true;
       eraseDraftRef.current = [...strokesRef.current];
       eraseDidModifyRef.current = false;
+      eraseDirtyRef.current = false;
       lastErasePtRef.current = pt;
-      setEraserCursor(pt);
-      applyEraseSweep(pt, pt);
+      updateEraserCursorDom(pt, rect);
+      if (applyEraseSweep(pt, pt)) {
+        scheduleLiveFrame();
+      }
       return;
     }
 
@@ -495,51 +614,67 @@ export const SpellCard: React.FC<SpellCardProps> = ({
       endedAt: now,
     };
     activeStrokeRef.current = stroke;
-    const next = [...strokesRef.current, stroke];
-    drawCanvas(next);
+    scheduleLiveFrame();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (drawTool === 'erase' && !disabled) {
-      const pt = toNorm(e.clientX, e.clientY);
-      setEraserCursor(pt);
+      const rect = erasingRef.current
+        ? (cachedRectRef.current ?? e.currentTarget.getBoundingClientRect())
+        : e.currentTarget.getBoundingClientRect();
+      const pt = toNorm(e.clientX, e.clientY, rect);
+      updateEraserCursorDom(pt, rect);
       if (erasingRef.current) {
         const native = e.nativeEvent as PointerEvent;
         const events = native.getCoalescedEvents ? native.getCoalescedEvents() : [native];
         let prev = lastErasePtRef.current ?? pt;
-        for (const ev of events) {
-          const cur = toNorm(ev.clientX, ev.clientY);
-          applyEraseSweep(prev, cur);
+        let anyChanged = false;
+        for (let i = 0; i < events.length; i++) {
+          const ev = events[i];
+          const cur = toNorm(ev.clientX, ev.clientY, rect);
+          if (applyEraseSweep(prev, cur)) anyChanged = true;
           prev = cur;
         }
         lastErasePtRef.current = prev;
+        if (anyChanged) {
+          scheduleLiveFrame();
+        }
       }
       return;
     }
 
     const current = activeStrokeRef.current;
     if (!current) return;
+    const rect = cachedRectRef.current ?? e.currentTarget.getBoundingClientRect();
     const now = Date.now();
     const tDelta = Math.max(0, now - (current.startedAt ?? now));
     const native = e.nativeEvent as PointerEvent;
     const events = native.getCoalescedEvents ? native.getCoalescedEvents() : [native];
-    for (const ev of events) {
-      const p = toNorm(ev.clientX, ev.clientY);
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      const p = toNorm(ev.clientX, ev.clientY, rect);
       current.points.push({ x: p.x, y: p.y, t: tDelta });
     }
     current.endedAt = now;
-    drawCanvas([...strokesRef.current, current]);
+    scheduleLiveFrame();
   };
 
   const finishStroke = () => {
+    cachedRectRef.current = null;
+    if (renderRafRef.current !== null) {
+      window.cancelAnimationFrame(renderRafRef.current);
+      renderRafRef.current = null;
+    }
     if (erasingRef.current) {
       erasingRef.current = false;
       const modified = eraseDidModifyRef.current;
       const finalDraft = eraseDraftRef.current;
       eraseDraftRef.current = null;
       eraseDidModifyRef.current = false;
+      eraseDirtyRef.current = false;
       lastErasePtRef.current = null;
       if (modified && finalDraft) {
+        redrawCommitted(finalDraft);
         onStrokesChange([...finalDraft]);
       }
       return;
@@ -559,12 +694,14 @@ export const SpellCard: React.FC<SpellCardProps> = ({
       startedAt: current.startedAt ?? endedAt,
       endedAt,
     };
-    onStrokesChange([...strokesRef.current, immutableStroke]);
+    const nextStrokes = [...strokesRef.current, immutableStroke];
+    redrawCommitted(nextStrokes);
+    onStrokesChange(nextStrokes);
   };
 
   const handlePointerLeave = () => {
     if (!erasingRef.current) {
-      setEraserCursor(null);
+      updateEraserCursorDom(null);
     }
   };
 
@@ -1039,13 +1176,14 @@ export const SpellCard: React.FC<SpellCardProps> = ({
               }`}
             />
 
-            {drawTool === 'erase' && eraserCursor && !disabled && (
+            {drawTool === 'erase' && !disabled && (
               <div
+                ref={eraserCursorElRef}
                 aria-hidden="true"
-                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed border-[#d62828] bg-[#fef2f2]/45"
+                className="pointer-events-none absolute left-0 top-0 rounded-full border-2 border-dashed border-[#d62828] bg-[#fef2f2]/45 will-change-transform"
                 style={{
-                  left: `${eraserCursor.x * 100}%`,
-                  top: `${eraserCursor.y * 100}%`,
+                  transform: 'translate3d(-999px, -999px, 0) translate(-50%, -50%)',
+                  opacity: 0,
                   width: `${ERASE_RADIUS * 200}%`,
                   height: `${ERASE_RADIUS * 200}%`,
                 }}
@@ -1245,3 +1383,5 @@ export const SpellCard: React.FC<SpellCardProps> = ({
     </div>
   );
 };
+
+export const SpellCard = React.memo(SpellCardInner);

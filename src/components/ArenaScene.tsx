@@ -354,6 +354,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
   // Live refs for the 60fps side-scrolling camera controller (zero React re-renders)
   const activeRef = useRef(active);
   activeRef.current = active;
+  const wakeCameraLoopRef = useRef<(() => void) | null>(null);
   const activePlayerRef = useRef(activePlayer);
   activePlayerRef.current = activePlayer;
   const focusPlayerRef = useRef<0 | 1 | 'both' | null>(focusPlayer);
@@ -447,9 +448,17 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
 
   useEffect(() => {
     let rafId = 0;
+    let disposed = false;
     let lastTime = performance.now();
 
     const stepCamera = () => {
+      rafId = 0;
+      if (disposed) return;
+      if (!activeRef.current) {
+        wasActiveRef.current = false;
+        return;
+      }
+
       const now = performance.now();
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
@@ -644,9 +653,28 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
       rafId = requestAnimationFrame(stepCamera);
     };
 
-    rafId = requestAnimationFrame(stepCamera);
-    return () => cancelAnimationFrame(rafId);
+    const wakeLoop = () => {
+      if (disposed || rafId !== 0 || !activeRef.current) return;
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(stepCamera);
+    };
+
+    wakeCameraLoopRef.current = wakeLoop;
+    if (activeRef.current) {
+      wakeLoop();
+    }
+    return () => {
+      disposed = true;
+      wakeCameraLoopRef.current = null;
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+    };
   }, []);
+
+  useEffect(() => {
+    if (active) {
+      wakeCameraLoopRef.current?.();
+    }
+  }, [active]);
 
   useEffect(() => {
     const el = cameraLayerRef.current;

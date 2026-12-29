@@ -465,7 +465,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       if (seq === readSeqRef.current) {
         setReading(ingestReading(raw));
       }
-    }, 110);
+    }, 260);
     return () => window.clearTimeout(timer);
   }, [strokes, isMyDraw, recognizer]);
 
@@ -478,7 +478,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         strokes,
         movementMode,
       });
-    }, 380);
+    }, 550);
     return () => window.clearTimeout(timer);
   }, [strokes, movementMode, isMyDraw, socket]);
 
