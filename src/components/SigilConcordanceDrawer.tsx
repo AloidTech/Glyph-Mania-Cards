@@ -1299,7 +1299,7 @@ export const SigilConcordanceDrawer: React.FC<SigilConcordanceDrawerProps> = ({
                     <span className="font-px text-[11px] text-[#7c2d12]">100% Base × Form</span>
                   </div>
                   <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">
-                    <span className="text-[#5e4730]">Reaction Window</span>
+                    <span className="text-[#5e4730]">Counter Response Timer</span>
                     <span className="font-bold text-[#1f150d]">Counter-Cast or Take Hit</span>
                   </div>
                   <div className="px-3.5 py-2.5 flex items-center justify-between gap-4">

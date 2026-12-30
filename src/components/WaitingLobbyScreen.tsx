@@ -486,10 +486,10 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
               </div>
             </div>
 
-            {/* Cast Time */}
+            {/* Turn Spell Draw Time */}
             <div className="space-y-1.5">
               <div className="font-px text-[8px] text-[#5e4730]">
-                CAST TIMER ({getTimeBracketStunMultiplier(settings.castTimeSec)}× STUN)
+                TURN SPELL DRAW TIME ({getTimeBracketStunMultiplier(settings.castTimeSec)}× STUN)
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {([15, 20, 30, 45, 60] as const).map((sec) => (
@@ -510,18 +510,20 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
               </div>
             </div>
 
-            {/* Counter Time */}
+            {/* Counter Response Timer */}
             <div className="space-y-1.5">
-              <div className="font-px text-[8px] text-[#5e4730]">COUNTER DRAW TIME</div>
+              <div className="font-px text-[8px] text-[#5e4730]">
+                COUNTER RESPONSE TIMER <span className="font-sans text-[13px] font-normal">(decide)</span>
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {([5, 6, 7, 8, 9, 10] as const).map((sec) => (
                   <button
                     key={sec}
                     type="button"
                     disabled={!isHost}
-                    onClick={() => onUpdateSettings({ counterTimeSec: sec })}
+                    onClick={() => onUpdateSettings({ reactionWindowSec: sec })}
                     className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
-                      settings.counterTimeSec === sec
+                      settings.reactionWindowSec === sec
                         ? 'bg-[#201710] text-[#f4d18b]'
                         : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
                     }`}
@@ -532,18 +534,20 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
               </div>
             </div>
 
-            {/* Reaction Window */}
+            {/* Counter Spell Draw Time */}
             <div className="space-y-1.5">
-              <div className="font-px text-[8px] text-[#5e4730]">REACTION WINDOW</div>
-              <div className="flex gap-1.5">
-                {([10, 15, 20] as const).map((sec) => (
+              <div className="font-px text-[8px] text-[#5e4730]">
+                COUNTER SPELL DRAW TIME <span className="font-sans text-[13px] font-normal">(draw)</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {([6, 8, 10, 12, 15, 20] as const).map((sec) => (
                   <button
                     key={sec}
                     type="button"
                     disabled={!isHost}
-                    onClick={() => onUpdateSettings({ reactionWindowSec: sec })}
-                    className={`flex-1 font-px text-[8px] py-1.5 px-2 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
-                      settings.reactionWindowSec === sec
+                    onClick={() => onUpdateSettings({ counterTimeSec: sec })}
+                    className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
+                      settings.counterTimeSec === sec
                         ? 'bg-[#201710] text-[#f4d18b]'
                         : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
                     }`}

@@ -537,9 +537,9 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                         </span>
                       </div>
                       <div className="text-[17px] text-[#5e4730] tabular-nums mt-0.5">
-                        {room.maxHp} HP · {room.castTimeSec}s Cast (
+                        {room.maxHp} HP · {room.castTimeSec}s Draw (
                         {getTimeBracketStunMultiplier(room.castTimeSec)}× Stun) ·{' '}
-                        {room.counterTimeSec}s Counter
+                        {room.counterTimeSec}s Counter Draw
                         {room.activeMatchCount > 0 && (
                           <span className="text-[#7c2d12] font-bold">
                             {' '}

@@ -361,23 +361,24 @@ function normalizeSettings(
     next.castTimeSec = patch.castTimeSec;
   }
   if (
-    patch.counterTimeSec === 5 ||
     patch.counterTimeSec === 6 ||
-    patch.counterTimeSec === 7 ||
     patch.counterTimeSec === 8 ||
-    patch.counterTimeSec === 9 ||
-    patch.counterTimeSec === 10
+    patch.counterTimeSec === 10 ||
+    patch.counterTimeSec === 12 ||
+    patch.counterTimeSec === 15 ||
+    patch.counterTimeSec === 20
   ) {
     next.counterTimeSec = patch.counterTimeSec;
   }
   if (
-    patch.reactionWindowSec === 10 ||
-    patch.reactionWindowSec === 15 ||
-    patch.reactionWindowSec === 20
+    patch.reactionWindowSec === 5 ||
+    patch.reactionWindowSec === 6 ||
+    patch.reactionWindowSec === 7 ||
+    patch.reactionWindowSec === 8 ||
+    patch.reactionWindowSec === 9 ||
+    patch.reactionWindowSec === 10
   ) {
     next.reactionWindowSec = patch.reactionWindowSec;
-  } else if ((patch.reactionWindowSec as number | undefined) === 5) {
-    next.reactionWindowSec = 10;
   }
   if (
     patch.stampMode === 'stamp' ||
@@ -2021,7 +2022,7 @@ export class MultiplayerRoomManager {
       match.playbackHoldUntil = 0;
       if (msg.choice === 'counter') {
         match.eventSeq += 1;
-        const totalMs = Math.max(5_000, match.settings.counterTimeSec * 1000);
+        const totalMs = Math.max(6_000, match.settings.counterTimeSec * 1000);
         match.phase = 'counter-draw';
         match.drawingSeat = mySeat;
         match.reactingSeat = null;

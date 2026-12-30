@@ -25,9 +25,9 @@ export interface MatchSettings {
 
 export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
   castTimeSec: 30,
-  counterTimeSec: 5,
+  counterTimeSec: 10,
   startingHp: 100,
-  defendWindowSec: 10,
+  defendWindowSec: 5,
   stampMode: 'stamp',
   arenaTimeOfDay: 'random',
   p1Name: 'Player 1',
@@ -35,9 +35,9 @@ export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
 };
 
 const CAST_TIME_OPTIONS = [15, 20, 30, 45, 60];
-const COUNTER_TIME_OPTIONS = [5, 6, 7, 8, 9, 10];
+const COUNTER_TIME_OPTIONS = [6, 8, 10, 12, 15, 20];
 const HP_OPTIONS = [60, 100, 150];
-const DEFEND_OPTIONS = [10, 15, 20];
+const DEFEND_OPTIONS = [5, 6, 7, 8, 9, 10];
 const STAMP_MODE_OPTIONS: Array<{ value: StampAssistMode; label: string; sub: string }> = [
   { value: 'stamp', label: 'Stamp Ink', sub: 'Draws onto pad' },
   { value: 'preview', label: 'Draw Guide', sub: 'Faint trace preview' },
@@ -140,7 +140,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
             <p className="text-[15px] sm:text-[17px] text-[#cbb89d] mt-0.5 leading-snug">
               {step === 0
                 ? 'Name both wizards entering the arena.'
-                : 'Configure timers, health, and reaction window.'}
+                : 'Configure timers, health, and counter response.'}
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -230,12 +230,12 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 step === 1 ? 'pt-4 sm:pt-5 pb-3 h-auto' : 'h-0 overflow-hidden py-0'
               }`}
             >
-              {/* Turn Cast Timer Setting */}
+              {/* Turn Spell Draw Timer Setting */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2 font-px text-[9px] text-[#1f150d]">
                     <DurationPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
-                    <span>Cast Time per Turn</span>
+                    <span>Turn Spell Draw Time</span>
                   </span>
                   <span className="text-[17px] text-[#5e4730] tabular-nums whitespace-nowrap">
                     {castTimeSec}s ·{' '}
@@ -274,15 +274,48 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 </div>
               </div>
 
-              {/* Counter Cast Draw Time Setting */}
+              {/* Counter Response Timer (Time to tap Counter or Take Hit) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2 font-px text-[9px] text-[#1f150d]">
                     <DurationPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
-                    <span>Counter Draw Time</span>
+                    <span>Counter Response Timer</span>
                   </span>
-                  <span className="text-[18px] text-[#5e4730] tabular-nums">
-                    {counterTimeSec}s to counter
+                  <span className="text-[17px] text-[#5e4730] tabular-nums whitespace-nowrap">
+                    {defendWindowSec}s to accept
+                  </span>
+                </div>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {DEFEND_OPTIONS.map((sec) => {
+                    const active = defendWindowSec === sec;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        disabled={step !== 1}
+                        onClick={() => setDefendWindowSec(sec)}
+                        className={`font-px text-[8px] sm:text-[9px] py-2 border-[3px] tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'
+                            : 'bg-[#fbf4e4] text-[#1f150d] border-[#4f3a26] hover:bg-[#e7d4b0]'
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Counter Spell Draw Time Setting */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 font-px text-[9px] text-[#1f150d]">
+                    <DurationPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
+                    <span>Counter Spell Draw Time</span>
+                  </span>
+                  <span className="text-[17px] text-[#5e4730] tabular-nums whitespace-nowrap">
+                    {counterTimeSec}s to draw
                   </span>
                 </div>
                 <div className="grid grid-cols-6 gap-1.5">
@@ -307,60 +340,31 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 </div>
               </div>
 
-              {/* Starting HP & Reaction Window */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="space-y-1.5">
-                  <span className="flex items-center gap-2 min-h-[18px] font-px text-[8.5px] text-[#1f150d]">
-                    <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
-                    <span>Starting Health</span>
-                  </span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {HP_OPTIONS.map((hp) => {
-                      const active = startingHp === hp;
-                      return (
-                        <button
-                          key={hp}
-                          type="button"
-                          disabled={step !== 1}
-                          onClick={() => setStartingHp(hp)}
-                          className={`font-px text-[8.5px] py-2 border-[3px] tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'
-                              : 'bg-[#fbf4e4] text-[#1f150d] border-[#4f3a26] hover:bg-[#e7d4b0]'
-                          }`}
-                        >
-                          {hp}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="flex items-center gap-2 min-h-[18px] font-px text-[8.5px] text-[#1f150d]">
-                    <DurationPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
-                    <span>Reaction Window</span>
-                  </span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {DEFEND_OPTIONS.map((sec) => {
-                      const active = defendWindowSec === sec;
-                      return (
-                        <button
-                          key={sec}
-                          type="button"
-                          disabled={step !== 1}
-                          onClick={() => setDefendWindowSec(sec)}
-                          className={`font-px text-[8.5px] py-2 border-[3px] tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'
-                              : 'bg-[#fbf4e4] text-[#1f150d] border-[#4f3a26] hover:bg-[#e7d4b0]'
-                          }`}
-                        >
-                          {sec}s
-                        </button>
-                      );
-                    })}
-                  </div>
+              {/* Starting Health */}
+              <div className="space-y-1.5">
+                <span className="flex items-center gap-2 min-h-[18px] font-px text-[8.5px] text-[#1f150d]">
+                  <ShieldAnchorPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
+                  <span>Starting Health</span>
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {HP_OPTIONS.map((hp) => {
+                    const active = startingHp === hp;
+                    return (
+                      <button
+                        key={hp}
+                        type="button"
+                        disabled={step !== 1}
+                        onClick={() => setStartingHp(hp)}
+                        className={`font-px text-[8.5px] py-2 border-[3px] tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'
+                            : 'bg-[#fbf4e4] text-[#1f150d] border-[#4f3a26] hover:bg-[#e7d4b0]'
+                        }`}
+                      >
+                        {hp} HP
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

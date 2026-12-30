@@ -77,7 +77,7 @@ export const ChallengePopupModal: React.FC<ChallengePopupModalProps> = ({
           </div>
 
           <div className="border-2 border-[#8b7257] bg-[#fbf4e4] px-3 py-2 text-center text-[16px] text-[#1f150d] tabular-nums">
-            {settings.maxHp} HP · {settings.castTimeSec}s Cast · {settings.counterTimeSec}s Counter
+            {settings.maxHp} HP · {settings.castTimeSec}s Draw · {settings.reactionWindowSec}s Response · {settings.counterTimeSec}s Counter Draw
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
