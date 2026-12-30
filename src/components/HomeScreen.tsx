@@ -1405,7 +1405,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             <div className="mt-2.5 pt-2 border-t border-[#6b5640]/55 text-center text-[13px] text-[#cbb89d] tabular-nums">
-              {matchSettings.castTimeSec}s Cast · {matchSettings.startingHp} HP
+              {matchSettings.castTimeSec}s Cast Time · {matchSettings.startingHp} HP
             </div>
           </div>
         )}
@@ -2054,7 +2054,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               className="mt-1 mland:mt-0.5 text-[13.5px] sm:text-[16.5px] mland:text-[12px] tracking-wide text-[#e5d4b7] tabular-nums"
               style={{ textShadow: '0 2px 6px rgba(10, 7, 4, 0.95)' }}
             >
-              2-Player Spell Duel · {matchSettings.castTimeSec}s Cast · {matchSettings.startingHp} HP
+              2-Player Spell Duel · {matchSettings.castTimeSec}s Cast Time · {matchSettings.startingHp} HP
             </p>
           </div>
 

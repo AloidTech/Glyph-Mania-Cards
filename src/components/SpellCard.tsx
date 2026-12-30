@@ -1150,18 +1150,27 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
 
               {highlightedSlots.map((slot) => {
                 const seg = reading?.sigils[slot];
-                const box = seg ? seg.box : SLOT_GUIDE_BOX[slot];
-                const pad = seg ? 0.45 : 0.8;
-                const x = Math.max(0.5, box.x * 100 - pad);
-                const y = Math.max(0.5, box.y * 100 - pad);
-                const w = Math.min(99 - x, box.w * 100 + pad * 2);
-                const h = Math.min(99 - y, box.h * 100 + pad * 2);
                 const previewMlLabel = slotPreviews?.[slot];
-                const slotSatisfied = Boolean(seg && !seg.weak && seg.role === SLOT_ROLE[slot]);
+                const isEffectorPreview = slot === 'C' && Boolean(previewMlLabel);
+                const slotSatisfied = Boolean(
+                  seg &&
+                    !seg.weak &&
+                    seg.role === SLOT_ROLE[slot] &&
+                    (!isEffectorPreview || seg.mlLabel === previewMlLabel),
+                );
                 const previewStrokes =
                   previewMlLabel && !slotSatisfied
                     ? buildStampStrokes(slot, previewMlLabel)
                     : null;
+                const box = previewStrokes ? SLOT_GUIDE_BOX[slot] : seg ? seg.box : SLOT_GUIDE_BOX[slot];
+                const pad = !previewStrokes && seg ? 0.45 : 0.8;
+                const x = Math.max(0.5, box.x * 100 - pad);
+                const y = Math.max(0.5, box.y * 100 - pad);
+                const w = Math.min(99 - x, box.w * 100 + pad * 2);
+                const h = Math.min(99 - y, box.h * 100 + pad * 2);
+                const previewScale = isEffectorPreview ? 1.38 : 1;
+                const previewCenterX = (SLOT_GUIDE_BOX[slot].x + SLOT_GUIDE_BOX[slot].w / 2) * 100;
+                const previewCenterY = (SLOT_GUIDE_BOX[slot].y + SLOT_GUIDE_BOX[slot].h / 2) * 100;
 
                 return (
                   <g key={`hl-${slot}`}>
@@ -1174,7 +1183,7 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
                         fill="rgba(214, 40, 40, 0.14)"
                         stroke="#d62828"
                         strokeWidth="3.5"
-                        strokeDasharray={seg ? undefined : '4 2'}
+                        strokeDasharray={seg && !previewStrokes ? undefined : '4 2'}
                         vectorEffect="non-scaling-stroke"
                       />
                       <rect
@@ -1196,14 +1205,15 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
                     </g>
 
                     {previewStrokes && (
-                      <g opacity={seg ? 0.18 : 0.36}>
+                      <g opacity={seg ? (isEffectorPreview ? 0.34 : 0.18) : isEffectorPreview ? 0.48 : 0.36}>
                         {previewStrokes.map((st, sIdx) => {
                           if (st.points.length < 2) return null;
                           const d = st.points
-                            .map(
-                              (pt, pIdx) =>
-                                `${pIdx === 0 ? 'M' : 'L'} ${(pt.x * 100).toFixed(2)} ${(pt.y * 100).toFixed(2)}`,
-                            )
+                            .map((pt, pIdx) => {
+                              const px = previewCenterX + (pt.x * 100 - previewCenterX) * previewScale;
+                              const py = previewCenterY + (pt.y * 100 - previewCenterY) * previewScale;
+                              return `${pIdx === 0 ? 'M' : 'L'} ${px.toFixed(2)} ${py.toFixed(2)}`;
+                            })
                             .join(' ');
                           return (
                             <path
@@ -1211,7 +1221,7 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
                               d={d}
                               fill="none"
                               stroke="#991b1b"
-                              strokeWidth="2.1"
+                              strokeWidth={isEffectorPreview ? '2.35' : '2.1'}
                               strokeLinecap="round"
                               strokeLinejoin="round"
                             />

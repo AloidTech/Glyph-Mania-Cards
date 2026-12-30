@@ -486,75 +486,92 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
               </div>
             </div>
 
-            {/* Turn Spell Draw Time */}
+            {/* Cast Time */}
             <div className="space-y-1.5">
               <div className="font-px text-[8px] text-[#5e4730]">
-                TURN SPELL DRAW TIME ({getTimeBracketStunMultiplier(settings.castTimeSec)}× STUN)
+                CAST TIME ({getTimeBracketStunMultiplier(settings.castTimeSec)}× STUN)
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {([15, 20, 30, 45, 60] as const).map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    disabled={!isHost}
-                    onClick={() => onUpdateSettings({ castTimeSec: sec })}
-                    className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
-                      settings.castTimeSec === sec
-                        ? 'bg-[#14100c] text-[#f3e8d6]'
-                        : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
-                    }`}
-                  >
-                    {sec}s
-                  </button>
-                ))}
+                {([15, 20, 30, 45, 60] as const).map((sec) => {
+                  const activeCast = ([15, 20, 30, 45, 60] as readonly number[]).includes(
+                    settings.castTimeSec,
+                  )
+                    ? settings.castTimeSec
+                    : 30;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => onUpdateSettings({ castTimeSec: sec })}
+                      className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
+                        activeCast === sec
+                          ? 'bg-[#14100c] text-[#f3e8d6]'
+                          : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Counter Response Timer */}
+            {/* Counter Response Time */}
             <div className="space-y-1.5">
-              <div className="font-px text-[8px] text-[#5e4730]">
-                COUNTER RESPONSE TIMER <span className="font-sans text-[13px] font-normal">(decide)</span>
-              </div>
+              <div className="font-px text-[8px] text-[#5e4730]">COUNTER RESPONSE TIME</div>
               <div className="flex flex-wrap gap-1.5">
-                {([5, 6, 7, 8, 9, 10] as const).map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    disabled={!isHost}
-                    onClick={() => onUpdateSettings({ reactionWindowSec: sec })}
-                    className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
-                      settings.reactionWindowSec === sec
-                        ? 'bg-[#201710] text-[#f4d18b]'
-                        : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
-                    }`}
-                  >
-                    {sec}s
-                  </button>
-                ))}
+                {([5, 6, 7, 8, 9, 10] as const).map((sec) => {
+                  const activeResponse = ([5, 6, 7, 8, 9, 10] as readonly number[]).includes(
+                    settings.reactionWindowSec,
+                  )
+                    ? settings.reactionWindowSec
+                    : 5;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => onUpdateSettings({ reactionWindowSec: sec })}
+                      className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
+                        activeResponse === sec
+                          ? 'bg-[#201710] text-[#f4d18b]'
+                          : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Counter Spell Draw Time */}
+            {/* Counter Draw Time */}
             <div className="space-y-1.5">
-              <div className="font-px text-[8px] text-[#5e4730]">
-                COUNTER SPELL DRAW TIME <span className="font-sans text-[13px] font-normal">(draw)</span>
-              </div>
+              <div className="font-px text-[8px] text-[#5e4730]">COUNTER DRAW TIME</div>
               <div className="flex flex-wrap gap-1.5">
-                {([6, 8, 10, 12, 15, 20] as const).map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    disabled={!isHost}
-                    onClick={() => onUpdateSettings({ counterTimeSec: sec })}
-                    className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
-                      settings.counterTimeSec === sec
-                        ? 'bg-[#201710] text-[#f4d18b]'
-                        : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
-                    }`}
-                  >
-                    {sec}s
-                  </button>
-                ))}
+                {([6, 8, 10, 12, 15, 20] as const).map((sec) => {
+                  const activeCounter = ([6, 8, 10, 12, 15, 20] as readonly number[]).includes(
+                    settings.counterTimeSec,
+                  )
+                    ? settings.counterTimeSec
+                    : 15;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => onUpdateSettings({ counterTimeSec: sec })}
+                      className={`font-px text-[8px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
+                        activeCounter === sec
+                          ? 'bg-[#201710] text-[#f4d18b]'
+                          : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

@@ -25,8 +25,8 @@ export interface MatchSettings {
 
 export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
   castTimeSec: 30,
-  counterTimeSec: 10,
-  startingHp: 100,
+  counterTimeSec: 15,
+  startingHp: 150,
   defendWindowSec: 5,
   stampMode: 'stamp',
   arenaTimeOfDay: 'random',
@@ -68,11 +68,23 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
   onCancel,
   onGoHome,
 }) => {
+  const safeCastTime = (v: number) =>
+    CAST_TIME_OPTIONS.includes(v) ? v : DEFAULT_MATCH_SETTINGS.castTimeSec;
+  const safeCounterTime = (v: number) =>
+    COUNTER_TIME_OPTIONS.includes(v) ? v : DEFAULT_MATCH_SETTINGS.counterTimeSec;
+  const safeHp = (v: number) => (HP_OPTIONS.includes(v) ? v : DEFAULT_MATCH_SETTINGS.startingHp);
+  const safeDefendWindow = (v: number) =>
+    DEFEND_OPTIONS.includes(v) ? v : DEFAULT_MATCH_SETTINGS.defendWindowSec;
+
   const [step, setStep] = useState<0 | 1>(0);
-  const [castTimeSec, setCastTimeSec] = useState(initialSettings.castTimeSec);
-  const [counterTimeSec, setCounterTimeSec] = useState(initialSettings.counterTimeSec);
-  const [startingHp, setStartingHp] = useState(initialSettings.startingHp);
-  const [defendWindowSec, setDefendWindowSec] = useState(initialSettings.defendWindowSec);
+  const [castTimeSec, setCastTimeSec] = useState(() => safeCastTime(initialSettings.castTimeSec));
+  const [counterTimeSec, setCounterTimeSec] = useState(() =>
+    safeCounterTime(initialSettings.counterTimeSec),
+  );
+  const [startingHp, setStartingHp] = useState(() => safeHp(initialSettings.startingHp));
+  const [defendWindowSec, setDefendWindowSec] = useState(() =>
+    safeDefendWindow(initialSettings.defendWindowSec),
+  );
   const [stampMode, setStampMode] = useState<StampAssistMode>(initialSettings.stampMode ?? 'stamp');
   const [arenaTimeOfDay, setArenaTimeOfDay] = useState<ArenaTimeOfDay>(
     initialSettings.arenaTimeOfDay ?? 'random',
@@ -84,10 +96,10 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setStep(0);
-    setCastTimeSec(initialSettings.castTimeSec);
-    setCounterTimeSec(initialSettings.counterTimeSec);
-    setStartingHp(initialSettings.startingHp);
-    setDefendWindowSec(initialSettings.defendWindowSec);
+    setCastTimeSec(safeCastTime(initialSettings.castTimeSec));
+    setCounterTimeSec(safeCounterTime(initialSettings.counterTimeSec));
+    setStartingHp(safeHp(initialSettings.startingHp));
+    setDefendWindowSec(safeDefendWindow(initialSettings.defendWindowSec));
     setStampMode(initialSettings.stampMode ?? 'stamp');
     setArenaTimeOfDay(initialSettings.arenaTimeOfDay ?? 'random');
     setP1Name(initialSettings.p1Name);
@@ -230,12 +242,12 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 step === 1 ? 'pt-4 sm:pt-5 pb-3 h-auto' : 'h-0 overflow-hidden py-0'
               }`}
             >
-              {/* Turn Spell Draw Timer Setting */}
+              {/* Cast Time Setting */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2 font-px text-[9px] text-[#1f150d]">
                     <DurationPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
-                    <span>Turn Spell Draw Time</span>
+                    <span>Cast Time</span>
                   </span>
                   <span className="text-[17px] text-[#5e4730] tabular-nums whitespace-nowrap">
                     {castTimeSec}s ·{' '}
@@ -274,15 +286,15 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 </div>
               </div>
 
-              {/* Counter Response Timer (Time to tap Counter or Take Hit) */}
+              {/* Counter Response Time (Time to tap Counter or Take Hit) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2 font-px text-[9px] text-[#1f150d]">
                     <DurationPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
-                    <span>Counter Response Timer</span>
+                    <span>Counter Response Time</span>
                   </span>
                   <span className="text-[17px] text-[#5e4730] tabular-nums whitespace-nowrap">
-                    {defendWindowSec}s to accept
+                    {defendWindowSec}s to respond
                   </span>
                 </div>
                 <div className="grid grid-cols-6 gap-1.5">
@@ -307,12 +319,12 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                 </div>
               </div>
 
-              {/* Counter Spell Draw Time Setting */}
+              {/* Counter Draw Time Setting */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2 font-px text-[9px] text-[#1f150d]">
                     <DurationPixelIcon className="w-4 h-4 shrink-0 text-[#5e4730]" />
-                    <span>Counter Spell Draw Time</span>
+                    <span>Counter Draw Time</span>
                   </span>
                   <span className="text-[17px] text-[#5e4730] tabular-nums whitespace-nowrap">
                     {counterTimeSec}s to draw

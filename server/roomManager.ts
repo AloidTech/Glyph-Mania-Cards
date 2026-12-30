@@ -369,6 +369,15 @@ function normalizeSettings(
     patch.counterTimeSec === 20
   ) {
     next.counterTimeSec = patch.counterTimeSec;
+  } else if (
+    next.counterTimeSec !== 6 &&
+    next.counterTimeSec !== 8 &&
+    next.counterTimeSec !== 10 &&
+    next.counterTimeSec !== 12 &&
+    next.counterTimeSec !== 15 &&
+    next.counterTimeSec !== 20
+  ) {
+    next.counterTimeSec = DEFAULT_LOBBY_SETTINGS.counterTimeSec;
   }
   if (
     patch.reactionWindowSec === 5 ||
@@ -379,6 +388,15 @@ function normalizeSettings(
     patch.reactionWindowSec === 10
   ) {
     next.reactionWindowSec = patch.reactionWindowSec;
+  } else if (
+    next.reactionWindowSec !== 5 &&
+    next.reactionWindowSec !== 6 &&
+    next.reactionWindowSec !== 7 &&
+    next.reactionWindowSec !== 8 &&
+    next.reactionWindowSec !== 9 &&
+    next.reactionWindowSec !== 10
+  ) {
+    next.reactionWindowSec = DEFAULT_LOBBY_SETTINGS.reactionWindowSec;
   }
   if (
     patch.stampMode === 'stamp' ||

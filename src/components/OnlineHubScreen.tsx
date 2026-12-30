@@ -59,9 +59,9 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
   const [bracketFilter, setBracketFilter] = useState<'all' | 15 | 20 | 30 | 45 | 60>('all');
   const [codeInput, setCodeInput] = useState(initialJoinCode.toUpperCase());
   const [hostPrivacy, setHostPrivacy] = useState<RoomPrivacy>('public');
-  const [hostMaxPlayers, setHostMaxPlayers] = useState<RoomMaxPlayers>(4);
+  const [hostMaxPlayers, setHostMaxPlayers] = useState<RoomMaxPlayers>(2);
   const [hostCastTime, setHostCastTime] = useState<15 | 20 | 30 | 45 | 60>(30);
-  const [hostHp, setHostHp] = useState<60 | 100 | 150>(100);
+  const [hostHp, setHostHp] = useState<60 | 100 | 150>(150);
   const [hostStampMode, setHostStampMode] = useState<StampAssistMode>('stamp');
   const [nameDraft, setNameDraft] = useState(nickname);
 
@@ -364,7 +364,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
 
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
                   <span className="font-px text-[8px] text-[#5e4730] whitespace-nowrap">
-                    CAST ({getTimeBracketStunMultiplier(hostCastTime)}× Stun)
+                    CAST TIME ({getTimeBracketStunMultiplier(hostCastTime)}× Stun)
                   </span>
                   <div className="grid grid-cols-5 sm:flex gap-1">
                     {([15, 20, 30, 45, 60] as const).map((sec) => (
@@ -423,6 +423,8 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                     maxPlayers: hostMaxPlayers,
                     maxHp: hostHp,
                     castTimeSec: hostCastTime,
+                    counterTimeSec: 15,
+                    reactionWindowSec: 5,
                     stampMode: hostStampMode,
                   });
                 }}
@@ -537,7 +539,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                         </span>
                       </div>
                       <div className="text-[17px] text-[#5e4730] tabular-nums mt-0.5">
-                        {room.maxHp} HP · {room.castTimeSec}s Draw (
+                        {room.maxHp} HP · {room.castTimeSec}s Cast Time (
                         {getTimeBracketStunMultiplier(room.castTimeSec)}× Stun) ·{' '}
                         {room.counterTimeSec}s Counter Draw
                         {room.activeMatchCount > 0 && (

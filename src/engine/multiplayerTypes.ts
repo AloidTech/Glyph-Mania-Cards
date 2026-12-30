@@ -29,10 +29,10 @@ export interface LobbySettings {
 
 export const DEFAULT_LOBBY_SETTINGS: LobbySettings = {
   privacy: 'public',
-  maxPlayers: 4,
-  maxHp: 100,
+  maxPlayers: 2,
+  maxHp: 150,
   castTimeSec: 30,
-  counterTimeSec: 10,
+  counterTimeSec: 15,
   reactionWindowSec: 5,
   stampMode: 'stamp',
   arenaTimeOfDay: 'random',
