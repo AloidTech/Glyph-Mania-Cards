@@ -335,5 +335,7 @@ export interface WizardReactionState {
   kind: WizardReactionKind;
   intensity: 'normal' | 'boosted';
   seq: number;
+  form?: FormKey | 'base';
+  element?: ElementId;
 }
 

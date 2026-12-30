@@ -29,7 +29,6 @@ export interface SpellModelRecipe {
 }
 
 export type ActivationCameraPreset =
-  | 'over-shoulder'
   | 'low-hero'
   | 'tight-arc'
   | 'overhead-summon'
@@ -37,8 +36,6 @@ export type ActivationCameraPreset =
   | 'diagonal-crane';
 
 export type TravelSlowMoCameraPreset =
-  | 'attacker-over-shoulder'
-  | 'defender-over-shoulder'
   | 'parry-symmetric'
   | 'overhead-tactical'
   | 'low-ground-skimmer'
@@ -50,8 +47,6 @@ export type ImpactCameraPreset =
   | 'impact-close'
   | 'high-angle-crash'
   | 'low-worm-hero'
-  | 'over-attacker-shoulder'
-  | 'over-defender-shoulder'
   | 'rear-flank-snap'
   | 'orbit-whip'
   | 'wide-horizon-pan'
@@ -67,11 +62,13 @@ export type ClashCameraPreset =
   | 'diagonal-tension';
 
 export interface CastCameraPlan {
-  /** Shot 1: Activation / Summon around the caster & directional glyph portal. */
+  /** Shot 1: Summon & initial launch around the caster and directional glyph portal. */
   activation: ActivationCameraPreset;
-  /** Shot 2: Unified continuous Travel camera spanning launch, slow-mo countdown, resume, and initial hit impact. */
+  /** Shot 2: Clear travel framing spanning slow-mo window and approach across the runway. */
   travel: TravelSlowMoCameraPreset;
-  /** Shot 3+: Follow-up / multi-hit camera presets (Whirl wave-sustain, Stage 2 approach & impact). */
+  /** Shot 3: Dedicated hit impact camera around the struck defender. */
+  impact: ImpactCameraPreset;
+  /** Shot 4+: Follow-up / multi-hit camera presets (Whirl wave-sustain, Stage 2 approach & impact). */
   sustain: ImpactCameraPreset;
   stage2Approach: ImpactCameraPreset;
   stage2Impact: ImpactCameraPreset;
@@ -91,10 +88,7 @@ export const DEFAULT_SPELL_VFX_SETTINGS: SpellVfxRenderSettings = {
   cameraShotsEnabled: true,
 };
 
-// Give true over-the-shoulder presets strong presence in activation & travel pools so players clearly experience them
 const ACTIVATION_CAMERA_POOL: readonly ActivationCameraPreset[] = [
-  'over-shoulder',
-  'over-shoulder',
   'low-hero',
   'tight-arc',
   'overhead-summon',
@@ -102,8 +96,6 @@ const ACTIVATION_CAMERA_POOL: readonly ActivationCameraPreset[] = [
   'diagonal-crane',
 ];
 const TRAVEL_SLOWMO_CAMERA_POOL: readonly TravelSlowMoCameraPreset[] = [
-  'attacker-over-shoulder',
-  'defender-over-shoulder',
   'parry-symmetric',
   'overhead-tactical',
   'low-ground-skimmer',
@@ -111,8 +103,6 @@ const TRAVEL_SLOWMO_CAMERA_POOL: readonly TravelSlowMoCameraPreset[] = [
   'orbit-drift',
 ];
 const IMPACT_CAMERA_POOL: readonly ImpactCameraPreset[] = [
-  'over-defender-shoulder',
-  'over-attacker-shoulder',
   'target-front',
   'impact-close',
   'high-angle-crash',
@@ -167,13 +157,15 @@ export function pickRandomCastCameraPlan(): CastCameraPlan {
   const travel = pickDistinct(TRAVEL_SLOWMO_CAMERA_POOL, [_lastPickedTravel]);
   _lastPickedTravel = travel;
 
-  const sustain = pickRandomImpactPreset();
-  const stage2Approach = pickRandomImpactPreset([sustain]);
-  const stage2Impact = pickRandomImpactPreset([sustain, stage2Approach]);
+  const impact = pickRandomImpactPreset();
+  const sustain = pickRandomImpactPreset([impact]);
+  const stage2Approach = pickRandomImpactPreset([impact, sustain]);
+  const stage2Impact = pickRandomImpactPreset([impact, sustain, stage2Approach]);
 
   return {
     activation,
     travel,
+    impact,
     sustain,
     stage2Approach,
     stage2Impact,
@@ -187,16 +179,16 @@ export function pickRandomCastCameraPlan(): CastCameraPlan {
 export const SPELL_ELEMENT_PRESETS: Record<ElementId, SpellEffectPreset> = {
   FIRE: {
     noise: 'flames',
-    colorCore: '#fff7b2',
-    colorMid: '#ff6a00',
+    colorCore: '#fde047',
+    colorMid: '#ff5a00',
     colorEdge: '#b91c1c',
-    scrollX: 0.12,
-    scrollY: -2.4,
-    volatility: 0.44,
-    glow: 1.24,
-    fresnel: 1.9,
+    scrollX: 0.16,
+    scrollY: -2.85,
+    volatility: 0.48,
+    glow: 1.06,
+    fresnel: 1.55,
     dissolve: 0.14,
-    particleCore: '#fef08a',
+    particleCore: '#fde047',
     particleMid: '#f97316',
   },
   WATER: {
@@ -244,14 +236,14 @@ export const SPELL_ELEMENT_PRESETS: Record<ElementId, SpellEffectPreset> = {
   LIGHTNING: {
     noise: 'voronoi',
     colorCore: '#f0f9ff',
-    colorMid: '#7dd3fc',
+    colorMid: '#38bdf8',
     colorEdge: '#0284c7',
-    scrollX: 0.95,
-    scrollY: -3.2,
-    volatility: 0.62,
-    glow: 1.38,
-    fresnel: 2.45,
-    dissolve: 0.18,
+    scrollX: 0.85,
+    scrollY: -2.8,
+    volatility: 0.45,
+    glow: 1.48,
+    fresnel: 2.35,
+    dissolve: 0.12,
     particleCore: '#e0f2fe',
     particleMid: '#38bdf8',
   },
@@ -312,17 +304,24 @@ export const SPELL_VERTEX_SHADER = /* glsl */ `
   uniform float uDisplace;
   uniform float uIsCore;
   uniform float uUvScaleY;
+  uniform float uMotion;
 
   varying vec2 vUv;
   varying vec3 vNormalView;
   varying vec3 vViewDir;
+  varying vec3 vLocalPos;
 
   void main() {
     vUv = vec2(uv.x, uv.y * uUvScaleY);
-    vec2 sUv = vUv + uScroll * uTime;
+    float timeSpeed = 1.0 + clamp(uMotion, 0.0, 1.5) * 0.85;
+    vec2 sUv = vUv + uScroll * (uTime * timeSpeed);
     float n = texture2D(uMap, sUv).r;
-    float disp = uIsCore > 0.5 ? uDisplace * 0.35 : uDisplace;
+    float disp = (uIsCore > 0.5 ? uDisplace * 0.35 : uDisplace) * (1.0 + clamp(uMotion, 0.0, 1.0) * 0.25);
     vec3 pos = position + normal * (n - 0.5) * disp;
+    // Subtle aerodynamic slipstream pull toward -Z when projectile is in high-speed motion
+    float wakeMask = clamp(-normal.z * 0.5 + 0.5, 0.0, 1.0);
+    pos.z -= clamp(uMotion, 0.0, 1.0) * wakeMask * (n * 0.24);
+    vLocalPos = pos;
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     vNormalView = normalize(normalMatrix * normal);
     vViewDir = normalize(-mvPos.xyz);
@@ -333,7 +332,7 @@ export const SPELL_VERTEX_SHADER = /* glsl */ `
 /**
  * Spell Studio Dual-Shell Fragment Shader:
  * Dual counter-scrolling noise layers + Fresnel rim + smoothstep dissolve with
- * incandescent hot edge + 3-stop energy gradient (Edge -> Mid -> Core) + optional Surge gold boost.
+ * incandescent hot edge + 3-stop energy gradient (Edge -> Mid -> Core) + optional Cel-Fire banding + Surge boost.
  */
 export const SPELL_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
@@ -348,14 +347,18 @@ export const SPELL_FRAGMENT_SHADER = /* glsl */ `
   uniform float uIsCore;
   uniform float uOpacity;
   uniform float uSurge;
+  uniform float uCelStep;
+  uniform float uMotion;
 
   varying vec2 vUv;
   varying vec3 vNormalView;
   varying vec3 vViewDir;
+  varying vec3 vLocalPos;
 
   void main() {
-    vec2 uv1 = vUv + uScroll * uTime;
-    vec2 uv2 = vUv * 1.6 - uScroll * vec2(-0.55, 0.7) * uTime;
+    float speedMult = 1.0 + clamp(uMotion, 0.0, 1.5) * 0.9;
+    vec2 uv1 = vUv + uScroll * (uTime * speedMult);
+    vec2 uv2 = vUv * 1.6 - uScroll * vec2(-0.55, 0.7) * (uTime * speedMult);
     float n1 = texture2D(uMap, uv1).r;
     float n2 = texture2D(uMap, uv2).r;
     float energy = clamp(n1 * 0.65 + n2 * 0.55, 0.0, 1.0);
@@ -364,9 +367,39 @@ export const SPELL_FRAGMENT_SHADER = /* glsl */ `
     float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), max(0.5, uFresnel));
     float combined = clamp(energy * 0.85 + fresnel * 0.62, 0.0, 1.0);
 
-    vec3 edgeCol = mix(uColorEdge, vec3(0.92, 0.35, 0.05), uSurge * 0.45);
-    vec3 midCol = mix(uColorMid, vec3(0.99, 0.78, 0.12), uSurge * 0.55);
-    vec3 coreCol = mix(uColorCore, vec3(1.0, 0.99, 0.88), uSurge * 0.65);
+    vec3 edgeCol = uColorEdge;
+    vec3 midCol = uColorMid;
+    vec3 coreCol = uColorCore;
+    vec3 goldGlow = vec3(1.0, 0.85, 0.2);
+    float goldRim = pow(1.0 - clamp(ndotv, 0.0, 1.0), 1.35) * uSurge;
+
+    if (uCelStep > 0.5) {
+      // Crisp cel-shaded anime fire bands (deep crimson rim -> vivid orange tongues -> golden-yellow crests).
+      // Driven purely by scrolling flame turbulence so long beams/whirls never saturate to flat white.
+      float flameEnergy = clamp(n1 * 0.58 + n2 * 0.46, 0.0, 1.0);
+      float celEnergy = clamp(flameEnergy * 0.94 + (1.0 - fresnel) * 0.06, 0.0, 1.0);
+      if (uIsCore > 0.5) {
+        float coreFade = 1.0 - smoothstep(0.56, 0.94, uDissolve);
+        if (coreFade * uOpacity < 0.05) discard;
+        vec3 col = mix(edgeCol, midCol, smoothstep(0.18, 0.44, celEnergy));
+        col = mix(col, coreCol, smoothstep(0.56, 0.84, celEnergy) * 0.82);
+        col *= uGlow * (0.94 + (1.0 - fresnel) * 0.1);
+        gl_FragColor = vec4(col, clamp(coreFade * uOpacity, 0.0, 1.0));
+      } else {
+        float alpha = smoothstep(uDissolve, uDissolve + 0.08, flameEnergy);
+        if (alpha < 0.34) discard;
+        float b1 = smoothstep(0.32, 0.44, celEnergy);
+        float b2 = smoothstep(0.68, 0.8, celEnergy);
+        vec3 col = mix(edgeCol, midCol, b1);
+        col = mix(col, coreCol, b2 * 0.9);
+        col *= uGlow * (0.92 + (1.0 - fresnel) * 0.12 + clamp(uMotion, 0.0, 1.0) * 0.06);
+        // Subtle radiant gold rim glow when surged without altering inner elemental bands
+        col = mix(col, goldGlow * 1.15, smoothstep(0.45, 0.88, goldRim) * 0.72);
+        col += goldGlow * (goldRim * 0.24);
+        gl_FragColor = vec4(col, smoothstep(0.34, 0.54, alpha) * uOpacity);
+      }
+      return;
+    }
 
     if (uIsCore > 0.5) {
       // Solid opaque incandescent inner core: completely blocks the background & clash rays behind it!
@@ -386,6 +419,9 @@ export const SPELL_FRAGMENT_SHADER = /* glsl */ `
       vec3 col = mix(edgeCol, midCol, smoothstep(0.16, 0.62, combined));
       col = mix(col, coreCol, clamp(smoothstep(0.58, 0.92, combined) + edgeHot * 0.75, 0.0, 1.0));
       col *= uGlow * (0.9 + fresnel * 0.68);
+      // Radiant gold rim glow along outer edges when surged while preserving authentic spell color inside
+      col = mix(col, goldGlow * 1.28, smoothstep(0.42, 0.88, goldRim) * 0.78);
+      col += goldGlow * (goldRim * 0.34);
       gl_FragColor = vec4(col, solidAlpha * uOpacity);
     }
   }
@@ -404,12 +440,14 @@ export const SPELL_OUTLINE_VERTEX_SHADER = /* glsl */ `
   uniform float uOutlineWidth;
   uniform float uUvScaleY;
   uniform float uZNormalScale;
+  uniform float uSurge;
 
   void main() {
     vec2 sUv = vec2(uv.x, uv.y * uUvScaleY) + uScroll * uTime;
     float n = texture2D(uMap, sUv).r;
     vec3 scaledN = vec3(normal.x, normal.y, normal.z * uZNormalScale);
-    vec3 pos = position + scaledN * ((n - 0.5) * uDisplace + uOutlineWidth);
+    float width = uOutlineWidth * (1.0 + uSurge * 0.85);
+    vec3 pos = position + scaledN * ((n - 0.5) * uDisplace + width);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
   }
 `;
@@ -417,11 +455,16 @@ export const SPELL_OUTLINE_VERTEX_SHADER = /* glsl */ `
 export const SPELL_OUTLINE_FRAGMENT_SHADER = /* glsl */ `
   uniform float uOpacity;
   uniform float uDissolve;
+  uniform float uSurge;
 
   void main() {
     float fade = (1.0 - smoothstep(0.32, 0.78, uDissolve)) * uOpacity;
     if (fade < 0.05) discard;
-    gl_FragColor = vec4(0.08, 0.07, 0.11, fade * 0.94);
+    vec3 inkCol = vec3(0.08, 0.07, 0.11);
+    vec3 goldCol = vec3(1.0, 0.85, 0.18);
+    vec3 outCol = mix(inkCol, goldCol, uSurge);
+    float outAlpha = mix(fade * 0.94, min(1.0, fade * 1.04), uSurge);
+    gl_FragColor = vec4(outCol, outAlpha);
   }
 `;
 
@@ -1504,6 +1547,8 @@ export function createSpellShaderMaterial(
       uOpacity: { value: 1.0 },
       uSurge: { value: 0.0 },
       uUvScaleY: { value: 1.0 },
+      uCelStep: { value: preset.noise === 'flames' ? 1.0 : 0.0 },
+      uMotion: { value: 0.0 },
     },
   });
 }
@@ -1528,6 +1573,140 @@ export function createSpellOutlineMaterial(
       uDissolve: { value: preset.dissolve },
       uUvScaleY: { value: 1.0 },
       uZNormalScale: { value: 1.0 },
+      uSurge: { value: 0.0 },
+    },
+  });
+}
+
+const CRYSTALLINE_LIGHTNING_VERTEX_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uMotion;
+  uniform float uUvScaleY;
+  uniform float uLayerMode;
+
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+
+  void main() {
+    vUv = vec2(uv.x, uv.y * uUvScaleY);
+    vec3 p = position;
+    if (uLayerMode > 1.5) {
+      // Soft atmospheric blue bloom shell expands gently with motion/pulse
+      float bloomPush = 0.05 + sin(uTime * 10.0) * 0.015 + clamp(uMotion, 0.0, 1.0) * 0.03;
+      p += normal * bloomPush;
+    }
+    vLocalPos = p;
+    vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+    vNormalView = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const CRYSTALLINE_LIGHTNING_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform sampler2D uMap;
+  uniform float uDissolve;
+  uniform float uOpacity;
+  uniform float uSurge;
+  uniform float uLayerMode; // 0.0 = inner incandescent white-cyan core, 1.0 = translucent faceted cobalt-blue crystal, 2.0 = soft blue bloom scatter
+  uniform float uMotion;
+
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+
+  void main() {
+    vec3 N = normalize(vNormalView);
+    vec3 V = normalize(vViewDir);
+    float ndotv = abs(dot(N, V));
+    float speed = 1.0 + clamp(uMotion, 0.0, 1.2) * 0.75;
+
+    // Smooth flowing crystalline internal energy caustics
+    float n1 = texture2D(uMap, vUv * 1.15 + vec2(0.18, -0.55) * (uTime * speed)).r;
+    float n2 = texture2D(uMap, vUv * 2.1 - vec2(-0.24, 0.42) * (uTime * speed)).r;
+    float caustic = clamp(n1 * 0.58 + n2 * 0.42, 0.0, 1.0);
+
+    vec3 deepSky = vec3(0.06, 0.44, 0.88);
+    vec3 skyBlue = vec3(0.22, 0.74, 0.99);
+    vec3 brightCyan = vec3(0.68, 0.94, 1.0);
+    vec3 pureWhite = vec3(0.97, 0.995, 1.0);
+    vec3 goldGlow = vec3(1.0, 0.85, 0.2);
+
+    if (uLayerMode < 0.5) {
+      // Inner incandescent core: blinding white center fading to luminous cyan-sky edge
+      float fade = (1.0 - smoothstep(0.55, 0.95, uDissolve)) * uOpacity;
+      if (fade < 0.04) discard;
+      float coreHot = pow(clamp(ndotv, 0.0, 1.0), 0.68);
+      vec3 col = mix(brightCyan * 1.24, pureWhite * 1.38, smoothstep(0.2, 0.68, coreHot + caustic * 0.15));
+      gl_FragColor = vec4(col, clamp(fade, 0.0, 1.0));
+      return;
+    }
+
+    if (uLayerMode > 1.5) {
+      // Soft atmospheric pure sky-blue glow halo (adds golden outer aura on surge)
+      float scatter = pow(clamp(ndotv, 0.0, 1.0), 1.55);
+      float outerHalo = pow(1.0 - clamp(ndotv, 0.0, 1.0), 1.35) * uSurge;
+      float pulse = 0.88 + 0.12 * sin(uTime * 11.0);
+      float alpha = clamp(scatter * 0.5 + outerHalo * 0.34, 0.0, 0.84) * pulse * (1.0 - smoothstep(0.4, 0.92, uDissolve)) * uOpacity;
+      if (alpha < 0.015) discard;
+      vec3 col = mix(skyBlue, brightCyan, scatter * 0.65 + caustic * 0.22) * 1.32;
+      col = mix(col, goldGlow * 1.28, smoothstep(0.25, 0.75, outerHalo) * 0.85);
+      gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.82));
+      return;
+    }
+
+    // Smooth luminous pure electric cyan-sky plasma shell (minimal hard crystal faceting)
+    vec3 L1 = normalize(vec3(0.48, 0.78, 0.42));
+    float softLight = dot(N, L1) * 0.25 + 0.75;
+    float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), 1.5);
+    float goldRim = pow(1.0 - clamp(ndotv, 0.0, 1.0), 1.45) * uSurge;
+    vec3 H = normalize(L1 + V);
+    float spec = pow(max(0.0, dot(N, H)), 14.0) * 0.55;
+    float internalGlow = pow(clamp(ndotv, 0.0, 1.0), 1.15) * (0.58 + caustic * 0.32);
+
+    vec3 bodyCol = mix(deepSky, skyBlue, smoothstep(0.42, 0.94, softLight));
+    bodyCol = mix(bodyCol, brightCyan, clamp(internalGlow * 0.68 + fresnel * 0.82, 0.0, 1.0));
+    bodyCol += pureWhite * (spec * 0.68 + pow(fresnel, 2.6) * 0.52);
+    bodyCol *= 1.16;
+    // Crisp golden outline/rim glow when surged while preserving authentic sky-blue arcs inside
+    bodyCol = mix(bodyCol, goldGlow * 1.32, smoothstep(0.45, 0.88, goldRim) * 0.82);
+    bodyCol += goldGlow * (goldRim * 0.28);
+
+    float alpha = (0.62 + fresnel * 0.3 + spec * 0.14) * (1.0 - smoothstep(0.5, 0.96, uDissolve)) * uOpacity;
+    if (alpha < 0.03) discard;
+    gl_FragColor = vec4(bodyCol, clamp(alpha, 0.0, 0.96));
+  }
+`;
+
+/**
+ * Creates a stylized 3D fantasy crystalline plasma ShaderMaterial for the redesigned Lightning element.
+ */
+export function createCrystallineLightningMaterial(
+  noiseTexture: THREE.Texture,
+  layerMode: 'core' | 'crystal' | 'bloom',
+  doubleSided = false,
+): THREE.ShaderMaterial {
+  const modeVal = layerMode === 'core' ? 0.0 : layerMode === 'bloom' ? 2.0 : 1.0;
+  return new THREE.ShaderMaterial({
+    vertexShader: CRYSTALLINE_LIGHTNING_VERTEX_SHADER,
+    fragmentShader: CRYSTALLINE_LIGHTNING_FRAGMENT_SHADER,
+    transparent: true,
+    depthWrite: layerMode === 'core',
+    side: doubleSided || layerMode === 'crystal' ? THREE.DoubleSide : THREE.FrontSide,
+    blending: layerMode === 'bloom' ? THREE.AdditiveBlending : THREE.NormalBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uMap: { value: noiseTexture },
+      uDissolve: { value: 0.0 },
+      uOpacity: { value: 1.0 },
+      uSurge: { value: 0.0 },
+      uUvScaleY: { value: 1.0 },
+      uLayerMode: { value: modeVal },
+      uMotion: { value: 0.0 },
     },
   });
 }
@@ -1567,22 +1746,24 @@ export function buildFacetedRockGeometry(
 }
 
 /**
- * Builds a solid carved faceted basalt spear-pillar anchored at z = 0 extending to z = +length
+ * Builds a jagged, spiky, fractured basalt fang-lance anchored at z = 0 extending to z = +length
  * for Earth Condense spells.
  */
 function buildEarthSolidLanceGeometry(radius: number, length: number): THREE.BufferGeometry {
   const pts: THREE.Vector2[] = [
     new THREE.Vector2(0.02, 0),
-    new THREE.Vector2(radius * 1.12, length * 0.06),
-    new THREE.Vector2(radius * 1.04, length * 0.14),
-    new THREE.Vector2(radius * 0.88, length * 0.28),
-    new THREE.Vector2(radius * 0.7, length * 0.44),
-    new THREE.Vector2(radius * 0.52, length * 0.6),
-    new THREE.Vector2(radius * 0.34, length * 0.76),
-    new THREE.Vector2(radius * 0.18, length * 0.89),
+    new THREE.Vector2(radius * 1.18, length * 0.06),
+    new THREE.Vector2(radius * 0.84, length * 0.14),
+    new THREE.Vector2(radius * 1.08, length * 0.24),
+    new THREE.Vector2(radius * 0.66, length * 0.34),
+    new THREE.Vector2(radius * 0.9, length * 0.46),
+    new THREE.Vector2(radius * 0.48, length * 0.58),
+    new THREE.Vector2(radius * 0.66, length * 0.69),
+    new THREE.Vector2(radius * 0.28, length * 0.82),
+    new THREE.Vector2(radius * 0.36, length * 0.89),
     new THREE.Vector2(0.02, length),
   ];
-  const base = new THREE.LatheGeometry(pts, 7);
+  const base = new THREE.LatheGeometry(pts, 6);
   base.rotateX(Math.PI / 2);
   const geo = base.toNonIndexed();
   base.dispose();
@@ -1592,10 +1773,15 @@ function buildEarthSolidLanceGeometry(radius: number, length: number): THREE.Buf
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
     const r = Math.hypot(v.x, v.y);
-    if (r > 0.05) {
+    if (r > 0.05 && v.z < length * 0.97) {
       const ang = Math.atan2(v.y, v.x);
-      const crag = 1 + Math.sin(ang * 3 + v.z * 2.4) * 0.1 + Math.cos(v.z * 4.5 - ang * 2) * 0.06;
-      pos.setXYZ(i, v.x * crag, v.y * crag, v.z);
+      // Sharp alternating ridges & deep angular gouges for a fractured stone silhouette
+      const hFrac = Math.min(1, Math.max(0, v.z / Math.max(0.001, length)));
+      const spikeHash = Math.sin(ang * 3.0 + Math.floor(hFrac * 9.0) * 2.15);
+      const notch = Math.cos(ang * 5.0 - hFrac * 18.0);
+      const crag = 1 + spikeHash * 0.24 + notch * 0.14;
+      const zShift = (spikeHash * 0.045 * (1 - hFrac * 0.5)) * length;
+      pos.setXYZ(i, v.x * crag, v.y * crag, Math.max(0, Math.min(length, v.z + zShift)));
     }
   }
   pos.needsUpdate = true;
@@ -1641,55 +1827,961 @@ export interface DualShellSpellRig {
   isSolidRockWall?: boolean;
   /** True for straight-up solid rock projectile forms (Earth Compress boulder & Condense spear). */
   isSolidRockForm?: boolean;
-  /** Optional per-frame updater for embedded tumbling rocks & solid rock emissive surge glow. */
-  onUpdateRocks?: (elapsedSec: number, opacity: number, surged: boolean) => void;
+  /** True for the redesigned swept-tongue Fireball comet (keeps flame cowl oriented backward while rolling). */
+  isFireComet?: boolean;
+  /** Optional per-frame updater for embedded tumbling rocks, motion tails, solid rock glow, & multi-bolt electricity. */
+  onUpdateRocks?: (
+    elapsedSec: number,
+    opacity: number,
+    surged: boolean,
+    dissolve?: number,
+    motion?: number,
+  ) => void;
   length: number;
   preset: SpellEffectPreset;
   dispose: () => void;
 }
 
-/**
- * Builds a complete back-anchored (z = 0) Spell Studio 3D spell rig:
- * 0) Optional BackSide outer-silhouette ink hull (renderOrder 10 — zero hole outlines)
-/**
- * Builds a sharp jagged 3D lightning bolt segment geometry between two points.
- * Uses straight zigzag tube segments so arcs read cleanly as crackling electricity.
- */
-function buildLightningArcGeometry(
-  start: THREE.Vector3,
-  end: THREE.Vector3,
-  segments: number,
-  jitter: number,
-  tubeRadius: number,
-  seed: number,
-): THREE.BufferGeometry {
-  const pts: THREE.Vector3[] = [];
-  const dir = new THREE.Vector3().subVectors(end, start);
-  const up = Math.abs(dir.y) > Math.abs(dir.x) ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
-  const perpA = new THREE.Vector3().crossVectors(dir, up).normalize();
-  const perpB = new THREE.Vector3().crossVectors(dir, perpA).normalize();
+export interface BoltPathSpec {
+  start: THREE.Vector3;
+  end: THREE.Vector3;
+  segments: number;
+  jitter: number;
+  radius: number;
+  seed: number;
+  forkCount?: number;
+  taperEnds?: boolean;
+}
 
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
-    const p = new THREE.Vector3().lerpVectors(start, end, t);
-    if (i > 0 && i < segments) {
-      const env = Math.sin(t * Math.PI);
-      const r1 = Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453;
-      const r2 = Math.sin(seed * 39.3468 + i * 19.19) * 24634.6345;
-      const offA = ((r1 - Math.floor(r1)) * 2 - 1) * jitter * (0.45 + 0.55 * env);
-      const offB = ((r2 - Math.floor(r2)) * 2 - 1) * jitter * (0.45 + 0.55 * env);
-      p.addScaledVector(perpA, offA).addScaledVector(perpB, offB);
-    }
-    pts.push(p);
-  }
-  const curve = new THREE.CurvePath<THREE.Vector3>();
-  for (let i = 0; i < pts.length - 1; i++) {
-    curve.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
-  }
-  return new THREE.TubeGeometry(curve, segments * 2, tubeRadius, 5, false);
+const _boltUpY = new THREE.Vector3(0, 1, 0);
+const _boltUpX = new THREE.Vector3(1, 0, 0);
+const _boltTan = new THREE.Vector3();
+const _boltBin = new THREE.Vector3();
+const _boltNrm = new THREE.Vector3();
+
+function pseudoRand(seed: number): number {
+  const s = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return s - Math.floor(s);
 }
 
 /**
+ * Generates sharp angular zigzag points + optional forked offshoots, then extrudes
+ * them into a faceted 4-sided diamond prism mesh merged into a single fast BufferGeometry.
+ */
+export function buildMergedFacetedBoltsGeometry(specs: BoltPathSpec[]): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  const appendChain = (pts: THREE.Vector3[], baseRadius: number, taperEnds: boolean) => {
+    if (pts.length < 2) return;
+    const baseVertex = positions.length / 3;
+    const lastIdx = pts.length - 1;
+
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(lastIdx, i + 1)];
+      _boltTan.subVectors(next, prev);
+      if (_boltTan.lengthSq() < 1e-8) {
+        _boltTan.set(0, 0, 1);
+      } else {
+        _boltTan.normalize();
+      }
+      const refAxis = Math.abs(_boltTan.y) > 0.88 ? _boltUpX : _boltUpY;
+      _boltBin.crossVectors(_boltTan, refAxis).normalize();
+      _boltNrm.crossVectors(_boltTan, _boltBin).normalize();
+
+      const t = i / lastIdx;
+      const taper = taperEnds
+        ? 0.08 + Math.sin(t * Math.PI) * 0.92
+        : 0.14 + (1 - t * 0.88) * 0.86;
+      const r = Math.max(0.004, baseRadius * taper);
+
+      // 4 sharp diamond prism corners around the bolt spine
+      positions.push(
+        p.x + _boltBin.x * r,
+        p.y + _boltBin.y * r,
+        p.z + _boltBin.z * r,
+        p.x + _boltNrm.x * r,
+        p.y + _boltNrm.y * r,
+        p.z + _boltNrm.z * r,
+        p.x - _boltBin.x * r,
+        p.y - _boltBin.y * r,
+        p.z - _boltBin.z * r,
+        p.x - _boltNrm.x * r,
+        p.y - _boltNrm.y * r,
+        p.z - _boltNrm.z * r,
+      );
+    }
+
+    for (let i = 0; i < lastIdx; i++) {
+      const r0 = baseVertex + i * 4;
+      const r1 = baseVertex + (i + 1) * 4;
+      for (let side = 0; side < 4; side++) {
+        const nextSide = (side + 1) % 4;
+        const a = r0 + side;
+        const b = r0 + nextSide;
+        const c = r1 + side;
+        const d = r1 + nextSide;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    // Cap start & end tips cleanly
+    indices.push(
+      baseVertex,
+      baseVertex + 2,
+      baseVertex + 1,
+      baseVertex,
+      baseVertex + 3,
+      baseVertex + 2,
+    );
+    const tail = baseVertex + lastIdx * 4;
+    indices.push(tail, tail + 1, tail + 2, tail, tail + 2, tail + 3);
+  };
+
+  for (let sIdx = 0; sIdx < specs.length; sIdx++) {
+    const spec = specs[sIdx];
+    const dir = new THREE.Vector3().subVectors(spec.end, spec.start);
+    const totalLen = dir.length();
+    if (totalLen < 1e-4) continue;
+    const dirNorm = dir.clone().divideScalar(totalLen);
+    const refAxis = Math.abs(dirNorm.y) > 0.85 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+    const perpA = new THREE.Vector3().crossVectors(dirNorm, refAxis).normalize();
+    const perpB = new THREE.Vector3().crossVectors(dirNorm, perpA).normalize();
+
+    const segs = Math.max(3, spec.segments);
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const p = new THREE.Vector3().lerpVectors(spec.start, spec.end, t);
+      if (i > 0 && i < segs) {
+        const env = 0.4 + 0.6 * Math.sin(t * Math.PI);
+        const signA = i % 2 === 0 ? 1 : -1;
+        const signB = (i + sIdx) % 2 === 0 ? -1 : 1;
+        const randA = 0.45 + pseudoRand(spec.seed + i * 17.3) * 0.75;
+        const randB = 0.25 + pseudoRand(spec.seed + i * 31.7 + 9) * 0.75;
+        p.addScaledVector(perpA, signA * spec.jitter * env * randA);
+        p.addScaledVector(perpB, signB * spec.jitter * 0.72 * env * randB);
+      }
+      pts.push(p);
+    }
+
+    appendChain(pts, spec.radius, spec.taperEnds ?? true);
+
+    const forks = spec.forkCount ?? 0;
+    for (let f = 0; f < forks; f++) {
+      const pivotIdx = Math.max(
+        1,
+        Math.min(pts.length - 2, Math.floor((0.28 + pseudoRand(spec.seed + f * 41.1) * 0.46) * segs)),
+      );
+      const forkOrigin = pts[pivotIdx];
+      const ang = pseudoRand(spec.seed + f * 53.9) * Math.PI * 2;
+      const spread = 0.42 + pseudoRand(spec.seed + f * 19.3) * 0.42;
+      const forkDir = dirNorm
+        .clone()
+        .multiplyScalar(0.75)
+        .addScaledVector(perpA, Math.cos(ang) * spread)
+        .addScaledVector(perpB, Math.sin(ang) * spread)
+        .normalize();
+      const forkLen = totalLen * (0.28 + pseudoRand(spec.seed + f * 71.7) * 0.22);
+      const forkEnd = forkOrigin.clone().addScaledVector(forkDir, forkLen);
+      const fPerpA = new THREE.Vector3().crossVectors(forkDir, refAxis);
+      if (fPerpA.lengthSq() < 1e-4) fPerpA.set(1, 0, 0);
+      fPerpA.normalize();
+      const fPerpB = new THREE.Vector3().crossVectors(forkDir, fPerpA).normalize();
+
+      const forkPts: THREE.Vector3[] = [];
+      const fSegs = 4;
+      for (let k = 0; k <= fSegs; k++) {
+        const ft = k / fSegs;
+        const fp = new THREE.Vector3().lerpVectors(forkOrigin, forkEnd, ft);
+        if (k > 0 && k < fSegs) {
+          const fs = k % 2 === 0 ? 1 : -1;
+          fp.addScaledVector(fPerpA, fs * spec.jitter * 0.55 * (0.6 + pseudoRand(spec.seed + f * 11 + k) * 0.5));
+          fp.addScaledVector(fPerpB, -fs * spec.jitter * 0.38);
+        }
+        forkPts.push(fp);
+      }
+      appendChain(forkPts, spec.radius * 0.58, false);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export interface StylizedArcChainSpec {
+  points: THREE.Vector3[];
+  radius: number;
+  taperBothEnds?: boolean;
+}
+
+/**
+ * Extrudes curved or angular 3D lightning polylines into crisp beveled 4-sided prisms
+ * with razor-tapered ends for coiled lance arcs and orbital orb loops.
+ */
+export function buildStylizedArcChainGeometry(specs: StylizedArcChainSpec[]): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let s = 0; s < specs.length; s++) {
+    const { points: pts, radius: baseRadius, taperBothEnds = true } = specs[s];
+    if (pts.length < 2) continue;
+    const baseVertex = positions.length / 3;
+    const lastIdx = pts.length - 1;
+
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(lastIdx, i + 1)];
+      _boltTan.subVectors(next, prev);
+      if (_boltTan.lengthSq() < 1e-8) {
+        _boltTan.set(0, 0, 1);
+      } else {
+        _boltTan.normalize();
+      }
+      const refAxis = Math.abs(_boltTan.y) > 0.88 ? _boltUpX : _boltUpY;
+      _boltBin.crossVectors(_boltTan, refAxis).normalize();
+      _boltNrm.crossVectors(_boltTan, _boltBin).normalize();
+
+      const t = i / lastIdx;
+      const taper = taperBothEnds
+        ? Math.max(0.03, Math.sin(t * Math.PI))
+        : Math.max(0.03, 1 - t * 0.96);
+      const r = Math.max(0.003, baseRadius * taper);
+
+      positions.push(
+        p.x + _boltBin.x * r,
+        p.y + _boltBin.y * r,
+        p.z + _boltBin.z * r,
+        p.x + _boltNrm.x * r,
+        p.y + _boltNrm.y * r,
+        p.z + _boltNrm.z * r,
+        p.x - _boltBin.x * r,
+        p.y - _boltBin.y * r,
+        p.z - _boltBin.z * r,
+        p.x - _boltNrm.x * r,
+        p.y - _boltNrm.y * r,
+        p.z - _boltNrm.z * r,
+      );
+    }
+
+    for (let i = 0; i < lastIdx; i++) {
+      const r0 = baseVertex + i * 4;
+      const r1 = baseVertex + (i + 1) * 4;
+      for (let side = 0; side < 4; side++) {
+        const nextSide = (side + 1) % 4;
+        const a = r0 + side;
+        const b = r0 + nextSide;
+        const c = r1 + side;
+        const d = r1 + nextSide;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    indices.push(
+      baseVertex,
+      baseVertex + 2,
+      baseVertex + 1,
+      baseVertex,
+      baseVertex + 3,
+      baseVertex + 2,
+    );
+    const tail = baseVertex + lastIdx * 4;
+    indices.push(tail, tail + 1, tail + 2, tail, tail + 2, tail + 3);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds Image-1 style sculpted 3D faceted crystalline lightning lance geometry:
+ * pointed diamond keel base -> flared swept star-crystal guard -> fluted concave crystalline spire -> razor tip.
+ * Anchored at z = 0 extending along +Z to +length with flat-faceted beveled planes.
+ */
+export function buildCrystalLightningLanceGeometry(
+  radius: number,
+  length: number,
+  starPoints = 6,
+): THREE.BufferGeometry {
+  const radialSegs = starPoints * 2;
+  const rings = 14;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let zi = 0; zi <= rings; zi++) {
+    const h = zi / rings; // 0 = base keel point, 1 = razor spear apex
+    const z = h * length;
+
+    let profile: number;
+    let fluteDepth: number;
+    if (h <= 0.13) {
+      // Pointed diamond keel flaring sharply into the crystal crown base
+      const t = h / 0.13;
+      profile = 0.03 + 1.22 * Math.pow(t, 0.72);
+      fluteDepth = 0.28 + 0.24 * t;
+    } else {
+      // Concave-curved crystalline spire tapering to razor tip
+      const t = (h - 0.13) / 0.87;
+      profile = 1.25 * Math.pow(Math.max(0.015, 1 - t), 1.38);
+      fluteDepth = 0.52 * (1 - t * 0.55);
+    }
+
+    const twist = h * 0.28;
+    for (let ai = 0; ai <= radialSegs; ai++) {
+      const u = ai / radialSegs;
+      const ang = u * Math.PI * 2 + twist;
+      const isPeak = ai % 2 === 0;
+      const starMult = isPeak ? 1.0 + fluteDepth * 0.26 : 1.0 - fluteDepth;
+      const asym = 1.0 + (isPeak ? Math.sin(ai * 1.9) * 0.09 : 0);
+      const rad = Math.max(0.014, radius * profile * starMult * asym);
+      // Slight backward flare on base star points for the iconic Image-1 silhouette
+      const zFlare = h > 0.08 && h < 0.22 && isPeak ? -length * 0.035 : 0;
+      positions.push(Math.cos(ang) * rad, Math.sin(ang) * rad, Math.max(0, z + zFlare));
+      uvs.push(u * 2.0, h);
+    }
+  }
+
+  for (let zi = 0; zi < rings; zi++) {
+    for (let ai = 0; ai < radialSegs; ai++) {
+      const a = zi * (radialSegs + 1) + ai;
+      const b = a + 1;
+      const c = a + (radialSegs + 1);
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const indexed = new THREE.BufferGeometry();
+  indexed.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  indexed.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  indexed.setIndex(indices);
+  // Convert to non-indexed flat crystal facets so every beveled ridge and valley catches light sharply
+  const faceted = indexed.toNonIndexed();
+  indexed.dispose();
+  faceted.computeVertexNormals();
+  faceted.computeBoundingBox();
+  faceted.computeBoundingSphere();
+  return faceted;
+}
+
+/**
+ * Builds Image-2 style swirling angular beveled energy blade fins wrapping around a sphere of `radius`.
+ */
+export function buildOrbEnergyBladeShellGeometry(
+  radius: number,
+  bladeCount = 6,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const segs = 12;
+
+  for (let b = 0; b < bladeCount; b++) {
+    const phi0 = (b / bladeCount) * Math.PI * 2;
+    const tiltX = ((b % 3) - 1) * 0.62 + (b % 2 === 0 ? 0.28 : -0.28);
+    const tiltY = (b / bladeCount) * Math.PI;
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tiltX, tiltY, phi0));
+    const baseVert = positions.length / 3;
+    const pA = new THREE.Vector3();
+    const pB = new THREE.Vector3();
+    const pC = new THREE.Vector3();
+
+    for (let i = 0; i <= segs; i++) {
+      const f = i / segs;
+      const theta = -Math.PI * 0.48 + f * Math.PI * 1.15;
+      const env = Math.sin(f * Math.PI);
+      const rIn = radius * (0.86 + env * 0.14);
+      const rOut = radius * (0.94 + env * 0.28);
+      const halfW = radius * (0.04 + env * 0.17);
+
+      pA.set(Math.cos(theta) * rIn, Math.sin(theta) * rIn, -halfW).applyQuaternion(q);
+      pB.set(Math.cos(theta) * rOut, Math.sin(theta) * rOut, 0).applyQuaternion(q);
+      pC.set(Math.cos(theta) * rIn, Math.sin(theta) * rIn, halfW).applyQuaternion(q);
+
+      positions.push(pA.x, pA.y, pA.z, pB.x, pB.y, pB.z, pC.x, pC.y, pC.z);
+      uvs.push(0, f, 0.5, f, 1, f);
+    }
+
+    for (let i = 0; i < segs; i++) {
+      const row0 = baseVert + i * 3;
+      const row1 = baseVert + (i + 1) * 3;
+      indices.push(row0, row1, row0 + 1, row0 + 1, row1, row1 + 1);
+      indices.push(row0 + 1, row1 + 1, row0 + 2, row0 + 2, row1 + 1, row1 + 2);
+    }
+  }
+
+  const indexed = new THREE.BufferGeometry();
+  indexed.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  indexed.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  indexed.setIndex(indices);
+  const faceted = indexed.toNonIndexed();
+  indexed.dispose();
+  faceted.computeVertexNormals();
+  return faceted;
+}
+
+/**
+ * Builds an elongated diamond-prism crystal fragment for floating energy shards.
+ */
+export function buildCrystalShardGeometry(size = 0.13): THREE.BufferGeometry {
+  const raw = new THREE.OctahedronGeometry(size, 0);
+  raw.scale(0.45, 0.34, 1.65);
+  const faceted = raw.toNonIndexed();
+  raw.dispose();
+  faceted.computeVertexNormals();
+  return faceted;
+}
+
+/**
+ * Builds Image-1 style spiraling angular lightning arcs coiling tightly around the crystal lance + sharp outward spurs.
+ */
+function buildLanceSpiralArcSpecs(
+  radius: number,
+  length: number,
+  spiralCount: number,
+  seedOffset: number,
+): { curved: StylizedArcChainSpec[]; spurs: BoltPathSpec[] } {
+  const curved: StylizedArcChainSpec[] = [];
+  const spurs: BoltPathSpec[] = [];
+
+  for (let s = 0; s < spiralCount; s++) {
+    const pts: THREE.Vector3[] = [];
+    const steps = 15;
+    const baseTheta = (s / spiralCount) * Math.PI * 2 + seedOffset * 0.4;
+    const turns = 1.35 + (s % 2) * 0.35;
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      const z = length * (0.09 + f * 0.86);
+      const rCone = radius * 1.16 * Math.pow(Math.max(0.06, 1 - f), 1.18) + 0.06;
+      const zig = i > 0 && i < steps ? (i % 2 === 0 ? 1 : -1) * (0.06 + pseudoRand(seedOffset + s * 19 + i) * 0.09) : 0;
+      const theta = baseTheta + f * Math.PI * 2 * turns + zig * 2.1;
+      const rOut = rCone + Math.abs(zig) * 0.55;
+      const p = new THREE.Vector3(Math.cos(theta) * rOut, Math.sin(theta) * rOut, z);
+      pts.push(p);
+
+      // Fewer, bolder branching spurs kicking off the main spiral arcs
+      if (i > 2 && i < steps - 2 && i % 6 === 0 && s === 0) {
+        const spurDir = new THREE.Vector3(Math.cos(theta + zig), Math.sin(theta + zig), -0.3 + (i % 2) * 0.48).normalize();
+        const spurLen = radius * (0.78 + pseudoRand(seedOffset + i * 17 + s) * 0.52);
+        spurs.push({
+          start: p.clone(),
+          end: p.clone().addScaledVector(spurDir, spurLen),
+          segments: 4,
+          jitter: 0.12,
+          radius: 0.068,
+          seed: seedOffset + s * 41 + i * 9,
+          taperEnds: false,
+        });
+      }
+    }
+    curved.push({ points: pts, radius: s === 0 ? 0.098 : 0.078, taperBothEnds: true });
+  }
+  return { curved, spurs };
+}
+
+/**
+ * Builds bold, sweeping pure sky-blue orbital lightning arcs around a sphere of `radius`.
+ */
+export function buildOrbitalArcSpecs(
+  radius: number,
+  loopCount: number,
+  seedOffset: number,
+): { loops: StylizedArcChainSpec[]; spurs: BoltPathSpec[] } {
+  const loops: StylizedArcChainSpec[] = [];
+  const spurs: BoltPathSpec[] = [];
+
+  for (let l = 0; l < loopCount; l++) {
+    const pts: THREE.Vector3[] = [];
+    const steps = 11;
+    const tilt = new THREE.Euler(
+      (l / loopCount) * Math.PI * 1.4 + seedOffset * 0.25,
+      ((l * 2 + 1) / loopCount) * Math.PI,
+      l * 0.72,
+    );
+    const q = new THREE.Quaternion().setFromEuler(tilt);
+    const isOuterLoop = l % 2 === 0;
+    const span = isOuterLoop ? Math.PI * 1.32 : Math.PI * 1.02;
+    const startAng = pseudoRand(seedOffset + l * 23) * Math.PI * 2;
+
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      const a = startAng + f * span;
+      const env = Math.sin(f * Math.PI);
+      const zig = i > 0 && i < steps ? (i % 2 === 0 ? 1 : -1) * (0.1 + pseudoRand(seedOffset + l * 31 + i) * 0.15) : 0;
+      const r = radius * ((isOuterLoop ? 1.08 + env * 0.54 : 0.98 + env * 0.22) + zig);
+      const zWobble = Math.sin(f * Math.PI * 3 + l) * radius * 0.18 + zig * 0.45;
+      const p = new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, zWobble).applyQuaternion(q);
+      pts.push(p);
+
+      if (i === Math.floor(steps * 0.5) && l === 0) {
+        const outDir = p.clone().normalize().add(new THREE.Vector3(zig, -zig, 0.2)).normalize();
+        spurs.push({
+          start: p.clone(),
+          end: p.clone().addScaledVector(outDir, radius * (0.62 + pseudoRand(seedOffset + i * 13 + l) * 0.35)),
+          segments: 4,
+          jitter: radius * 0.16,
+          radius: 0.068,
+          seed: seedOffset + l * 53 + i * 7,
+          taperEnds: false,
+        });
+      }
+    }
+    loops.push({ points: pts, radius: isOuterLoop ? 0.096 : 0.074, taperBothEnds: true });
+  }
+  return { loops, spurs };
+}
+
+/**
+ * Builds sculpted, notched anime/faceted swept flame tongues curving backward from +Z toward -Z.
+ * Used for the redesigned Fireball cowl and Fire spell wakes.
+ */
+function buildSweptFlameTonguesGeometry(
+  radius: number,
+  length: number,
+  tongueCount: number,
+  flareOut = 0.28,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const segsAlong = 9;
+
+  for (let t = 0; t < tongueCount; t++) {
+    const baseAngle = (t / tongueCount) * Math.PI * 2;
+    const tongueLen = length * (0.84 + pseudoRand(t * 17.3 + 5) * 0.34);
+    const halfWidthBase = ((Math.PI * 2 * radius) / tongueCount) * (0.48 + (t % 2) * 0.14);
+    const twistDir = t % 2 === 0 ? 1 : -1;
+    const hookTurn = twistDir * (0.28 + pseudoRand(t * 31.1) * 0.26);
+    const baseVert = positions.length / 3;
+
+    for (let i = 0; i <= segsAlong; i++) {
+      const f = i / segsAlong; // 0 = front leading shoulder (+Z), 1 = hooked tip (-Z)
+      const z = radius * 0.42 - f * tongueLen;
+      // Smooth wrap around the orb crown then flare outward with sharp jagged sawtooth notches
+      const notch = i > 0 && i < segsAlong ? Math.sin(f * Math.PI * 5.0 + t * 1.9) * 0.18 : 0;
+      const radialEnv = Math.sin(Math.min(1, f * 1.25) * Math.PI * 0.55);
+      const rCenter = radius * (0.78 + radialEnv * (0.28 + flareOut) + notch);
+      const ang = baseAngle + f * hookTurn;
+
+      // Blade tapers to a sharp hooked tip at f = 1
+      const widthEnv = Math.sin(Math.pow(f, 0.65) * Math.PI) * (1 - f * 0.45);
+      const halfW = Math.max(0.015, halfWidthBase * (0.24 + widthEnv * 0.92));
+
+      const cx = Math.cos(ang) * rCenter;
+      const cy = Math.sin(ang) * rCenter;
+      const tx = -Math.sin(ang);
+      const ty = Math.cos(ang);
+
+      positions.push(cx - tx * halfW, cy - ty * halfW, z);
+      positions.push(cx + tx * halfW, cy + ty * halfW, z);
+      uvs.push(0, 1 - f);
+      uvs.push(1, 1 - f);
+    }
+
+    for (let i = 0; i < segsAlong; i++) {
+      const a = baseVert + i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds a tapered jagged comet-wake cone extending from z = 0 backward to z = -tailLength.
+ * Deep fluted angular notches break up the cone into crisp fiery/water plumes instead of a smooth cone.
+ */
+function buildJaggedFlameTailGeometry(
+  baseRadius: number,
+  tailLength: number,
+  flutes = 9,
+): THREE.BufferGeometry {
+  const segsZ = 10;
+  const segsAng = flutes * 2;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let zi = 0; zi <= segsZ; zi++) {
+    const f = zi / segsZ; // 0 = base (z = 0), 1 = jagged tip (z = -tailLength)
+    const z = -f * tailLength;
+    const baseTaper = Math.pow(Math.max(0.01, 1 - f), 0.78);
+    for (let ai = 0; ai <= segsAng; ai++) {
+      const uAng = ai / segsAng;
+      const ang = uAng * Math.PI * 2;
+      const fluteWave = Math.sin(ang * flutes + f * 4.5);
+      const jaggedNotch = 1 + fluteWave * (0.16 + f * 0.24);
+      const rad = Math.max(0.012, baseRadius * baseTaper * jaggedNotch);
+      const zSer = z - Math.max(0, fluteWave) * (0.14 * tailLength) * (0.3 + f * 0.7);
+      positions.push(Math.cos(ang) * rad, Math.sin(ang) * rad, zSer);
+      uvs.push(uAng * 2.0, 1 - f);
+    }
+  }
+
+  for (let zi = 0; zi < segsZ; zi++) {
+    for (let ai = 0; ai < segsAng; ai++) {
+      const a = zi * (segsAng + 1) + ai;
+      const b = a + 1;
+      const c = a + (segsAng + 1);
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds a sleek tapering slipstream ribbon spiraling backward from z = 0 to z = -tailLength.
+ */
+function buildSlipstreamRibbonGeometry(
+  radius: number,
+  tailLength: number,
+  turns: number,
+  halfWidth: number,
+  phaseOffset = 0,
+): THREE.BufferGeometry {
+  const segs = 28;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segs; i++) {
+    const f = i / segs;
+    const z = -f * tailLength;
+    const ang = phaseOffset + f * Math.PI * 2 * turns;
+    const rad = radius * (1.02 - f * 0.68);
+    const w = Math.max(0.015, halfWidth * (1 - f * 0.82) * Math.sin(Math.min(1, 0.22 + f * 0.85) * Math.PI * 0.85));
+    const cx = Math.cos(ang);
+    const sy = Math.sin(ang);
+    positions.push(cx * rad, sy * rad, z - w);
+    positions.push(cx * (rad + w * 0.55), sy * (rad + w * 0.55), z + w);
+    uvs.push(0, 1 - f);
+    uvs.push(1, 1 - f);
+  }
+
+  for (let i = 0; i < segs; i++) {
+    const a = i * 2;
+    const b = a + 1;
+    const c = a + 2;
+    const d = a + 3;
+    indices.push(a, c, b, b, c, d);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+type MotionTailUpdater = (elapsedSec: number, opacity: number, surged: boolean, motion: number) => void;
+
+/**
+ * Attaches an element-tailored directional motion tail + aerodynamic bow effect to `group`
+ * at `(0, 0, recipe.radius)` so it streams cleanly backward along `-Z` whenever the Compress orb moves,
+ * without tumbling around with `bodyPivot`. Returns a zero-GC per-frame updater.
+ */
+function attachCompressMotionRig(
+  group: THREE.Group,
+  element: ElementId,
+  recipe: SpellModelRecipe,
+  preset: SpellEffectPreset,
+  textures: SpellStudioTextureCache,
+  extraGeos: THREE.BufferGeometry[],
+  extraMats: THREE.Material[],
+  shaderMatsOut: THREE.ShaderMaterial[],
+): MotionTailUpdater {
+  const motionGroup = new THREE.Group();
+  motionGroup.position.set(0, 0, recipe.radius);
+  motionGroup.visible = false;
+  group.add(motionGroup);
+
+  const noiseTex = textures.getNoise(preset.noise);
+  const shardColors: string[] =
+    element === 'FIRE'
+      ? ['#fef9c3', '#fb923c', '#f97316', '#dc2626']
+      : element === 'EARTH'
+        ? ['#fef3c7', '#f59e0b', '#d97706', '#92400e']
+        : element === 'WATER'
+          ? ['#e0f2fe', '#7dd3fc', '#38bdf8', '#0284c7']
+          : ['#ffffff', '#e0f2fe', '#bae6fd', '#67e8f9'];
+
+  const shardGeo = new THREE.OctahedronGeometry(0.11, 0);
+  if (element === 'AIR') {
+    shardGeo.scale(0.32, 0.18, 3.2);
+  } else if (element === 'EARTH') {
+    shardGeo.scale(0.85, 0.65, 1.45);
+  } else {
+    shardGeo.scale(0.55, 0.38, 2.15);
+  }
+  const shardMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#ffffff'),
+    transparent: true,
+    opacity: 0.94,
+    depthWrite: false,
+    blending: element === 'EARTH' ? THREE.NormalBlending : THREE.AdditiveBlending,
+  });
+  extraGeos.push(shardGeo);
+  extraMats.push(shardMat);
+
+  const shardCount = element === 'FIRE' ? 24 : element === 'WATER' ? 18 : 16;
+  const shardInstanced = new THREE.InstancedMesh(shardGeo, shardMat, shardCount);
+  shardInstanced.frustumCulled = false;
+  shardInstanced.renderOrder = 14;
+  const tmpCol = new THREE.Color();
+  for (let i = 0; i < shardCount; i++) {
+    tmpCol.set(shardColors[i % shardColors.length]);
+    shardInstanced.setColorAt(i, tmpCol);
+  }
+  if (shardInstanced.instanceColor) shardInstanced.instanceColor.needsUpdate = true;
+  motionGroup.add(shardInstanced);
+
+  const ribbonSpinners: THREE.Mesh[] = [];
+  const coneCollarMats: THREE.MeshBasicMaterial[] = [];
+  const tailMeshes: THREE.Mesh[] = [];
+  const tailMaxSpan = recipe.radius * (element === 'FIRE' ? 4.3 : element === 'AIR' ? 3.8 : 3.3);
+
+  if (element === 'FIRE') {
+    // Inner bright yellow-orange comet wake + outer notched crimson flame plume + forward Mach flame collar
+    const innerTailGeo = buildJaggedFlameTailGeometry(recipe.radius * 0.9, recipe.radius * 3.4, 9);
+    const outerTailGeo = buildJaggedFlameTailGeometry(recipe.radius * 1.14, recipe.radius * 4.2, 7);
+    const collarGeo = new THREE.ConeGeometry(recipe.radius * 1.16, recipe.radius * 1.05, 10, 1, true);
+    collarGeo.rotateX(-Math.PI / 2);
+    collarGeo.translate(0, 0, recipe.radius * 0.08);
+    extraGeos.push(innerTailGeo, outerTailGeo, collarGeo);
+
+    const innerTailMat = createSpellShaderMaterial(preset, noiseTex, true, true);
+    const outerTailMat = createSpellShaderMaterial(
+      { ...preset, colorCore: '#ff7b00', colorMid: '#ef4444', colorEdge: '#991b1b' },
+      textures.getNoise('flames'),
+      false,
+      true,
+    );
+    const collarMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#fdba74'),
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    extraMats.push(innerTailMat, outerTailMat, collarMat);
+    shaderMatsOut.push(innerTailMat, outerTailMat);
+    coneCollarMats.push(collarMat);
+
+    const innerMesh = new THREE.Mesh(innerTailGeo, innerTailMat);
+    innerMesh.renderOrder = 11;
+    const outerMesh = new THREE.Mesh(outerTailGeo, outerTailMat);
+    outerMesh.renderOrder = 12;
+    const collarMesh = new THREE.Mesh(collarGeo, collarMat);
+    collarMesh.renderOrder = 13;
+    motionGroup.add(innerMesh, outerMesh, collarMesh);
+    tailMeshes.push(innerMesh, outerMesh);
+    ribbonSpinners.push(outerMesh);
+  } else if (element === 'EARTH') {
+    // Atmospheric re-entry fire-orange nose cone + billowing amber-sandstone dusty meteor wake
+    const heatPreset = SPELL_ELEMENT_PRESETS.FIRE;
+    const meteorTailGeo = buildJaggedFlameTailGeometry(recipe.radius * 0.96, recipe.radius * 3.1, 8);
+    const heatWakeGeo = buildJaggedFlameTailGeometry(recipe.radius * 0.68, recipe.radius * 2.2, 6);
+    const entryConeGeo = new THREE.ConeGeometry(recipe.radius * 1.24, recipe.radius * 1.35, 12, 1, true);
+    entryConeGeo.rotateX(-Math.PI / 2);
+    entryConeGeo.translate(0, 0, recipe.radius * 0.25);
+    extraGeos.push(meteorTailGeo, heatWakeGeo, entryConeGeo);
+
+    const meteorTailMat = createSpellShaderMaterial(preset, textures.getNoise('flames'), false, true);
+    const heatWakeMat = createSpellShaderMaterial(
+      { ...heatPreset, colorCore: '#fde68a', colorMid: '#f59e0b', colorEdge: '#92400e', glow: 1.15 },
+      textures.getNoise('flames'),
+      true,
+      true,
+    );
+    const entryConeMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#fb923c'),
+      transparent: true,
+      opacity: 0.74,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    extraMats.push(meteorTailMat, heatWakeMat, entryConeMat);
+    shaderMatsOut.push(meteorTailMat, heatWakeMat);
+    coneCollarMats.push(entryConeMat);
+
+    const meteorMesh = new THREE.Mesh(meteorTailGeo, meteorTailMat);
+    meteorMesh.renderOrder = 11;
+    const heatMesh = new THREE.Mesh(heatWakeGeo, heatWakeMat);
+    heatMesh.renderOrder = 12;
+    const entryMesh = new THREE.Mesh(entryConeGeo, entryConeMat);
+    entryMesh.renderOrder = 13;
+    motionGroup.add(meteorMesh, heatMesh, entryMesh);
+    tailMeshes.push(meteorMesh, heatMesh);
+    ribbonSpinners.push(meteorMesh);
+  } else if (element === 'WATER') {
+    // Aqua comet wake + 2 spiraling hydro-stream ribbons + foaming front bow collar
+    const wakeGeo = buildJaggedFlameTailGeometry(recipe.radius * 0.94, recipe.radius * 3.1, 8);
+    const ribGeoA = buildSlipstreamRibbonGeometry(recipe.radius * 1.08, recipe.radius * 3.3, 1.4, 0.2, 0);
+    const ribGeoB = buildSlipstreamRibbonGeometry(recipe.radius * 1.02, recipe.radius * 3.1, 1.4, 0.16, Math.PI);
+    const bowGeo = new THREE.ConeGeometry(recipe.radius * 1.2, recipe.radius * 0.92, 14, 1, true);
+    bowGeo.rotateX(-Math.PI / 2);
+    bowGeo.translate(0, 0, recipe.radius * 0.16);
+    extraGeos.push(wakeGeo, ribGeoA, ribGeoB, bowGeo);
+
+    const wakeMat = createSpellShaderMaterial(preset, noiseTex, false, true);
+    const ribMat = createSpellShaderMaterial(preset, noiseTex, true, true);
+    const bowMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#bae6fd'),
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    extraMats.push(wakeMat, ribMat, bowMat);
+    shaderMatsOut.push(wakeMat, ribMat);
+    coneCollarMats.push(bowMat);
+
+    const wakeMesh = new THREE.Mesh(wakeGeo, wakeMat);
+    wakeMesh.renderOrder = 11;
+    const ribMeshA = new THREE.Mesh(ribGeoA, ribMat);
+    ribMeshA.renderOrder = 13;
+    const ribMeshB = new THREE.Mesh(ribGeoB, ribMat);
+    ribMeshB.renderOrder = 13;
+    const bowMesh = new THREE.Mesh(bowGeo, bowMat);
+    bowMesh.renderOrder = 13;
+    motionGroup.add(wakeMesh, ribMeshA, ribMeshB, bowMesh);
+    tailMeshes.push(wakeMesh, ribMeshA, ribMeshB);
+    ribbonSpinners.push(ribMeshA, ribMeshB);
+  } else {
+    // AIR: Stacked supersonic Prandtl-Glauert Mach vapor cones + 3 spiraling cyan-white slipstream ribbons
+    const machGeoA = new THREE.ConeGeometry(recipe.radius * 1.38, recipe.radius * 1.15, 16, 1, true);
+    machGeoA.rotateX(-Math.PI / 2);
+    machGeoA.translate(0, 0, recipe.radius * 0.22);
+    const machGeoB = new THREE.ConeGeometry(recipe.radius * 1.62, recipe.radius * 1.35, 16, 1, true);
+    machGeoB.rotateX(-Math.PI / 2);
+    machGeoB.translate(0, 0, -recipe.radius * 0.45);
+
+    const machMatA = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#f0fdfa'),
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const machMatB = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#67e8f9'),
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const ribMat = createSpellShaderMaterial(preset, noiseTex, false, true);
+    extraGeos.push(machGeoA, machGeoB);
+    extraMats.push(machMatA, machMatB, ribMat);
+    shaderMatsOut.push(ribMat);
+    coneCollarMats.push(machMatA, machMatB);
+
+    const machMeshA = new THREE.Mesh(machGeoA, machMatA);
+    machMeshA.renderOrder = 13;
+    const machMeshB = new THREE.Mesh(machGeoB, machMatB);
+    machMeshB.renderOrder = 12;
+    motionGroup.add(machMeshA, machMeshB);
+
+    for (let k = 0; k < 3; k++) {
+      const rGeo = buildSlipstreamRibbonGeometry(
+        recipe.radius * (0.98 + k * 0.08),
+        recipe.radius * 3.65,
+        1.75,
+        0.16,
+        (k * Math.PI * 2) / 3,
+      );
+      extraGeos.push(rGeo);
+      const rMesh = new THREE.Mesh(rGeo, ribMat);
+      rMesh.renderOrder = 12;
+      motionGroup.add(rMesh);
+      tailMeshes.push(rMesh);
+      ribbonSpinners.push(rMesh);
+    }
+  }
+
+  return (elapsedSec, opacity, surged, motion) => {
+    const m = Math.max(0, Math.min(1.2, motion));
+    if (m < 0.03 || opacity < 0.02) {
+      motionGroup.visible = false;
+      return;
+    }
+    motionGroup.visible = true;
+    const lenScale = 0.25 + m * 0.85;
+    const radScale = 0.72 + m * 0.32;
+    for (let i = 0; i < tailMeshes.length; i++) {
+      tailMeshes[i].scale.set(radScale, radScale, lenScale);
+    }
+    for (let i = 0; i < ribbonSpinners.length; i++) {
+      ribbonSpinners[i].rotation.z = elapsedSec * (i % 2 === 0 ? 7.5 : -6.2) * (0.65 + m * 0.55);
+    }
+    for (let i = 0; i < coneCollarMats.length; i++) {
+      const baseOp = i === 0 ? 0.74 : 0.56;
+      coneCollarMats[i].opacity = Math.max(0, Math.min(0.95, opacity * m * baseOp));
+      if (surged) coneCollarMats[i].color.set('#fef08a');
+    }
+    shardMat.opacity = Math.max(0, Math.min(0.96, opacity * m));
+
+    const speed = 1.9 + m * 1.45;
+    for (let i = 0; i < shardCount; i++) {
+      const phase = (elapsedSec * speed + i / shardCount + pseudoRand(i * 19.7) * 0.3) % 1;
+      const z = -0.15 - phase * tailMaxSpan * (0.45 + m * 0.65);
+      const ang = i * 2.39996 + elapsedSec * (2.6 + (i % 3) * 0.7);
+      const spread =
+        recipe.radius *
+        (0.28 + pseudoRand(i * 41.3) * 0.88) *
+        (1.0 - phase * 0.52) *
+        (element === 'FIRE' ? 1.18 : 1.0);
+      _rockDummy.position.set(Math.cos(ang) * spread, Math.sin(ang) * spread, z);
+      _rockDummy.rotation.set(
+        elapsedSec * 5.0 + i,
+        elapsedSec * 3.8 - i * 0.6,
+        ang,
+      );
+      const sc =
+        (0.75 + (i % 4) * 0.28) *
+        Math.max(0.12, 1 - phase * 0.82) *
+        m *
+        (surged ? 1.25 : 1.0);
+      _rockDummy.scale.setScalar(sc);
+      _rockDummy.updateMatrix();
+      shardInstanced.setMatrixAt(i, _rockDummy.matrix);
+    }
+    shardInstanced.instanceMatrix.needsUpdate = true;
+  };
+}
+
+/**
+ * Builds a complete back-anchored (z = 0) Spell Studio 3D spell rig:
+ * 0) Optional BackSide outer-silhouette ink hull (renderOrder 10 — zero hole outlines)
  * 1) Solid opaque incandescent inner core shell (renderOrder 11 — blocks background & clash rays completely)
  * 2) Crisp opaque turbulent outer energy aura shell (renderOrder 12 — Fresnel rim + hard cutout flames)
  * 3) Secondary elemental energy ring (renderOrder 13)
@@ -1806,7 +2898,7 @@ export function createDualShellSpellRig(
       group.add(bodyPivot, accentRing);
 
       onUpdateRocks = (elapsedSec, _opacity, surged) => {
-        const pulse = (surged ? 1.55 : 0.78) + Math.sin(elapsedSec * 5.2) * 0.18;
+        const pulse = (surged ? 1.12 : 0.78) + Math.sin(elapsedSec * 5.2) * 0.18;
         for (let i = 0; i < rockMaterials.length; i++) {
           rockMaterials[i].emissiveIntensity = pulse;
         }
@@ -1841,19 +2933,34 @@ export function createDualShellSpellRig(
       bodyPivot.add(accentRing);
       group.add(bodyPivot);
 
-      onUpdateRocks = (elapsedSec, _opacity, surged) => {
-        const pulse = (surged ? 1.85 : 0.88) + Math.sin(elapsedSec * 8.0) * 0.2;
+      const boulderShaderMats: THREE.ShaderMaterial[] = [];
+      const boulderMotionUpdater = attachCompressMotionRig(
+        group,
+        'EARTH',
+        recipe,
+        preset,
+        textures,
+        extraGeos,
+        extraMats,
+        boulderShaderMats,
+      );
+
+      onUpdateRocks = (elapsedSec, opacity, surged, _dissolve = 0, motion = 0) => {
+        const m = Math.max(0, Math.min(1.2, motion));
+        const pulse = (surged ? 1.2 : 0.88) + Math.sin(elapsedSec * 8.0) * 0.2 + m * 0.35;
         for (let i = 0; i < rockMaterials.length; i++) {
           rockMaterials[i].emissiveIntensity = pulse;
         }
-        const orbitR = recipe.radius * 1.34;
+        const orbitR = recipe.radius * (1.34 + m * 0.14);
         for (let i = 0; i < satCount; i++) {
-          const ang = elapsedSec * (2.6 + (i % 3) * 0.65) + (i / satCount) * Math.PI * 2;
+          const ang = elapsedSec * (2.6 + m * 1.8 + (i % 3) * 0.65) + (i / satCount) * Math.PI * 2;
           const tilt = ((i % 2 === 0 ? 1 : -1) * 0.55) + Math.sin(elapsedSec * 2 + i) * 0.18;
+          // Sweep pebbles into a trailing wake behind the hurtling meteor boulder when in motion
+          const wakeZ = m > 0.25 ? -m * (0.45 + (i % 3) * 0.42) : 0;
           _rockDummy.position.set(
             Math.cos(ang) * orbitR,
             Math.sin(ang) * orbitR * Math.cos(tilt),
-            Math.sin(ang) * orbitR * Math.sin(tilt),
+            Math.sin(ang) * orbitR * Math.sin(tilt) + wakeZ,
           );
           _rockDummy.rotation.set(elapsedSec * 3.2 + i, elapsedSec * 2.4 - i, i * 0.8);
           _rockDummy.scale.setScalar((0.75 + (i % 3) * 0.22) * (surged ? 1.15 : 1.0));
@@ -1861,6 +2968,29 @@ export function createDualShellSpellRig(
           satMesh.setMatrixAt(i, _rockDummy.matrix);
         }
         satMesh.instanceMatrix.needsUpdate = true;
+        boulderMotionUpdater(elapsedSec, opacity, surged, m);
+      };
+
+      return {
+        group,
+        bodyPivot,
+        materials: boulderShaderMats,
+        outlineMat: null,
+        accentRing,
+        accentMat,
+        archetype: recipe.archetype,
+        isWhirlBeam: false,
+        isSolidRockWall: false,
+        isSolidRockForm: true,
+        onUpdateRocks,
+        length: trueLength,
+        preset,
+        dispose: () => {
+          ringGeo.dispose();
+          accentMat.dispose();
+          for (const g of extraGeos) g.dispose();
+          for (const m of extraMats) m.dispose();
+        },
       };
     } else if (isSolidEarthBolt) {
       // EARTH + BASE (DEFAULT BOLT): Sculpted chiseled crystal-flint warhead dart with 3 angled stone stabilizer fins & glowing amber core band
@@ -1905,11 +3035,11 @@ export function createDualShellSpellRig(
       group.add(bodyPivot, accentRing);
 
       onUpdateRocks = (elapsedSec, opacity, surged) => {
-        const pulse = (surged ? 1.85 : 0.92) + Math.sin(elapsedSec * 9.5) * 0.2;
+        const pulse = (surged ? 1.22 : 0.92) + Math.sin(elapsedSec * 9.5) * 0.2;
         for (let i = 0; i < rockMaterials.length; i++) {
           rockMaterials[i].emissiveIntensity = pulse;
         }
-        runeCoreMat.color.set(surged ? '#fef08a' : '#f59e0b');
+        runeCoreMat.color.set(surged ? '#fde047' : '#f59e0b');
         runeCoreMat.opacity = Math.max(0, Math.min(0.95, opacity * 0.9));
       };
     } else {
@@ -1922,14 +3052,14 @@ export function createDualShellSpellRig(
       lanceMesh.receiveShadow = true;
       bodyPivot.add(lanceMesh);
 
-      // 3 tapered jagged stone collar bands + glowing amber fissure rings hugging the cone lance-head
-      const collarGeo = buildFacetedRockGeometry(recipe.radius * 0.82, 0, 53, 1.32, 1.32, 0.28);
-      const glowRingGeo = new THREE.TorusGeometry(recipe.radius * 0.92, 0.045, 6, 14);
+      // 3 tapered jagged stone collar bands + glowing amber fissure rings hugging the fractured lance
+      const collarGeo = buildFacetedRockGeometry(recipe.radius * 0.82, 0, 53, 1.38, 1.38, 0.28);
+      const glowRingGeo = new THREE.TorusGeometry(recipe.radius * 0.9, 0.042, 6, 6);
       extraGeos.push(collarGeo, glowRingGeo);
       const collarSpecs: Array<{ z: number; sc: number }> = [
-        { z: 0.1, sc: 1.05 },
-        { z: 0.34, sc: 0.76 },
-        { z: 0.58, sc: 0.48 },
+        { z: 0.1, sc: 1.06 },
+        { z: 0.34, sc: 0.74 },
+        { z: 0.58, sc: 0.45 },
       ];
       for (let i = 0; i < collarSpecs.length; i++) {
         const { z, sc } = collarSpecs[i];
@@ -1937,24 +3067,66 @@ export function createDualShellSpellRig(
         collar.position.z = recipe.length * z;
         collar.rotation.z = i * 0.8;
         collar.scale.setScalar(sc);
+        collar.castShadow = true;
         bodyPivot.add(collar);
 
         const gRing = new THREE.Mesh(glowRingGeo, runeCoreMat);
-        gRing.position.z = recipe.length * (z + 0.04);
+        gRing.position.z = recipe.length * (z + 0.035);
         gRing.scale.setScalar(sc);
+        gRing.rotation.z = i * 0.5;
         gRing.renderOrder = 13;
         bodyPivot.add(gRing);
+      }
+
+      // Sharp protruding swept-back basalt thorns & crown spikes breaking up the cone silhouette
+      const thornGeoRaw = new THREE.ConeGeometry(recipe.radius * 0.22, recipe.length * 0.46, 4);
+      thornGeoRaw.translate(0, recipe.length * 0.2, 0);
+      const thornGeo = thornGeoRaw.toNonIndexed();
+      thornGeoRaw.dispose();
+      thornGeo.computeVertexNormals();
+      extraGeos.push(thornGeo);
+
+      const spikeRings: Array<{ count: number; zFrac: number; radMult: number; tiltBack: number; scale: number; phase: number }> = [
+        // Heavy flared rear crown spikes angled outward & backward
+        { count: 5, zFrac: 0.14, radMult: 0.78, tiltBack: 1.05, scale: 1.08, phase: 0.18 },
+        // Mid-body jagged barbs bristling along the taper
+        { count: 5, zFrac: 0.38, radMult: 0.52, tiltBack: 1.18, scale: 0.86, phase: 0.82 },
+        // Forward spearhead tooth fins gripping the tip
+        { count: 4, zFrac: 0.62, radMult: 0.28, tiltBack: 1.28, scale: 0.62, phase: 0.4 },
+      ];
+      for (let rIdx = 0; rIdx < spikeRings.length; rIdx++) {
+        const ring = spikeRings[rIdx];
+        for (let i = 0; i < ring.count; i++) {
+          const ang = (i / ring.count) * Math.PI * 2 + ring.phase;
+          const jitter = 0.88 + (((i * 7 + rIdx * 3) % 5) / 4) * 0.28;
+          const spikePivot = new THREE.Group();
+          spikePivot.position.set(
+            Math.cos(ang) * recipe.radius * ring.radMult,
+            Math.sin(ang) * recipe.radius * ring.radMult,
+            recipe.length * ring.zFrac,
+          );
+          spikePivot.rotation.z = ang - Math.PI / 2;
+          const spikeMesh = new THREE.Mesh(
+            thornGeo,
+            i % 2 === 0 ? (rIdx === 1 ? warmRockMat : darkRockMat) : primaryRockMat,
+          );
+          spikeMesh.rotation.x = -ring.tiltBack;
+          spikeMesh.scale.set(ring.scale * 0.9, ring.scale * jitter, ring.scale * 0.72);
+          spikeMesh.castShadow = true;
+          spikePivot.add(spikeMesh);
+          bodyPivot.add(spikePivot);
+        }
       }
 
       accentRing.position.z = 0.08;
       group.add(bodyPivot, accentRing);
 
       onUpdateRocks = (elapsedSec, opacity, surged) => {
-        const pulse = (surged ? 1.9 : 0.92) + Math.sin(elapsedSec * 9.0) * 0.22;
+        const pulse = (surged ? 1.25 : 0.92) + Math.sin(elapsedSec * 9.0) * 0.22;
         for (let i = 0; i < rockMaterials.length; i++) {
           rockMaterials[i].emissiveIntensity = pulse;
         }
-        runeCoreMat.color.set(surged ? '#fef08a' : '#f59e0b');
+        runeCoreMat.color.set(surged ? '#fde047' : '#f59e0b');
         runeCoreMat.opacity = Math.max(0, Math.min(0.95, opacity * 0.88));
       };
     }
@@ -1975,6 +3147,688 @@ export function createDualShellSpellRig(
       preset,
       dispose: () => {
         ringGeo.dispose();
+        accentMat.dispose();
+        for (const g of extraGeos) g.dispose();
+        for (const m of extraMats) m.dispose();
+      },
+    };
+  }
+
+  // ── STYLIZED 3D FANTASY CRYSTALLINE ELECTRICITY RIGS (Matches Reference Art: Crystal Lance + Plasma Orb + Arcs + Shards) ──
+  if (element === 'LIGHTNING') {
+    const coreCrystalMat = createCrystallineLightningMaterial(noiseTex, 'core', false);
+    const crystalGlassMat = createCrystallineLightningMaterial(noiseTex, 'crystal', true);
+    const bloomAuraMat = createCrystallineLightningMaterial(noiseTex, 'bloom', false);
+    const boltCoreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#ffffff'),
+      transparent: true,
+      opacity: 0.98,
+      depthWrite: true,
+      side: THREE.DoubleSide,
+    });
+    const boltSheathMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#38bdf8'),
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const shardMat = createCrystallineLightningMaterial(noiseTex, 'crystal', true);
+    const sparkMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#7dd3fc'),
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const crystalShaderMats: THREE.ShaderMaterial[] = [
+      coreCrystalMat,
+      crystalGlassMat,
+      bloomAuraMat,
+      shardMat,
+    ];
+    extraMats.push(
+      coreCrystalMat,
+      crystalGlassMat,
+      bloomAuraMat,
+      boltCoreMat,
+      boltSheathMat,
+      shardMat,
+      sparkMat,
+    );
+
+    const phaseGroups: Array<{ group: THREE.Group; phase: number; spinBias: number }> = [0, 1, 2].map(
+      (idx) => {
+        const g = new THREE.Group();
+        bodyPivot.add(g);
+        return { group: g, phase: idx * 2.1, spinBias: idx % 2 === 0 ? 1 : -1 };
+      },
+    );
+
+    const addBoltLayer = (
+      target: THREE.Group,
+      specs: BoltPathSpec[],
+      coreRadMult: number,
+      glowRadMult: number,
+    ) => {
+      if (specs.length === 0) return;
+      const cGeo = buildMergedFacetedBoltsGeometry(specs.map((s) => ({ ...s, radius: s.radius * coreRadMult })));
+      const gGeo = buildMergedFacetedBoltsGeometry(specs.map((s) => ({ ...s, radius: s.radius * glowRadMult })));
+      extraGeos.push(cGeo, gGeo);
+      const gMesh = new THREE.Mesh(gGeo, boltSheathMat);
+      gMesh.renderOrder = 13;
+      const cMesh = new THREE.Mesh(cGeo, boltCoreMat);
+      cMesh.renderOrder = 14;
+      target.add(gMesh, cMesh);
+    };
+
+    const addCurvedArcLayer = (
+      target: THREE.Group,
+      chains: StylizedArcChainSpec[],
+      coreRadMult: number,
+      glowRadMult: number,
+    ) => {
+      if (chains.length === 0) return;
+      const cGeo = buildStylizedArcChainGeometry(
+        chains.map((c) => ({ ...c, radius: c.radius * coreRadMult })),
+      );
+      const gGeo = buildStylizedArcChainGeometry(
+        chains.map((c) => ({ ...c, radius: c.radius * glowRadMult })),
+      );
+      extraGeos.push(cGeo, gGeo);
+      const gMesh = new THREE.Mesh(gGeo, boltSheathMat);
+      gMesh.renderOrder = 13;
+      const cMesh = new THREE.Mesh(cGeo, boltCoreMat);
+      cMesh.renderOrder = 14;
+      target.add(gMesh, cMesh);
+    };
+
+    // Floating crystalline diamond fragments + fine pinpoint sparks
+    const shardGeo = buildCrystalShardGeometry(0.14);
+    const sparkGeo = new THREE.OctahedronGeometry(0.068, 0);
+    sparkGeo.scale(0.45, 2.2, 0.45);
+    extraGeos.push(shardGeo, sparkGeo);
+
+    const shardCount = form === 'compress' ? 20 : form === 'condense' ? 18 : 14;
+    const shardInstanced = new THREE.InstancedMesh(shardGeo, shardMat, shardCount);
+    shardInstanced.frustumCulled = false;
+    shardInstanced.renderOrder = 14;
+    bodyPivot.add(shardInstanced);
+
+    const sparkCount = form === 'compress' ? 20 : 14;
+    const sparkInstanced = new THREE.InstancedMesh(sparkGeo, sparkMat, sparkCount);
+    sparkInstanced.frustumCulled = false;
+    sparkInstanced.renderOrder = 15;
+    bodyPivot.add(sparkInstanced);
+
+    let trueLength = recipe.length;
+    const isWhirlBeam = form === 'whirl';
+
+    if (isWall) {
+      // Crystalline Lightning Prism Barrier: central towering faceted crystal monolith + twin flanking crystal spires + crackling barrier arcs
+      trueLength = 2.28;
+      const mainSpireGeo = buildCrystalLightningLanceGeometry(0.56, 2.35, 6);
+      const sideSpireGeo = buildCrystalLightningLanceGeometry(0.36, 1.92, 5);
+      const mainCoreGeo = buildCrystalLightningLanceGeometry(0.24, 2.18, 6);
+      const sideCoreGeo = buildCrystalLightningLanceGeometry(0.16, 1.75, 5);
+      const bloomGeo = buildCrystalLightningLanceGeometry(0.72, 2.42, 6);
+      extraGeos.push(mainSpireGeo, sideSpireGeo, mainCoreGeo, sideCoreGeo, bloomGeo);
+
+      const cBloom = new THREE.Mesh(bloomGeo, bloomAuraMat);
+      cBloom.renderOrder = 10;
+      const cBody = new THREE.Mesh(mainSpireGeo, crystalGlassMat);
+      cBody.renderOrder = 12;
+      const cCore = new THREE.Mesh(mainCoreGeo, coreCrystalMat);
+      cCore.renderOrder = 11;
+      bodyPivot.add(cBloom, cCore, cBody);
+
+      for (const side of [-1, 1]) {
+        const sBody = new THREE.Mesh(sideSpireGeo, crystalGlassMat);
+        sBody.position.x = side * 0.96;
+        sBody.rotation.y = -side * 0.08;
+        sBody.renderOrder = 12;
+        const sCore = new THREE.Mesh(sideCoreGeo, coreCrystalMat);
+        sCore.position.x = side * 0.96;
+        sCore.rotation.y = -side * 0.08;
+        sCore.renderOrder = 11;
+        bodyPivot.add(sCore, sBody);
+      }
+
+      const bins: [BoltPathSpec[], BoltPathSpec[], BoltPathSpec[]] = [[], [], []];
+      for (let i = 0; i < 21; i++) {
+        const zA = 0.22 + ((i + 0.5) / 21) * 1.92;
+        const zB = Math.max(0.18, Math.min(2.22, zA + ((i % 3) - 1) * 0.24));
+        const yOff = ((i % 5) - 2) * 0.09;
+        bins[i % 3].push({
+          start: new THREE.Vector3(-0.96, yOff, zA),
+          end: new THREE.Vector3(0.96, -yOff, zB),
+          segments: 7,
+          jitter: 0.18 + (i % 3) * 0.05,
+          radius: i % 3 === 0 ? 0.048 : 0.032,
+          seed: 31 + i * 19.7,
+          forkCount: i % 4 === 0 ? 2 : 1,
+        });
+      }
+      for (let p = 0; p < 3; p++) addBoltLayer(phaseGroups[p].group, bins[p], 0.58, 1.55);
+
+      accentRing.position.z = 0.1;
+      group.add(bodyPivot, accentRing);
+    } else if (form === 'compress') {
+      // IMAGE 2 REF: Blinding white internal plasma core + translucent cobalt-blue faceted crystal glass sphere + swirling beveled energy blade fins + irregular looping arcs
+      bodyPivot.position.z = recipe.radius;
+      trueLength = recipe.radius * 2;
+
+      const innerSphereGeo = new THREE.IcosahedronGeometry(recipe.radius * 0.52, 2);
+      const crystalSphereGeo = new THREE.IcosahedronGeometry(recipe.radius * 0.88, 2).toNonIndexed();
+      crystalSphereGeo.computeVertexNormals();
+      const bloomSphereGeo = new THREE.IcosahedronGeometry(recipe.radius * 1.15, 2);
+      const energyBladesGeo = buildOrbEnergyBladeShellGeometry(recipe.radius * 0.96, 6);
+      extraGeos.push(innerSphereGeo, crystalSphereGeo, bloomSphereGeo, energyBladesGeo);
+
+      const bloomMesh = new THREE.Mesh(bloomSphereGeo, bloomAuraMat);
+      bloomMesh.renderOrder = 10;
+      const innerCoreMesh = new THREE.Mesh(innerSphereGeo, coreCrystalMat);
+      innerCoreMesh.renderOrder = 11;
+      const crystalSphereMesh = new THREE.Mesh(crystalSphereGeo, crystalGlassMat);
+      crystalSphereMesh.renderOrder = 12;
+      const bladesMesh = new THREE.Mesh(energyBladesGeo, crystalGlassMat);
+      bladesMesh.renderOrder = 12;
+      bodyPivot.add(bloomMesh, innerCoreMesh, crystalSphereMesh, bladesMesh);
+
+      for (let p = 0; p < 3; p++) {
+        const { loops, spurs } = buildOrbitalArcSpecs(recipe.radius, 2, 210 + p * 77);
+        addCurvedArcLayer(phaseGroups[p].group, loops, 0.56, 1.56);
+        addBoltLayer(phaseGroups[p].group, spurs, 0.56, 1.52);
+      }
+
+      bodyPivot.add(accentRing);
+      group.add(bodyPivot);
+
+      // Directional pure sky-blue motion tail bolts & chevrons when Orb moves
+      const lnMotionGroup = new THREE.Group();
+      lnMotionGroup.position.set(0, 0, recipe.radius);
+      lnMotionGroup.visible = false;
+      group.add(lnMotionGroup);
+
+      const lnTailPhases: Array<{ group: THREE.Group; phase: number; spinBias: number }> = [0, 1, 2].map(
+        (idx) => {
+          const g = new THREE.Group();
+          lnMotionGroup.add(g);
+          return { group: g, phase: idx * 2.3, spinBias: idx % 2 === 0 ? 1 : -1 };
+        },
+      );
+      const lnTailBins: [BoltPathSpec[], BoltPathSpec[], BoltPathSpec[]] = [[], [], []];
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const rStart = recipe.radius * (0.52 + (i % 2) * 0.22);
+        const rEnd = recipe.radius * (0.14 + (i % 3) * 0.18);
+        const zEnd = -recipe.radius * (2.95 + (i % 2) * 0.72);
+        lnTailBins[i % 3].push({
+          start: new THREE.Vector3(Math.cos(ang) * rStart, Math.sin(ang) * rStart, 0.14),
+          end: new THREE.Vector3(Math.cos(ang + 0.48) * rEnd, Math.sin(ang + 0.48) * rEnd, zEnd),
+          segments: 6,
+          jitter: recipe.radius * 0.24,
+          radius: i % 2 === 0 ? 0.095 : 0.072,
+          seed: 910 + i * 23.7,
+          forkCount: 0,
+        });
+      }
+      for (let p = 0; p < 3; p++) {
+        addBoltLayer(lnTailPhases[p].group, lnTailBins[p], 0.56, 1.56);
+      }
+
+      // Translucent crystalline slipstream tail ribbons & forward Mach shock chevrons
+      const machArcGeo = new THREE.TorusGeometry(recipe.radius * 1.15, 0.048, 4, 8);
+      const tailWakeGeo = buildSlipstreamRibbonGeometry(recipe.radius * 1.05, recipe.radius * 3.4, 1.35, 0.22, 0);
+      extraGeos.push(machArcGeo, tailWakeGeo);
+      const machArcA = new THREE.Mesh(machArcGeo, crystalGlassMat);
+      machArcA.position.z = recipe.radius * 0.34;
+      machArcA.scale.set(0.95, 0.95, 1.4);
+      machArcA.renderOrder = 13;
+      const machArcB = new THREE.Mesh(machArcGeo, boltSheathMat);
+      machArcB.position.z = -recipe.radius * 0.18;
+      machArcB.scale.set(1.16, 1.16, 1.4);
+      machArcB.renderOrder = 13;
+      const tailWakeA = new THREE.Mesh(tailWakeGeo, crystalGlassMat);
+      tailWakeA.renderOrder = 12;
+      const tailWakeB = new THREE.Mesh(tailWakeGeo, crystalGlassMat);
+      tailWakeB.rotation.z = Math.PI;
+      tailWakeB.renderOrder = 12;
+      lnMotionGroup.add(machArcA, machArcB, tailWakeA, tailWakeB);
+
+      const tailSparkCount = 20;
+      const tailSparkInstanced = new THREE.InstancedMesh(shardGeo, shardMat, tailSparkCount);
+      tailSparkInstanced.frustumCulled = false;
+      tailSparkInstanced.renderOrder = 14;
+      lnMotionGroup.add(tailSparkInstanced);
+
+      (bodyPivot as THREE.Group & { _lnMotionCtx?: unknown })._lnMotionCtx = {
+        lnMotionGroup,
+        lnTailPhases,
+        machArcA,
+        machArcB,
+        tailWakeA,
+        tailWakeB,
+        tailSparkInstanced,
+        tailSparkCount,
+      };
+    } else if (form === 'dash') {
+      // Crescent Crystal Blade: beveled translucent cobalt/cyan crystal blade + blinding internal core + bold arc bolts
+      const rawBladeGeo = buildArchetypeGeometry(recipe, 1.0);
+      const crystalBladeGeo = rawBladeGeo.toNonIndexed();
+      rawBladeGeo.dispose();
+      crystalBladeGeo.computeVertexNormals();
+      const coreBladeGeo = buildArchetypeGeometry(recipe, 0.78);
+      const bloomBladeGeo = buildArchetypeGeometry(recipe, 1.14);
+      extraGeos.push(crystalBladeGeo, coreBladeGeo, bloomBladeGeo);
+
+      const bBloom = new THREE.Mesh(bloomBladeGeo, bloomAuraMat);
+      bBloom.renderOrder = 10;
+      const bCore = new THREE.Mesh(coreBladeGeo, coreCrystalMat);
+      bCore.renderOrder = 11;
+      const bCrystal = new THREE.Mesh(crystalBladeGeo, crystalGlassMat);
+      bCrystal.renderOrder = 12;
+      bodyPivot.add(bBloom, bCore, bCrystal);
+
+      const bins: [BoltPathSpec[], BoltPathSpec[], BoltPathSpec[]] = [[], [], []];
+      const rArc = recipe.radius * 1.15;
+      for (let i = 0; i < 6; i++) {
+        const u = (i + 0.5) / 6;
+        const theta0 = (u - 0.55) * Math.PI * 0.94;
+        const theta1 = theta0 + 0.5 + (i % 2) * 0.18;
+        const xSpread = ((i % 3) - 1) * 0.14;
+        const z0 = Math.cos(theta0) * recipe.length * 0.46;
+        const z1 = Math.cos(theta1) * recipe.length * 0.98;
+        bins[i % 3].push({
+          start: new THREE.Vector3(xSpread, Math.sin(theta0) * rArc, Math.max(0.1, z0)),
+          end: new THREE.Vector3(-xSpread * 0.65, Math.sin(theta1) * rArc * 1.06, Math.max(0.25, z1)),
+          segments: 6,
+          jitter: 0.2 + (i % 2) * 0.05,
+          radius: i % 2 === 0 ? 0.096 : 0.072,
+          seed: 120 + i * 23.1,
+          forkCount: 0,
+        });
+      }
+      for (let p = 0; p < 3; p++) addBoltLayer(phaseGroups[p].group, bins[p], 0.56, 1.58);
+
+      accentRing.rotation.y = Math.PI / 2;
+      accentRing.position.z = recipe.length * 0.44;
+      accentRing.scale.setScalar(0.86);
+      group.add(bodyPivot, accentRing);
+    } else if (form === 'whirl') {
+      // Crystalline Vortex Beam: fluted translucent electric-blue crystal beam + blinding core spine + twin helical crystal ribbons + crackling arcs
+      const rawShaftGeo = buildArchetypeGeometry(recipe, 1.0);
+      const crystalShaftGeo = rawShaftGeo.toNonIndexed();
+      rawShaftGeo.dispose();
+      crystalShaftGeo.computeVertexNormals();
+      const coreShaftGeo = buildArchetypeGeometry(recipe, 0.7);
+      coreShaftGeo.scale(1, 1, 1.35);
+      const bloomShaftGeo = buildArchetypeGeometry(recipe, 1.15);
+      const helixA = buildBeamHelixRibbonGeometry(recipe.radius * 1.3, recipe.length, 3.2, 0.22, 0);
+      const helixB = buildBeamHelixRibbonGeometry(recipe.radius * 1.2, recipe.length, 3.2, 0.18, Math.PI);
+      extraGeos.push(crystalShaftGeo, coreShaftGeo, bloomShaftGeo, helixA, helixB);
+
+      const wBloom = new THREE.Mesh(bloomShaftGeo, bloomAuraMat);
+      wBloom.renderOrder = 10;
+      const wCore = new THREE.Mesh(coreShaftGeo, coreCrystalMat);
+      wCore.renderOrder = 11;
+      const wCrystal = new THREE.Mesh(crystalShaftGeo, crystalGlassMat);
+      wCrystal.renderOrder = 12;
+      const wRibA = new THREE.Mesh(helixA, crystalGlassMat);
+      wRibA.renderOrder = 13;
+      const wRibB = new THREE.Mesh(helixB, coreCrystalMat);
+      wRibB.renderOrder = 13;
+      bodyPivot.add(wBloom, wCore, wCrystal, wRibA, wRibB);
+
+      const bins: [BoltPathSpec[], BoltPathSpec[], BoltPathSpec[]] = [[], [], []];
+      const rad = recipe.radius * 1.24;
+      for (let i = 0; i < 6; i++) {
+        const ang0 = (i / 6) * Math.PI * 2;
+        const ang1 = ang0 + (i % 2 === 0 ? 1.55 : -1.35);
+        const r0 = rad * (0.72 + (i % 2) * 0.24);
+        const r1 = rad * (0.8 + ((i + 1) % 2) * 0.22);
+        bins[i % 3].push({
+          start: new THREE.Vector3(Math.cos(ang0) * r0, Math.sin(ang0) * r0, (i % 3) * 0.12),
+          end: new THREE.Vector3(Math.cos(ang1) * r1, Math.sin(ang1) * r1, recipe.length * (0.9 + (i % 2) * 0.06)),
+          segments: 7,
+          jitter: 0.24 + (i % 2) * 0.06,
+          radius: i % 2 === 0 ? 0.102 : 0.078,
+          seed: 220 + i * 17.9,
+          forkCount: 0,
+        });
+      }
+      for (let p = 0; p < 3; p++) addBoltLayer(phaseGroups[p].group, bins[p], 0.56, 1.56);
+
+      accentRing.position.z = 0.08;
+      group.add(bodyPivot, accentRing);
+    } else if (form === 'condense') {
+      // IMAGE 1 REF: Sculpted fluted crystalline electric-blue Lance with flared star-crown base, internal white-cyan core, soft blue bloom, & bold coiled spiral lightning arcs!
+      const lanceCrystalGeo = buildCrystalLightningLanceGeometry(recipe.radius * 1.12, recipe.length, 7);
+      const lanceCoreGeo = buildCrystalLightningLanceGeometry(recipe.radius * 0.46, recipe.length * 0.94, 7);
+      lanceCoreGeo.translate(0, 0, recipe.length * 0.03);
+      const lanceBloomGeo = buildCrystalLightningLanceGeometry(recipe.radius * 1.32, recipe.length * 1.03, 7);
+      extraGeos.push(lanceCrystalGeo, lanceCoreGeo, lanceBloomGeo);
+
+      const lBloom = new THREE.Mesh(lanceBloomGeo, bloomAuraMat);
+      lBloom.renderOrder = 10;
+      const lCore = new THREE.Mesh(lanceCoreGeo, coreCrystalMat);
+      lCore.renderOrder = 11;
+      const lCrystal = new THREE.Mesh(lanceCrystalGeo, crystalGlassMat);
+      lCrystal.renderOrder = 12;
+      bodyPivot.add(lBloom, lCore, lCrystal);
+
+      for (let p = 0; p < 3; p++) {
+        const { curved, spurs } = buildLanceSpiralArcSpecs(recipe.radius * 1.08, recipe.length, 2, 45 + p * 61);
+        addCurvedArcLayer(phaseGroups[p].group, curved, 0.56, 1.58);
+        addBoltLayer(phaseGroups[p].group, spurs, 0.56, 1.52);
+      }
+
+      accentRing.position.z = 0.1;
+      group.add(bodyPivot, accentRing);
+    } else {
+      // BASE (Default Pure Sky-Blue Thunderbolt)
+      const boltCrystalGeo = buildCrystalLightningLanceGeometry(recipe.radius * 1.05, recipe.length, 5);
+      const boltCoreGeo = buildCrystalLightningLanceGeometry(recipe.radius * 0.44, recipe.length * 0.92, 5);
+      boltCoreGeo.translate(0, 0, recipe.length * 0.04);
+      const boltBloomGeo = buildCrystalLightningLanceGeometry(recipe.radius * 1.24, recipe.length * 1.02, 5);
+      extraGeos.push(boltCrystalGeo, boltCoreGeo, boltBloomGeo);
+
+      const dBloom = new THREE.Mesh(boltBloomGeo, bloomAuraMat);
+      dBloom.renderOrder = 10;
+      const dCore = new THREE.Mesh(boltCoreGeo, coreCrystalMat);
+      dCore.renderOrder = 11;
+      const dCrystal = new THREE.Mesh(boltCrystalGeo, crystalGlassMat);
+      dCrystal.renderOrder = 12;
+      bodyPivot.add(dBloom, dCore, dCrystal);
+
+      for (let p = 0; p < 3; p++) {
+        const { curved, spurs } = buildLanceSpiralArcSpecs(recipe.radius * 1.04, recipe.length, 1, 12 + p * 47);
+        addCurvedArcLayer(phaseGroups[p].group, curved, 0.56, 1.58);
+        addBoltLayer(phaseGroups[p].group, spurs, 0.56, 1.52);
+      }
+
+      accentRing.position.z = recipe.length * 0.2;
+      accentRing.scale.setScalar(0.88);
+      group.add(bodyPivot, accentRing);
+    }
+
+    const onUpdateLightning = (
+      elapsedSec: number,
+      opacity: number,
+      surged: boolean,
+      dissolve = 0,
+      motion = 0,
+    ) => {
+      const m = Math.max(0, Math.min(1.2, motion));
+      const alive = Math.max(0, Math.min(1, opacity * (1 - dissolve * 0.85)));
+
+      for (let i = 0; i < crystalShaderMats.length; i++) {
+        const u = crystalShaderMats[i].uniforms;
+        u.uTime.value = elapsedSec;
+        u.uDissolve.value = dissolve;
+        u.uOpacity.value = opacity;
+        u.uSurge.value = surged ? 1.0 : 0.0;
+        if ('uMotion' in u) u.uMotion.value = m;
+      }
+
+      boltCoreMat.color.set('#ffffff');
+      boltSheathMat.color.set('#38bdf8');
+      sparkMat.color.set('#e0f2fe');
+      accentMat.color.set(surged ? '#fde047' : '#7dd3fc');
+
+      const strobeRate = 32.0 + m * 22.0;
+      const strobe = 0.78 + Math.abs(Math.sin(elapsedSec * strobeRate)) * 0.22;
+      boltCoreMat.opacity = alive;
+      boltSheathMat.opacity = alive * (0.72 + strobe * 0.24);
+      sparkMat.opacity = alive * 0.94;
+
+      if (form === 'compress') {
+        bodyPivot.scale.set(1 - m * 0.06, 1 - m * 0.06, 1 + m * 0.2);
+      }
+
+      for (let i = 0; i < phaseGroups.length; i++) {
+        const pg = phaseGroups[i];
+        const snap = Math.sin(elapsedSec * (34.0 + m * 18.0) + pg.phase);
+        pg.group.visible = i === 0 || snap > -0.45;
+        if (isWall) {
+          pg.group.position.y = Math.sin(elapsedSec * 30.0 + pg.phase) * 0.035;
+        } else if (form === 'compress') {
+          pg.group.rotation.set(
+            Math.floor(elapsedSec * (11.0 + m * 7.0) + pg.phase) * 0.42 * pg.spinBias,
+            Math.floor(elapsedSec * (9.0 + m * 5.0) + pg.phase) * 0.38,
+            Math.floor(elapsedSec * (13.0 + m * 9.0) + pg.phase) * 0.48 * pg.spinBias,
+          );
+        } else if (form === 'dash') {
+          pg.group.position.x = Math.sin(elapsedSec * 36.0 + pg.phase) * 0.04;
+        } else {
+          pg.group.rotation.z = Math.floor(elapsedSec * 14.0 + pg.phase) * 0.62 * pg.spinBias;
+        }
+      }
+
+      // Animate directional crystalline tail bolts & Mach chevrons when compress orb moves
+      const motionCtx = (bodyPivot as THREE.Group & {
+        _lnMotionCtx?: {
+          lnMotionGroup: THREE.Group;
+          lnTailPhases: Array<{ group: THREE.Group; phase: number; spinBias: number }>;
+          machArcA: THREE.Mesh;
+          machArcB: THREE.Mesh;
+          tailWakeA: THREE.Mesh;
+          tailWakeB: THREE.Mesh;
+          tailSparkInstanced: THREE.InstancedMesh;
+          tailSparkCount: number;
+        };
+      })._lnMotionCtx;
+      if (motionCtx) {
+        if (m > 0.03 && alive > 0.02) {
+          motionCtx.lnMotionGroup.visible = true;
+          const tailLenScale = 0.35 + m * 0.85;
+          for (let i = 0; i < motionCtx.lnTailPhases.length; i++) {
+            const tp = motionCtx.lnTailPhases[i];
+            tp.group.visible = i === 0 || Math.sin(elapsedSec * 42.0 + tp.phase) > -0.35;
+            tp.group.scale.set(0.82 + m * 0.24, 0.82 + m * 0.24, tailLenScale);
+            tp.group.rotation.z = Math.floor(elapsedSec * 20.0 + tp.phase) * 0.58 * tp.spinBias;
+          }
+          motionCtx.machArcA.rotation.z = elapsedSec * 10.5;
+          motionCtx.machArcB.rotation.z = -elapsedSec * 9.5;
+          motionCtx.tailWakeA.scale.set(0.8 + m * 0.25, 0.8 + m * 0.25, tailLenScale);
+          motionCtx.tailWakeB.scale.set(0.8 + m * 0.25, 0.8 + m * 0.25, tailLenScale);
+          motionCtx.tailWakeA.rotation.z = elapsedSec * 6.5;
+          motionCtx.tailWakeB.rotation.z = elapsedSec * 6.5 + Math.PI;
+          for (let i = 0; i < motionCtx.tailSparkCount; i++) {
+            const phase = (elapsedSec * (2.2 + m * 1.5) + i / motionCtx.tailSparkCount) % 1;
+            const z = -0.15 - phase * recipe.radius * 3.8 * (0.5 + m * 0.6);
+            const ang = i * 2.39996 + elapsedSec * 3.8;
+            const spread = recipe.radius * (0.36 + (i % 4) * 0.22) * (1 - phase * 0.45);
+            _rockDummy.position.set(Math.cos(ang) * spread, Math.sin(ang) * spread, z);
+            _rockDummy.rotation.set(elapsedSec * 6.5 + i, ang, elapsedSec * 4.5 + i);
+            _rockDummy.scale.setScalar((0.7 + (i % 3) * 0.28) * (1 - phase * 0.65) * m * (surged ? 1.25 : 1));
+            _rockDummy.updateMatrix();
+            motionCtx.tailSparkInstanced.setMatrixAt(i, _rockDummy.matrix);
+          }
+          motionCtx.tailSparkInstanced.instanceMatrix.needsUpdate = true;
+        } else {
+          motionCtx.lnMotionGroup.visible = false;
+        }
+      }
+
+      // Animate floating angular crystalline energy shards surrounding the main crystal structure
+      for (let i = 0; i < shardCount; i++) {
+        const ang = elapsedSec * (1.8 + (i % 3) * 0.55) + (i / shardCount) * Math.PI * 2;
+        if (form === 'compress') {
+          const r = recipe.radius * (1.26 + (i % 3) * 0.2 + Math.sin(elapsedSec * 2.4 + i) * 0.08);
+          const phi = Math.sin(i * 1.7 + elapsedSec * 1.8) * 1.1;
+          _rockDummy.position.set(
+            Math.cos(ang) * Math.cos(phi) * r,
+            Math.sin(phi) * r,
+            Math.sin(ang) * Math.cos(phi) * r,
+          );
+          _rockDummy.rotation.set(elapsedSec * 3.2 + i, ang, phi);
+        } else if (isWall) {
+          const zFrac = (elapsedSec * 0.42 + i / shardCount) % 1;
+          _rockDummy.position.set(
+            Math.cos(ang) * (0.45 + (i % 3) * 0.38),
+            Math.sin(ang) * 0.42,
+            0.18 + zFrac * 2.05,
+          );
+          _rockDummy.rotation.set(elapsedSec * 2.5 + i, ang, 0);
+        } else {
+          const zFrac = (i + 0.5) / shardCount;
+          const z = zFrac * trueLength * 0.92;
+          const spreadR =
+            recipe.radius *
+            (form === 'condense' ? 1.38 * (1 - zFrac * 0.65) : 0.92 + (i % 3) * 0.28) +
+            Math.sin(elapsedSec * 3.2 + i) * 0.08;
+          _rockDummy.position.set(Math.cos(ang) * spreadR, Math.sin(ang) * spreadR, z);
+          _rockDummy.rotation.set(elapsedSec * 2.8 + i, ang, Math.PI * 0.25);
+        }
+        const sc = (0.72 + (i % 4) * 0.22) * (0.75 + Math.sin(elapsedSec * 5 + i * 1.3) * 0.25) * (surged ? 1.22 : 1.0);
+        _rockDummy.scale.setScalar(sc);
+        _rockDummy.updateMatrix();
+        shardInstanced.setMatrixAt(i, _rockDummy.matrix);
+      }
+      shardInstanced.instanceMatrix.needsUpdate = true;
+
+      // Animate subtle pinpoint sparks around the silhouette
+      for (let i = 0; i < sparkCount; i++) {
+        const ang = elapsedSec * (4.8 + (i % 4) * 1.2) + (i / sparkCount) * Math.PI * 2;
+        if (form === 'compress') {
+          const r = recipe.radius * (1.02 + ((elapsedSec * 1.9 + i * 0.23) % 1) * 1.15);
+          const phi = Math.sin(i * 2.1 + elapsedSec * 2.4) * 1.2;
+          _rockDummy.position.set(
+            Math.cos(ang) * Math.cos(phi) * r,
+            Math.sin(phi) * r,
+            Math.sin(ang) * Math.cos(phi) * r,
+          );
+          _rockDummy.rotation.set(ang, phi, elapsedSec * 7.5 + i);
+        } else if (isWall) {
+          const z = 0.2 + ((elapsedSec * 1.4 + i / sparkCount) % 1) * 2.05;
+          _rockDummy.position.set(
+            Math.sin(elapsedSec * 12 + i * 2.7) * 0.96,
+            Math.cos(elapsedSec * 14 + i * 1.9) * 0.3,
+            z,
+          );
+          _rockDummy.rotation.set(elapsedSec * 8 + i, i, Math.PI / 2);
+        } else {
+          const zFrac = (elapsedSec * 1.25 + i / sparkCount) % 1;
+          const z = zFrac * trueLength;
+          const spreadR =
+            recipe.radius * (form === 'condense' ? 1.28 * (1 - zFrac * 0.68) : 0.8 + (i % 3) * 0.32);
+          _rockDummy.position.set(Math.cos(ang) * spreadR, Math.sin(ang) * spreadR, z);
+          _rockDummy.rotation.set(Math.PI / 2, ang, elapsedSec * 6.5 + i);
+        }
+        const blink = Math.sin(elapsedSec * 40 + i * 3.1) > -0.42 ? 1 : 0.01;
+        _rockDummy.scale.setScalar((0.68 + (i % 3) * 0.24) * blink * (surged ? 1.22 : 1.0));
+        _rockDummy.updateMatrix();
+        sparkInstanced.setMatrixAt(i, _rockDummy.matrix);
+      }
+      sparkInstanced.instanceMatrix.needsUpdate = true;
+    };
+
+    return {
+      group,
+      bodyPivot,
+      materials: crystalShaderMats,
+      outlineMat: null,
+      accentRing,
+      accentMat,
+      archetype: recipe.archetype,
+      isWhirlBeam,
+      isSolidRockWall: isWall,
+      isSolidRockForm: false,
+      onUpdateRocks: onUpdateLightning,
+      length: trueLength,
+      preset,
+      dispose: () => {
+        ringGeo.dispose();
+        accentMat.dispose();
+        for (const g of extraGeos) g.dispose();
+        for (const m of extraMats) m.dispose();
+      },
+    };
+  }
+
+  // ── REDESIGNED CEL-ANIME & FACETED FIREBALL COMET (FIRE + COMPRESS) ──
+  if (element === 'FIRE' && !isWall && form === 'compress') {
+    bodyPivot.position.z = recipe.radius;
+    const trueLength = recipe.radius * 2;
+    const fireCoreGeo = new THREE.IcosahedronGeometry(recipe.radius * 0.84, 2);
+    fireCoreGeo.scale(0.96, 0.96, 1.14);
+    const innerTonguesGeo = buildSweptFlameTonguesGeometry(recipe.radius * 0.96, recipe.radius * 2.55, 7, 0.2);
+    const outerTonguesGeo = buildSweptFlameTonguesGeometry(recipe.radius * 1.12, recipe.radius * 3.05, 6, 0.34);
+    outerTonguesGeo.rotateZ(Math.PI / 6);
+    extraGeos.push(fireCoreGeo, innerTonguesGeo, outerTonguesGeo);
+
+    const coreHeadMat = createSpellShaderMaterial(preset, noiseTex, true, false);
+    const innerTongueMat = createSpellShaderMaterial(
+      { ...preset, colorCore: '#fef08a', colorMid: '#ff6b00', colorEdge: '#ea580c' },
+      noiseTex,
+      false,
+      true,
+    );
+    const outerTongueMat = createSpellShaderMaterial(
+      { ...preset, colorCore: '#ff7b00', colorMid: '#ef4444', colorEdge: '#991b1b' },
+      noiseTex,
+      false,
+      true,
+    );
+    const fireOutlineMat = createSpellOutlineMaterial(preset, noiseTex);
+    extraMats.push(coreHeadMat, innerTongueMat, outerTongueMat);
+
+    const outlineMesh = new THREE.Mesh(fireCoreGeo, fireOutlineMat);
+    outlineMesh.renderOrder = 10;
+    const coreHeadMesh = new THREE.Mesh(fireCoreGeo, coreHeadMat);
+    coreHeadMesh.renderOrder = 11;
+    const innerTonguesMesh = new THREE.Mesh(innerTonguesGeo, innerTongueMat);
+    innerTonguesMesh.renderOrder = 12;
+    const outerTonguesMesh = new THREE.Mesh(outerTonguesGeo, outerTongueMat);
+    outerTonguesMesh.renderOrder = 13;
+
+    bodyPivot.add(outlineMesh, coreHeadMesh, innerTonguesMesh, outerTonguesMesh, accentRing);
+    group.add(bodyPivot);
+
+    const fireRigMats: THREE.ShaderMaterial[] = [coreHeadMat, innerTongueMat, outerTongueMat];
+    const motionUpdater = attachCompressMotionRig(
+      group,
+      'FIRE',
+      recipe,
+      preset,
+      textures,
+      extraGeos,
+      extraMats,
+      fireRigMats,
+    );
+
+    const onUpdateFireComet: DualShellSpellRig['onUpdateRocks'] = (
+      elapsedSec,
+      opacity,
+      surged,
+      _dissolve = 0,
+      motion = 0,
+    ) => {
+      const m = Math.max(0, Math.min(1.2, motion));
+      bodyPivot.scale.set(1 - m * 0.06, 1 - m * 0.06, 1 + m * 0.22);
+      innerTonguesMesh.rotation.z = elapsedSec * (1.8 + m * 1.4);
+      outerTonguesMesh.rotation.z = -elapsedSec * (1.4 + m * 1.2);
+      motionUpdater(elapsedSec, opacity, surged, m);
+    };
+
+    return {
+      group,
+      bodyPivot,
+      materials: fireRigMats,
+      outlineMat: fireOutlineMat,
+      accentRing,
+      accentMat,
+      archetype: recipe.archetype,
+      isWhirlBeam: false,
+      isFireComet: true,
+      onUpdateRocks: onUpdateFireComet,
+      length: trueLength,
+      preset,
+      dispose: () => {
+        ringGeo.dispose();
+        fireOutlineMat.dispose();
         accentMat.dispose();
         for (const g of extraGeos) g.dispose();
         for (const m of extraMats) m.dispose();
@@ -2081,19 +3935,23 @@ export function createDualShellSpellRig(
 
   if (isWhirlBeam) {
     // Twin counter-offset helical energy ribbons coiling around the entire Whirl beam shaft
-    const helixMat = createSpellShaderMaterial(preset, noiseTex, false, true);
+    const helixPreset =
+      element === 'FIRE'
+        ? { ...preset, colorCore: '#facc15', colorMid: '#ea580c', colorEdge: '#7f1d1d', glow: 1.02 }
+        : preset;
+    const helixMat = createSpellShaderMaterial(helixPreset, noiseTex, false, true);
     extraMats.push(helixMat);
-    const helixGeoA = buildBeamHelixRibbonGeometry(recipe.radius * 1.28, recipe.length, 3.2, 0.2, 0);
+    const helixGeoA = buildBeamHelixRibbonGeometry(recipe.radius * 1.28, recipe.length, 3.2, 0.22, 0);
     const helixGeoB = buildBeamHelixRibbonGeometry(
       recipe.radius * 1.18,
       recipe.length,
       3.2,
-      0.16,
+      0.19,
       Math.PI,
     );
     extraGeos.push(helixGeoA, helixGeoB);
     const helixMeshA = new THREE.Mesh(helixGeoA, helixMat);
-    const helixMeshB = new THREE.Mesh(helixGeoB, accentMat);
+    const helixMeshB = new THREE.Mesh(helixGeoB, element === 'FIRE' ? helixMat : accentMat);
     helixMeshA.renderOrder = 13;
     helixMeshB.renderOrder = 13;
     bodyPivot.add(helixMeshA, helixMeshB);
@@ -2195,154 +4053,6 @@ export function createDualShellSpellRig(
     };
   }
 
-  if (element === 'LIGHTNING') {
-    // ── LIGHT-BLUE ELECTRIC ARCS & TESLA BARRIER DETAIL ACROSS EVERY LIGHTNING FORM ──
-    const boltCoreMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#f0f9ff'),
-      transparent: true,
-      opacity: 0.96,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const boltGlowMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#38bdf8'),
-      transparent: true,
-      opacity: 0.78,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    extraMats.push(boltCoreMat, boltGlowMat);
-
-    const boltMeshes: Array<{ mesh: THREE.Mesh; baseRotZ: number; phase: number; isCore: boolean }> = [];
-
-    if (isWall) {
-      // High-voltage Tesla plasma fence: twin glowing corner pylons + 6 snapping horizontal arcs!
-      const pylonGeo = new THREE.CylinderGeometry(0.08, 0.13, 2.35, 6);
-      pylonGeo.rotateX(Math.PI / 2);
-      pylonGeo.translate(0, 0, 1.18);
-      const capGeo = new THREE.OctahedronGeometry(0.18, 0);
-      extraGeos.push(pylonGeo, capGeo);
-
-      for (const side of [-1, 1]) {
-        const pylon = new THREE.Mesh(pylonGeo, boltGlowMat);
-        pylon.position.x = side * 0.92;
-        pylon.renderOrder = 14;
-        const cap = new THREE.Mesh(capGeo, boltCoreMat);
-        cap.position.set(side * 0.92, 0, 2.38);
-        cap.renderOrder = 15;
-        bodyPivot.add(pylon, cap);
-      }
-
-      for (let i = 0; i < 6; i++) {
-        const zH = 0.28 + i * 0.36;
-        const arcGeo = buildLightningArcGeometry(
-          new THREE.Vector3(-0.92, 0, zH),
-          new THREE.Vector3(0.92, 0, zH + (i % 2 === 0 ? 0.08 : -0.08)),
-          7,
-          0.18,
-          i % 2 === 0 ? 0.038 : 0.052,
-          17 + i * 11,
-        );
-        extraGeos.push(arcGeo);
-        const arcMesh = new THREE.Mesh(arcGeo, i % 2 === 0 ? boltCoreMat : boltGlowMat);
-        arcMesh.renderOrder = i % 2 === 0 ? 15 : 14;
-        bodyPivot.add(arcMesh);
-        boltMeshes.push({ mesh: arcMesh, baseRotZ: 0, phase: i * 1.4, isCore: i % 2 === 0 });
-      }
-    } else if (recipe.archetype === 'orb') {
-      // Ball lightning: 6 crackling radial arcs orbiting & snapping around the pressurized sphere
-      for (let i = 0; i < 6; i++) {
-        const ang = (i / 6) * Math.PI * 2;
-        const rInner = recipe.radius * 0.72;
-        const rOuter = recipe.radius * 1.52;
-        const arcGeo = buildLightningArcGeometry(
-          new THREE.Vector3(Math.cos(ang) * rInner, Math.sin(ang) * rInner, -0.35),
-          new THREE.Vector3(Math.cos(ang + 1.15) * rOuter, Math.sin(ang + 1.15) * rOuter, 0.35),
-          6,
-          0.22,
-          i % 2 === 0 ? 0.036 : 0.048,
-          41 + i * 13,
-        );
-        extraGeos.push(arcGeo);
-        const arcMesh = new THREE.Mesh(arcGeo, i % 2 === 0 ? boltCoreMat : boltGlowMat);
-        arcMesh.renderOrder = i % 2 === 0 ? 15 : 14;
-        bodyPivot.add(arcMesh);
-        boltMeshes.push({ mesh: arcMesh, baseRotZ: ang, phase: i * 1.7, isCore: i % 2 === 0 });
-      }
-    } else if (recipe.archetype === 'crescent') {
-      // Lightning Dash crescent: jagged thunderbolt arcs crackling along the sweeping blade arc
-      for (let i = 0; i < 5; i++) {
-        const a0 = -0.95 + i * 0.42;
-        const a1 = a0 + 0.55;
-        const rArc = recipe.radius * 1.08;
-        const arcGeo = buildLightningArcGeometry(
-          new THREE.Vector3((i % 2 === 0 ? 1 : -1) * 0.14, Math.sin(a0) * rArc, recipe.length * 0.48),
-          new THREE.Vector3((i % 2 === 0 ? -1 : 1) * 0.14, Math.sin(a1) * rArc, recipe.length * 0.88),
-          5,
-          0.16,
-          i % 2 === 0 ? 0.032 : 0.044,
-          71 + i * 7,
-        );
-        extraGeos.push(arcGeo);
-        const arcMesh = new THREE.Mesh(arcGeo, i % 2 === 0 ? boltCoreMat : boltGlowMat);
-        arcMesh.renderOrder = i % 2 === 0 ? 15 : 14;
-        bodyPivot.add(arcMesh);
-        boltMeshes.push({ mesh: arcMesh, baseRotZ: 0, phase: i * 1.1, isCore: i % 2 === 0 });
-      }
-    } else {
-      // Railgun Lightning Lance (condense), Twin-Coil Beam (whirl), or Thunderbolt Dart (base)
-      const arcCount = form === 'whirl' ? 6 : 4;
-      const isConeLance = form === 'condense';
-      const rad = recipe.radius * (form === 'whirl' ? 1.24 : isConeLance ? 1.16 : 1.05);
-      for (let i = 0; i < arcCount; i++) {
-        const ang = (i / arcCount) * Math.PI * 2;
-        const startRad = isConeLance ? rad * 1.04 : rad * 0.9;
-        const endRad = isConeLance ? rad * 0.1 : rad * 0.35;
-        const arcGeo = buildLightningArcGeometry(
-          new THREE.Vector3(Math.cos(ang) * startRad, Math.sin(ang) * startRad, isConeLance ? 0.14 : 0.06),
-          new THREE.Vector3(Math.cos(ang + 0.35) * endRad, Math.sin(ang + 0.35) * endRad, recipe.length * 0.98),
-          form === 'whirl' ? 9 : 7,
-          form === 'whirl' ? 0.24 : isConeLance ? 0.15 : 0.19,
-          i % 2 === 0 ? 0.035 : 0.05,
-          101 + i * 19,
-        );
-        extraGeos.push(arcGeo);
-        const arcMesh = new THREE.Mesh(arcGeo, i % 2 === 0 ? boltCoreMat : boltGlowMat);
-        arcMesh.renderOrder = i % 2 === 0 ? 15 : 14;
-        bodyPivot.add(arcMesh);
-        boltMeshes.push({ mesh: arcMesh, baseRotZ: ang, phase: i * 1.35, isCore: i % 2 === 0 });
-      }
-    }
-
-    onUpdateRocks = (elapsedSec, opacity, surged) => {
-      boltCoreMat.color.set(surged ? '#fef9c3' : '#f0f9ff');
-      boltGlowMat.color.set(surged ? '#facc15' : '#38bdf8');
-      const strobe = 0.72 + Math.abs(Math.sin(elapsedSec * 29.0)) * 0.28;
-      boltCoreMat.opacity = Math.max(0, Math.min(1, opacity * strobe));
-      boltGlowMat.opacity = Math.max(0, Math.min(0.92, opacity * (0.62 + strobe * 0.3)));
-
-      for (let i = 0; i < boltMeshes.length; i++) {
-        const b = boltMeshes[i];
-        const flicker = Math.sin(elapsedSec * 38.0 + b.phase * 5.7);
-        b.mesh.visible = flicker > -0.68 || b.isCore;
-        if (isWall) {
-          b.mesh.position.y = Math.sin(elapsedSec * 26.0 + b.phase) * 0.07;
-          b.mesh.scale.set(1, 1 + Math.sin(elapsedSec * 32.0 + b.phase) * 0.25, 1);
-        } else if (recipe.archetype === 'orb') {
-          b.mesh.rotation.set(
-            elapsedSec * 6.5 + b.phase,
-            elapsedSec * 5.2 - b.phase,
-            b.baseRotZ + elapsedSec * 4.4,
-          );
-        } else if (recipe.archetype === 'crescent') {
-          b.mesh.position.x = Math.sin(elapsedSec * 34.0 + b.phase) * 0.06;
-        } else {
-          b.mesh.rotation.z = Math.floor(elapsedSec * 14.0 + b.phase) * 0.55;
-        }
-      }
-    };
-  }
-
   auraGeo.computeBoundingBox();
   const trueLength =
     recipe.archetype === 'orb'
@@ -2356,6 +4066,93 @@ export function createDualShellSpellRig(
     auraMat,
     ...(extraMats.filter((m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial)),
   ];
+
+  // Add Compress directional motion tails for Water & Air orbs
+  if (recipe.archetype === 'orb' && !isWall && (element === 'WATER' || element === 'AIR')) {
+    const orbMotionUpdater = attachCompressMotionRig(
+      group,
+      element,
+      recipe,
+      preset,
+      textures,
+      extraGeos,
+      extraMats,
+      rigMaterials,
+    );
+    const prevUpdate = onUpdateRocks;
+    onUpdateRocks = (elapsedSec, opacity, surged, dissolve = 0, motion = 0) => {
+      const m = Math.max(0, Math.min(1.2, motion));
+      bodyPivot.scale.set(1 - m * 0.05, 1 - m * 0.05, 1 + m * 0.16);
+      prevUpdate?.(elapsedSec, opacity, surged, dissolve, m);
+      orbMotionUpdater(elapsedSec, opacity, surged, m);
+    };
+  }
+
+  // Upgrade remaining non-vortex FIRE spell forms (base bolt, dash crescent, condense lance, walls)
+  // while keeping Fire whirl vortex on the clean classic dual-shell flowing shader texture with redesigned colors
+  if (element === 'FIRE' && form !== 'whirl') {
+    const tongueRad = recipe.radius * (isWall ? 1.08 : 0.96);
+    const tongueLen = isWall ? recipe.length * 0.95 : recipe.length * 0.65;
+    const tongueGeo = buildSweptFlameTonguesGeometry(tongueRad, tongueLen, isWall ? 6 : 5, 0.24);
+    tongueGeo.rotateZ(Math.PI);
+    tongueGeo.translate(0, 0, isWall ? recipe.length * 0.48 : recipe.length * 0.56);
+    const tongueMat = createSpellShaderMaterial(
+      { ...preset, colorCore: '#ff7b00', colorMid: '#ef4444', colorEdge: '#991b1b' },
+      noiseTex,
+      false,
+      true,
+    );
+    const tongueMesh = new THREE.Mesh(tongueGeo, tongueMat);
+    tongueMesh.renderOrder = 13;
+    bodyPivot.add(tongueMesh);
+
+    const emberGeo = new THREE.OctahedronGeometry(0.095, 0);
+    emberGeo.scale(0.65, 0.42, 1.85);
+    const emberMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#ffffff'),
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const emberCount = 14;
+    const emberInstanced = new THREE.InstancedMesh(emberGeo, emberMat, emberCount);
+    emberInstanced.frustumCulled = false;
+    emberInstanced.renderOrder = 14;
+    const emberColors = ['#fef08a', '#fb923c', '#f97316', '#dc2626'];
+    const tmpECol = new THREE.Color();
+    for (let i = 0; i < emberCount; i++) {
+      tmpECol.set(emberColors[i % emberColors.length]);
+      emberInstanced.setColorAt(i, tmpECol);
+    }
+    if (emberInstanced.instanceColor) emberInstanced.instanceColor.needsUpdate = true;
+    bodyPivot.add(emberInstanced);
+
+    extraGeos.push(tongueGeo, emberGeo);
+    extraMats.push(tongueMat, emberMat);
+    rigMaterials.push(tongueMat);
+
+    const prevFireUpdate = onUpdateRocks;
+    onUpdateRocks = (elapsedSec, opacity, surged, dissolve = 0, motion = 0) => {
+      prevFireUpdate?.(elapsedSec, opacity, surged, dissolve, motion);
+      emberMat.opacity = Math.max(0, Math.min(0.95, opacity * (1 - dissolve * 0.85)));
+      for (let i = 0; i < emberCount; i++) {
+        const phase = (elapsedSec * 1.45 + i / emberCount) % 1;
+        const ang = i * 2.39996 + elapsedSec * 2.2;
+        const radial = recipe.radius * (0.45 + (i % 4) * 0.28) * (isWall ? 1.15 : 1.0 - phase * 0.35);
+        // On vertical walls local +Z is straight up (+Y world); on horizontal spells local -Z trails backward
+        const z = isWall
+          ? phase * trueLength * 1.1
+          : trueLength * 0.65 - phase * trueLength * 1.15;
+        _rockDummy.position.set(Math.cos(ang) * radial, Math.sin(ang) * radial, z);
+        _rockDummy.rotation.set(elapsedSec * 4.5 + i, elapsedSec * 3.2 - i, ang);
+        _rockDummy.scale.setScalar((0.7 + (i % 3) * 0.24) * (1 - phase * 0.65) * (surged ? 1.2 : 1));
+        _rockDummy.updateMatrix();
+        emberInstanced.setMatrixAt(i, _rockDummy.matrix);
+      }
+      emberInstanced.instanceMatrix.needsUpdate = true;
+    };
+  }
 
   return {
     group,
@@ -2384,7 +4181,7 @@ export function createDualShellSpellRig(
 }
 
 /**
- * Updates shader uniforms and any embedded Earth rock instances on a DualShellSpellRig without allocating objects.
+ * Updates shader uniforms and any embedded Earth rock instances, motion tails, or multi-bolt rigs without allocating objects.
  */
 export function updateSpellRigUniforms(
   rig: DualShellSpellRig,
@@ -2394,6 +4191,7 @@ export function updateSpellRigUniforms(
   surged: boolean,
   uvScaleY = 1.0,
   zNormalScale = 1.0,
+  motion = 0.0,
 ): void {
   const surgeVal = surged ? 1.0 : 0.0;
   for (let i = 0; i < rig.materials.length; i++) {
@@ -2403,6 +4201,9 @@ export function updateSpellRigUniforms(
     u.uOpacity.value = opacity;
     u.uSurge.value = surgeVal;
     u.uUvScaleY.value = uvScaleY;
+    if ('uMotion' in u) {
+      u.uMotion.value = motion;
+    }
   }
   if (rig.outlineMat) {
     rig.outlineMat.uniforms.uTime.value = elapsedSec;
@@ -2410,12 +4211,22 @@ export function updateSpellRigUniforms(
     rig.outlineMat.uniforms.uOpacity.value = opacity;
     rig.outlineMat.uniforms.uUvScaleY.value = uvScaleY;
     rig.outlineMat.uniforms.uZNormalScale.value = zNormalScale;
+    rig.outlineMat.uniforms.uSurge.value = surgeVal;
   }
+  rig.accentMat.color.set(
+    surged
+      ? '#fde047'
+      : rig.isSolidRockForm
+        ? '#f59e0b'
+        : rig.preset.noise === 'flames'
+          ? '#ff6b00'
+          : rig.preset.colorCore,
+  );
   rig.accentMat.opacity = Math.max(
     0,
     Math.min(rig.isSolidRockWall ? 0.55 : 0.95, opacity * (1 - dissolve * 0.9)),
   );
-  rig.onUpdateRocks?.(elapsedSec, opacity, surged);
+  rig.onUpdateRocks?.(elapsedSec, opacity, surged, dissolve, motion);
 }
 
 /**

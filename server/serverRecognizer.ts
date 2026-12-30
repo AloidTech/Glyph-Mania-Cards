@@ -6,12 +6,18 @@ import {
 } from '../src/engine/assetUrlResolver.ts';
 import {
   compilePureGlyphModels,
+  extractQuickDrawEmbedding512,
+  predictWithMlpWeights,
+  predictWithSvmModel,
   runPureGlyphInference,
   type CnnModelJson,
   type CompiledGlyphModels,
   type MlpModelFile,
 } from '../src/engine/pureCnnInference.ts';
+import type { CustomSigilRecord, SavedModel } from '../src/engine/modelTypes.ts';
 import {
+  getAllowedLabelsForRole,
+  registerCustomSigils,
   SLOT_ROLE,
 } from '../src/engine/sigilRegistry.ts';
 import type {
@@ -638,9 +644,52 @@ function disambiguateWallArrowFamily(
   return null;
 }
 
+const PUBLISHED_REFRESH_TTL_MS = 15_000;
+
+interface FirestoreRestDoc {
+  name?: string;
+  fields?: Record<string, Record<string, unknown>>;
+}
+
+function decodeFirestoreValue(val: Record<string, unknown> | undefined): unknown {
+  if (!val) return undefined;
+  if ('stringValue' in val) return String(val.stringValue);
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('nullValue' in val) return null;
+  if ('arrayValue' in val) {
+    const arr = val.arrayValue as { values?: Array<Record<string, unknown>> } | undefined;
+    return (arr?.values ?? []).map((item) => decodeFirestoreValue(item));
+  }
+  if ('mapValue' in val) {
+    const map = val.mapValue as { fields?: Record<string, Record<string, unknown>> } | undefined;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(map?.fields ?? {})) {
+      out[k] = decodeFirestoreValue(v);
+    }
+    return out;
+  }
+  return undefined;
+}
+
+function decodeFirestoreDocFields(doc: FirestoreRestDoc | null | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(doc?.fields ?? {})) {
+    out[k] = decodeFirestoreValue(v);
+  }
+  return out;
+}
+
 class ServerGlyphRecognizer {
   private compiledModels: CompiledGlyphModels | null = null;
   private classLabels: string[] = DEFAULT_CLASS_LABELS;
+  private publishedModel: SavedModel | null = null;
+  private publishedModelId: string | null = null;
+  private publishedUpdatedAtIso = '';
+  private lastPublishedCheckMs = 0;
+  private refreshPromise: Promise<void> | null = null;
+  private firebaseBaseUrl: string | null = null;
   private ready = false;
   private initPromise: Promise<void> | null = null;
 
@@ -652,6 +701,294 @@ class ServerGlyphRecognizer {
 
   public isReady(): boolean {
     return this.ready;
+  }
+
+  private async resolveFirestoreBaseUrl(): Promise<string | null> {
+    if (this.firebaseBaseUrl) return this.firebaseBaseUrl;
+    let projectId =
+      process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '';
+    let databaseId =
+      process.env.FIREBASE_FIRESTORE_DATABASE_ID ||
+      process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
+      '';
+    if (!projectId || !databaseId) {
+      try {
+        const raw = await fs.readFile(
+          path.resolve(process.cwd(), 'firebase-applet-config.json'),
+          'utf8',
+        );
+        const cfg = JSON.parse(raw) as {
+          projectId?: string;
+          firestoreDatabaseId?: string;
+        };
+        if (!projectId && cfg.projectId) projectId = cfg.projectId;
+        if (!databaseId && cfg.firestoreDatabaseId) databaseId = cfg.firestoreDatabaseId;
+      } catch {
+        // Optional config file
+      }
+    }
+    if (!projectId) return null;
+    const dbName = databaseId || '(default)';
+    this.firebaseBaseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId,
+    )}/databases/${encodeURIComponent(dbName)}/documents`;
+    return this.firebaseBaseUrl;
+  }
+
+  private async fetchFirestoreJson<T>(url: string, timeoutMs = 3500): Promise<T | null> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) return null;
+      return (await res.json()) as T;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async refreshPublishedModel(force = false): Promise<void> {
+    const now = Date.now();
+    if (!force && now - this.lastPublishedCheckMs < PUBLISHED_REFRESH_TTL_MS) {
+      return;
+    }
+    if (this.refreshPromise) return this.refreshPromise;
+
+    this.refreshPromise = (async () => {
+      try {
+        const base = await this.resolveFirestoreBaseUrl();
+        this.lastPublishedCheckMs = Date.now();
+        if (!base) return;
+
+        // 1. Check `/app_config/ml_state`
+        const mlStateDoc = await this.fetchFirestoreJson<FirestoreRestDoc>(
+          `${base}/app_config/ml_state`,
+        );
+        if (!mlStateDoc) return;
+
+        const mlFields = decodeFirestoreDocFields(mlStateDoc);
+        const activeIdRaw =
+          typeof mlFields.activeModelId === 'string' ? mlFields.activeModelId.trim() : '';
+        const updatedAtIso =
+          typeof mlFields.updatedAtIso === 'string' ? mlFields.updatedAtIso : '';
+        const nextPublishedId = activeIdRaw.length > 0 ? activeIdRaw : null;
+
+        if (
+          nextPublishedId === this.publishedModelId &&
+          updatedAtIso === this.publishedUpdatedAtIso
+        ) {
+          return;
+        }
+
+        // 2. Refresh `/shared_sigils` using a filtered :runQuery matching `allow list: if existing().isPublic == true`
+        let sigilDocs: FirestoreRestDoc[] = [];
+        try {
+          const queryCtrl = new AbortController();
+          const queryTimer = setTimeout(() => queryCtrl.abort(), 3500);
+          try {
+            const qRes = await fetch(`${base}:runQuery`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: queryCtrl.signal,
+              body: JSON.stringify({
+                structuredQuery: {
+                  from: [{ collectionId: 'shared_sigils' }],
+                  where: {
+                    fieldFilter: {
+                      field: { fieldPath: 'isPublic' },
+                      op: 'EQUAL',
+                      value: { booleanValue: true },
+                    },
+                  },
+                  limit: 100,
+                },
+              }),
+            });
+            if (qRes.ok) {
+              const rows = (await qRes.json()) as Array<{ document?: FirestoreRestDoc }>;
+              sigilDocs = rows
+                .map((row) => row.document)
+                .filter((doc): doc is FirestoreRestDoc => Boolean(doc));
+            }
+          } finally {
+            clearTimeout(queryTimer);
+          }
+        } catch {
+          // Non-fatal: continue loading published model
+        }
+        if (sigilDocs.length > 0) {
+          const customSigils: CustomSigilRecord[] = [];
+          for (const d of sigilDocs) {
+            const f = decodeFirestoreDocFields(d);
+            const id = typeof f.id === 'string' ? f.id : '';
+            if (!id || f.isPublic !== true) continue;
+            let canonicalStrokes: CustomSigilRecord['canonicalStrokes'];
+            if (typeof f.canonicalStrokesJson === 'string' && f.canonicalStrokesJson) {
+              try {
+                canonicalStrokes = JSON.parse(
+                  f.canonicalStrokesJson,
+                ) as CustomSigilRecord['canonicalStrokes'];
+              } catch {
+                // Ignore malformed JSON
+              }
+            }
+            customSigils.push({
+              id,
+              systemKey: String(f.systemKey ?? `SIGIL_CUSTOM_${id.toUpperCase()}`),
+              label: String(f.label ?? id),
+              role:
+                f.role === 'form' || f.role === 'position' || f.role === 'effector'
+                  ? f.role
+                  : 'effector',
+              rotationPolicy:
+                f.rotationPolicy === 'diagonal-4' ||
+                f.rotationPolicy === 'cardinal-4' ||
+                f.rotationPolicy === 'fixed'
+                  ? f.rotationPolicy
+                  : 'fixed',
+              elementId:
+                f.elementId === 'FIRE' ||
+                f.elementId === 'WATER' ||
+                f.elementId === 'EARTH' ||
+                f.elementId === 'AIR' ||
+                f.elementId === 'LIGHTNING'
+                  ? f.elementId
+                  : 'AIR',
+              baseHitDamage: typeof f.baseHitDamage === 'number' ? f.baseHitDamage : 18,
+              damageCategory:
+                f.damageCategory === 'THERMAL' ||
+                f.damageCategory === 'SPIRITUAL' ||
+                f.damageCategory === 'KINETIC'
+                  ? f.damageCategory
+                  : 'KINETIC',
+              elementColor: String(f.elementColor ?? '#38bdf8'),
+              statusEffect:
+                f.statusEffect === 'BURNING' ||
+                f.statusEffect === 'SLOWED' ||
+                f.statusEffect === 'STUNNED' ||
+                f.statusEffect === 'BLEEDING'
+                  ? f.statusEffect
+                  : null,
+              hitDamageMultiplier:
+                typeof f.hitDamageMultiplier === 'number' ? f.hitDamageMultiplier : 1.0,
+              tickDamageMultiplier:
+                typeof f.tickDamageMultiplier === 'number' ? f.tickDamageMultiplier : 1.0,
+              durationMultiplier:
+                typeof f.durationMultiplier === 'number' ? f.durationMultiplier : 1.0,
+              intervalMultiplier:
+                typeof f.intervalMultiplier === 'number' ? f.intervalMultiplier : 1.0,
+              penetrationCount:
+                typeof f.penetrationCount === 'number' ? f.penetrationCount : 1,
+              stabilityBonus: typeof f.stabilityBonus === 'number' ? f.stabilityBonus : 7.5,
+              canonicalStrokes,
+              thumbnailDataUrl: String(f.thumbnailDataUrl ?? ''),
+              description: String(f.description ?? ''),
+              createdAt: String(f.createdAt ?? new Date().toISOString()),
+              updatedAt: String(f.updatedAt ?? new Date().toISOString()),
+            });
+          }
+          registerCustomSigils(customSigils);
+        }
+
+        if (!nextPublishedId) {
+          this.publishedModel = null;
+          this.publishedModelId = null;
+          this.publishedUpdatedAtIso = updatedAtIso;
+          console.log('[ServerRecognizer] Reverted to built-in 9 Core Sigils MLP (published).');
+          return;
+        }
+
+        // 3. Load `/shared_models/{nextPublishedId}` (+ chunks if chunked)
+        const modelDoc = await this.fetchFirestoreJson<FirestoreRestDoc>(
+          `${base}/shared_models/${encodeURIComponent(nextPublishedId)}`,
+        );
+        if (!modelDoc) return;
+        const mFields = decodeFirestoreDocFields(modelDoc);
+        if (mFields.isPublic !== true) return;
+
+        let payloadJsonStr =
+          mFields.payloadStoredInCloud && typeof mFields.payloadJson === 'string'
+            ? mFields.payloadJson
+            : '';
+        const chunkCount = typeof mFields.chunkCount === 'number' ? mFields.chunkCount : 0;
+
+        if (mFields.payloadStoredInCloud && !payloadJsonStr && chunkCount > 0) {
+          const safeChunkCount = Math.min(chunkCount, 25);
+          const orderedParts: string[] = new Array(safeChunkCount).fill('');
+          let complete = true;
+          const batchSize = 6;
+          for (let start = 0; start < safeChunkCount; start += batchSize) {
+            const end = Math.min(safeChunkCount, start + batchSize);
+            const indices = Array.from({ length: end - start }, (_, i) => start + i);
+            const docs = await Promise.all(
+              indices.map((idx) =>
+                this.fetchFirestoreJson<FirestoreRestDoc>(
+                  `${base}/shared_models/${encodeURIComponent(nextPublishedId)}/chunks/chunk_${idx}`,
+                  6000,
+                ),
+              ),
+            );
+            for (let i = 0; i < docs.length; i++) {
+              const chunkDoc = docs[i];
+              if (!chunkDoc) {
+                complete = false;
+                continue;
+              }
+              const cf = decodeFirestoreDocFields(chunkDoc);
+              orderedParts[start + i] = typeof cf.data === 'string' ? cf.data : '';
+            }
+          }
+          if (complete) {
+            payloadJsonStr = orderedParts.join('');
+          }
+        }
+
+        let weights: SavedModel['weights'];
+        let svmData: SavedModel['svmData'];
+        if (payloadJsonStr) {
+          try {
+            const parsed = JSON.parse(payloadJsonStr) as {
+              weights?: SavedModel['weights'] | null;
+              svmData?: SavedModel['svmData'] | null;
+            };
+            if (parsed.weights) weights = parsed.weights;
+            if (parsed.svmData) svmData = parsed.svmData;
+          } catch {
+            // Ignore malformed payload
+          }
+        }
+
+        if (!weights && !svmData) return;
+
+        this.publishedModel = {
+          id: nextPublishedId,
+          name: String(mFields.name ?? nextPublishedId),
+          description: String(mFields.description ?? ''),
+          classLabels: Array.isArray(mFields.classLabels)
+            ? (mFields.classLabels as string[])
+            : DEFAULT_CLASS_LABELS,
+          modelType: mFields.modelType === 'svm' ? 'svm' : 'mlp',
+          featureBackbone:
+            mFields.featureBackbone === 'pixels-784' ? 'pixels-784' : 'quickdraw-512',
+          weights,
+          svmData,
+          createdAt: String(mFields.createdAt ?? new Date().toISOString()),
+          updatedAt: String(mFields.updatedAt ?? new Date().toISOString()),
+          syncedToCloud: true,
+        };
+        this.publishedModelId = nextPublishedId;
+        this.publishedUpdatedAtIso = updatedAtIso;
+        console.log(
+          `[ServerRecognizer] Loaded published universal model "${this.publishedModel.name}" (${this.publishedModel.modelType}).`,
+        );
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+
+    return this.refreshPromise;
   }
 
   private async loadModels(): Promise<void> {
@@ -716,6 +1053,7 @@ class ServerGlyphRecognizer {
       this.classLabels = this.compiledModels.classLabels;
       this.ready = true;
       console.log('[ServerRecognizer] QuickDraw CNN + 9 Core Sigils MLP ready (Pure FP32).');
+      await this.refreshPublishedModel(true);
     } catch (err) {
       console.error('[ServerRecognizer] Failed to load models:', err);
       this.ready = false;
@@ -734,27 +1072,70 @@ class ServerGlyphRecognizer {
       return { mlLabel: '__unknown__', confidence: 0, alternatives: [] };
     }
 
-    const probs = runPureGlyphInference(tensor28, this.compiledModels);
-
     const role = SLOT_ROLE[slot];
-    const allowedSet = new Set(ALLOWED_LABELS_BY_ROLE[role]);
+    const dynamicAllowed = getAllowedLabelsForRole(role);
+    const allowedList = dynamicAllowed.length > 0 ? dynamicAllowed : ALLOWED_LABELS_BY_ROLE[role];
+    const allowedSet = new Set(allowedList);
+
+    const activePublished = this.publishedModel;
+    const backbone = activePublished?.featureBackbone ?? 'quickdraw-512';
+
+    // Branch A: Universally published SVM model
+    if (activePublished && activePublished.modelType === 'svm' && activePublished.svmData) {
+      const vec =
+        backbone === 'pixels-784'
+          ? tensor28
+          : extractQuickDrawEmbedding512(tensor28, this.compiledModels.convBlocks);
+      const res = predictWithSvmModel(vec, activePublished.svmData, {
+        allowedClasses: allowedList,
+        temperature: 1.4,
+      });
+      return {
+        mlLabel: res.label,
+        confidence: res.confidence,
+        alternatives: res.ranked.slice(1, 4).map((r) => ({
+          label: r.label,
+          confidence: r.confidence,
+        })),
+      };
+    }
+
+    // Branch B: Universally published custom MLP or Built-in 9-Core MLP
+    let probs: number[];
+    let labels: string[];
+    if (activePublished && activePublished.weights && activePublished.weights.length >= 4) {
+      const vec =
+        backbone === 'pixels-784'
+          ? tensor28
+          : extractQuickDrawEmbedding512(tensor28, this.compiledModels.convBlocks);
+      probs = predictWithMlpWeights(vec, {
+        classLabels: activePublished.classLabels,
+        weights: activePublished.weights,
+      });
+      labels = activePublished.classLabels;
+    } else {
+      probs = runPureGlyphInference(tensor28, this.compiledModels);
+      labels = this.classLabels;
+    }
+
     const rawRanked = probs
       .map((confidence, idx) => ({
-        label: this.classLabels[idx] ?? '__unknown__',
+        label: labels[idx] ?? '__unknown__',
         confidence,
       }))
       .sort((a, b) => b.confidence - a.confidence);
 
-    const rawTopLabel = rawRanked[0]?.label ?? '__unknown__';
-    const rawUnknownProb = rawRanked.find((r) => r.label === '__unknown__')?.confidence ?? 0;
-    const allowedRanked = rawRanked.filter((r) => allowedSet.has(r.label));
+    const nonUnknownRanked = rawRanked.filter((r) => r.label !== '__unknown__');
+    const rawTopLabel = nonUnknownRanked[0]?.label ?? '__unknown__';
+    const rawTopConfidence = nonUnknownRanked[0]?.confidence ?? 0;
+    const allowedRanked = nonUnknownRanked.filter((r) => allowedSet.has(r.label));
     const allowedSum = allowedRanked.reduce((acc, r) => acc + r.confidence, 0);
 
     if (
       role === 'form' &&
       (rawTopLabel === 'aug-position' ||
         ((rawTopLabel === 'aug-form-compress' || rawTopLabel === 'aug-form-condense') &&
-          (rawRanked[0]?.confidence ?? 0) < 0.85))
+          rawTopConfidence < 0.85))
     ) {
       const structural = disambiguateWallArrowFamily(tensor28);
       if (structural) {
@@ -774,18 +1155,9 @@ class ServerGlyphRecognizer {
       }
     }
 
-    if (rawUnknownProb > 0.9 && allowedSum < 0.01) {
-      return {
-        mlLabel: '__unknown__',
-        confidence: rawUnknownProb,
-        alternatives: allowedRanked.slice(0, 3),
-      };
-    }
-
-    const denom = allowedSum + (rawUnknownProb > 0.05 ? rawUnknownProb : 0);
     const normalizedAllowed = allowedRanked.map((r) => ({
       label: r.label,
-      confidence: denom > 0 ? r.confidence / denom : 1 / Math.max(1, allowedRanked.length),
+      confidence: allowedSum > 0 ? r.confidence / allowedSum : 1 / Math.max(1, allowedRanked.length),
     }));
 
     return {
@@ -797,6 +1169,7 @@ class ServerGlyphRecognizer {
 
   public async readStrokes(strokes: Stroke[]): Promise<RawReading> {
     await this.init();
+    await this.refreshPublishedModel(false);
     if (strokes.length === 0) {
       return { source: 'tfjs', sigils: {}, errors: [], stray: [] };
     }

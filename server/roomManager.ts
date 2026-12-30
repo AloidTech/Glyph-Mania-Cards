@@ -361,10 +361,12 @@ function normalizeSettings(
     next.castTimeSec = patch.castTimeSec;
   }
   if (
-    patch.counterTimeSec === 10 ||
-    patch.counterTimeSec === 15 ||
-    patch.counterTimeSec === 20 ||
-    patch.counterTimeSec === 30
+    patch.counterTimeSec === 5 ||
+    patch.counterTimeSec === 6 ||
+    patch.counterTimeSec === 7 ||
+    patch.counterTimeSec === 8 ||
+    patch.counterTimeSec === 9 ||
+    patch.counterTimeSec === 10
   ) {
     next.counterTimeSec = patch.counterTimeSec;
   }
@@ -1445,7 +1447,7 @@ export class MultiplayerRoomManager {
     }
 
     const matchSettings: LobbySettings = { ...room.settings };
-    const resolvedTime = matchSettings.arenaTimeOfDay ?? 'day';
+    const resolvedTime = matchSettings.arenaTimeOfDay ?? 'random';
     const arenaNightMode =
       resolvedTime === 'night'
         ? true
@@ -1547,9 +1549,9 @@ export class MultiplayerRoomManager {
       if (!member.isHost) return;
       if (now - member.lastActionAt < 120) return;
       member.lastActionAt = now;
-      const prevRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}:${room.settings.arenaTimeOfDay ?? 'day'}`;
+      const prevRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}:${room.settings.arenaTimeOfDay ?? 'random'}`;
       room.settings = normalizeSettings(room.settings, msg.settings, room.members.size);
-      const nextRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}:${room.settings.arenaTimeOfDay ?? 'day'}`;
+      const nextRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}:${room.settings.arenaTimeOfDay ?? 'random'}`;
       // If battle rules changed, unready idle lobby non-hosts so they review rules before accepting challenges
       if (prevRulesKey !== nextRulesKey) {
         for (const m of room.members.values()) {
@@ -2019,7 +2021,7 @@ export class MultiplayerRoomManager {
       match.playbackHoldUntil = 0;
       if (msg.choice === 'counter') {
         match.eventSeq += 1;
-        const totalMs = Math.max(6_000, match.settings.counterTimeSec * 1000);
+        const totalMs = Math.max(5_000, match.settings.counterTimeSec * 1000);
         match.phase = 'counter-draw';
         match.drawingSeat = mySeat;
         match.reactingSeat = null;

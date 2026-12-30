@@ -21,7 +21,7 @@ export interface LobbySettings {
   maxPlayers: RoomMaxPlayers;
   maxHp: 60 | 100 | 150;
   castTimeSec: 15 | 20 | 30 | 45 | 60;
-  counterTimeSec: 10 | 15 | 20 | 30;
+  counterTimeSec: 5 | 6 | 7 | 8 | 9 | 10;
   reactionWindowSec: 10 | 15 | 20;
   stampMode: StampAssistMode;
   arenaTimeOfDay: ArenaTimeOfDay;
@@ -32,10 +32,10 @@ export const DEFAULT_LOBBY_SETTINGS: LobbySettings = {
   maxPlayers: 4,
   maxHp: 100,
   castTimeSec: 30,
-  counterTimeSec: 15,
+  counterTimeSec: 5,
   reactionWindowSec: 15,
   stampMode: 'stamp',
-  arenaTimeOfDay: 'day',
+  arenaTimeOfDay: 'random',
 };
 
 export type RoomMemberStatus = 'lobby' | 'ready' | 'matching' | 'in-battle' | 'disconnected';

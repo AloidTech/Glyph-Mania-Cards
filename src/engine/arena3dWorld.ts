@@ -5,7 +5,7 @@ import type { ActiveStatusEffect, ElementId, WizardReactionState } from './types
 /** Shared 3D Arena World Constants (X axis = duel runway, Y = up, Z = camera depth). */
 export const ARENA_3D_GROUND_Y = -1.35;
 export const ARENA_3D_CAST_Y = 0.08;
-export const ARENA_3D_WIZARD_X = 5.4;
+export const ARENA_3D_WIZARD_X = 8.0;
 export const ARENA_3D_HUD_Y = ARENA_3D_GROUND_Y + 2.95;
 
 export interface Wizard3DRig {
@@ -78,12 +78,12 @@ function createGroundStoneTexture(): THREE.CanvasTexture {
     ];
     const rowShifts = [0, 14, 6, 22, 10, 26, 4, 18];
     const stonePalette = [
-      { base: '#d3c9b6', hi: '#eae2d2', sh: '#a79a84' },
-      { base: '#c9beaa', hi: '#e2d9c8', sh: '#9d907b' },
-      { base: '#dacfb9', hi: '#f0e9da', sh: '#b0a38b' },
-      { base: '#c1b5a0', hi: '#d9cfbc', sh: '#958873' },
-      { base: '#cfc4af', hi: '#e6decb', sh: '#a39680' },
-      { base: '#c8bc9f', hi: '#e0d6be', sh: '#9b8f74' },
+      { base: '#252932', hi: '#3f4756', sh: '#161920' },
+      { base: '#2b303a', hi: '#454e5e', sh: '#181b22' },
+      { base: '#1f232b', hi: '#373e4c', sh: '#12151a' },
+      { base: '#313742', hi: '#4c5566', sh: '#1c2028' },
+      { base: '#272b35', hi: '#414957', sh: '#171a21' },
+      { base: '#2e333e', hi: '#485061', sh: '#191d25' },
     ];
 
     const drawTile = (
@@ -121,11 +121,11 @@ function createGroundStoneTexture(): THREE.CanvasTexture {
         ctx.fillRect(px, py, 2, 2);
       }
 
-      // Small pixel moss tufts at selected mortar corners
-      if (hash2D(colIdx, rowIdx, 773) > 0.78) {
-        ctx.fillStyle = '#5d8350';
+      // Subtle dark mortar soot / moss specks at selected joints
+      if (hash2D(colIdx, rowIdx, 773) > 0.82) {
+        ctx.fillStyle = '#2d352e';
         ctx.fillRect(ix - 1, iy + ih - 2, 4, 2);
-        ctx.fillStyle = '#7fa56d';
+        ctx.fillStyle = '#3b443b';
         ctx.fillRect(ix, iy + ih - 2, 2, 1);
       }
     };
@@ -169,30 +169,42 @@ function createRunwayStripTexture(): THREE.CanvasTexture {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Weathered travertine-sandstone center lane (harmonizes warmly with candlelit twilight citadel)
-    ctx.fillStyle = '#d4c6ae';
+    // Dark charcoal brick center lane with burnished gold frieze borders
+    ctx.fillStyle = '#121419';
     ctx.fillRect(0, 0, w, h);
 
-    // Alternating stone slab bands along runway
-    for (let x = 0; x < w; x += 32) {
-      ctx.fillStyle = (x / 32) % 2 === 0 ? '#dbd0b8' : '#cabaa0';
-      ctx.fillRect(x, 10, 32, h - 20);
-      ctx.fillStyle = '#978467';
-      ctx.fillRect(x, 10, 1, h - 20);
-      ctx.fillStyle = '#eee3cd';
-      ctx.fillRect(x + 1, 10, 1, h - 20);
+    // Staggered dark charcoal masonry brick courses along the duel runway
+    const brickPalette = ['#252932', '#2b303a', '#1f232b', '#2f3540'];
+    const courseH = 11;
+    const brickW = 32;
+    const startY = 10;
+    for (let r = 0; r < 4; r++) {
+      const y = startY + r * courseH;
+      const shift = (r % 2) * (brickW / 2);
+      for (let x = -shift; x < w; x += brickW) {
+        const idx = Math.abs(Math.floor((x + shift) / brickW) + r * 3) % brickPalette.length;
+        ctx.fillStyle = brickPalette[idx];
+        ctx.fillRect(x + 1, y + 1, brickW - 2, courseH - 2);
+        // Subtle bevel highlights & recessed shadows
+        ctx.fillStyle = '#3f4756';
+        ctx.fillRect(x + 1, y + 1, brickW - 2, 1);
+        ctx.fillRect(x + 1, y + 1, 1, courseH - 2);
+        ctx.fillStyle = '#161920';
+        ctx.fillRect(x + 1, y + courseH - 2, brickW - 2, 1);
+        ctx.fillRect(x + brickW - 2, y + 1, 1, courseH - 2);
+      }
     }
 
-    // Outer crisp dark espresso-iron curbs
-    ctx.fillStyle = '#1f150d';
+    // Outer crisp obsidian-iron curbs
+    ctx.fillStyle = '#0d0f13';
     ctx.fillRect(0, 0, w, 3);
     ctx.fillRect(0, h - 3, w, 3);
 
-    // Warm bronze-slate & burnished gold engraved border frieze bands
-    ctx.fillStyle = '#524032';
+    // Dark slate & burnished gold engraved border frieze bands
+    ctx.fillStyle = '#1d2129';
     ctx.fillRect(0, 3, w, 7);
     ctx.fillRect(0, h - 10, w, 7);
-    ctx.fillStyle = '#33261d';
+    ctx.fillStyle = '#101217';
     ctx.fillRect(0, 9, w, 1);
     ctx.fillRect(0, h - 10, w, 1);
 
@@ -218,19 +230,19 @@ function createRunwayStripTexture(): THREE.CanvasTexture {
       ctx.fillRect(x + 11, h - 7, 2, 2);
     }
 
-    // Inner center runner guide lines & warm stone sight dashes
-    ctx.fillStyle = '#a59478';
+    // Subtle dark-slate center guide lines & gold sight dashes
+    ctx.fillStyle = '#3b4250';
     ctx.fillRect(0, h / 2 - 8, w, 1);
     ctx.fillRect(0, h / 2 + 7, w, 1);
 
-    ctx.fillStyle = '#6c5a44';
+    ctx.fillStyle = '#181c24';
     for (let x = 9; x < w; x += 32) {
       ctx.fillRect(x, h / 2 - 2, 10, 3);
-      ctx.fillStyle = '#eee3cd';
+      ctx.fillStyle = '#475061';
       ctx.fillRect(x + 1, h / 2 - 1, 8, 1);
       ctx.fillStyle = '#c49642';
       ctx.fillRect(x + 14, h / 2 - 1, 2, 2);
-      ctx.fillStyle = '#6c5a44';
+      ctx.fillStyle = '#181c24';
     }
   }
 
@@ -238,7 +250,7 @@ function createRunwayStripTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(3.5, 1);
+  tex.repeat.set(4.8, 1);
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.NearestFilter;
@@ -511,8 +523,8 @@ function createClashMedallionTexture(): THREE.CanvasTexture {
     ctx.arc(c, c, 47, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Inner pale parchment-stone field
-    ctx.fillStyle = '#e7e1d5';
+    // Inner dark charcoal stone field harmonizing with the dark brick runway
+    ctx.fillStyle = '#262b34';
     ctx.beginPath();
     ctx.arc(c, c, 43, 0, Math.PI * 2);
     ctx.fill();
@@ -525,7 +537,7 @@ function createClashMedallionTexture(): THREE.CanvasTexture {
       ctx.save();
       ctx.translate(c, c);
       ctx.rotate(a);
-      ctx.fillStyle = isCardinal ? '#3f4859' : '#9c8356';
+      ctx.fillStyle = isCardinal ? '#4b5568' : '#b59457';
       ctx.beginPath();
       ctx.moveTo(0, -rOuter);
       ctx.lineTo(isCardinal ? 6 : 4, 0);
@@ -971,6 +983,7 @@ export function createWizard3DModel(playerIndex: 0 | 1): Wizard3DRig {
 
 /** Animates a 3D Wizard Rig every frame from combat reaction, cast state, statuses, and recoil. */
 const koStartByRig = new WeakMap<Wizard3DRig, { seq: number; startSec: number }>();
+const hitStartByRig = new WeakMap<Wizard3DRig, { seq: number; startSec: number }>();
 
 export function updateWizard3DAnimation(
   rig: Wizard3DRig,
@@ -990,10 +1003,13 @@ export function updateWizard3DAnimation(
   // Base stance reset
   let posX = rig.baseX + recoilWorldX;
   let posY = ARENA_3D_GROUND_Y;
-  let tiltBackX = 0; // Negative tilts backward (-Z in local space)
+  let tiltBackX = 0; // Negative tilts backward (-Z in local space); Positive doubles forward
+  let rotY = 0;
   let swayZ = 0;
   let leftArmX = -0.18 + Math.sin(elapsedSec * 2.4) * 0.08;
   let rightArmX = -0.45 + Math.cos(elapsedSec * 2.1) * 0.08;
+  let leftArmZ = 0;
+  let rightArmZ = 0;
   let crystalPulse = 1.25 + Math.sin(elapsedSec * 4.0) * 0.35;
 
   const hasBurning =
@@ -1012,6 +1028,26 @@ export function updateWizard3DAnimation(
   rig.bodyGroup.position.y = Math.sin(elapsedSec * 3.1) * 0.045;
   rig.bodyGroup.position.x = 0;
   rig.capeMesh.rotation.x = 0.24 + Math.sin(elapsedSec * 2.8) * 0.07;
+
+  const isHitReaction =
+    reaction.kind === 'hit-stagger' ||
+    reaction.kind === 'burn-flail' ||
+    reaction.kind === 'soaked-shiver' ||
+    reaction.kind === 'stun-knockdown' ||
+    reaction.kind === 'wind-pushback' ||
+    isHit;
+
+  let hitElapsed = 0;
+  if (isHitReaction) {
+    let ht = hitStartByRig.get(rig);
+    if (!ht || ht.seq !== reaction.seq) {
+      ht = { seq: reaction.seq, startSec: elapsedSec };
+      hitStartByRig.set(rig, ht);
+    }
+    hitElapsed = Math.max(0, elapsedSec - ht.startSec);
+  } else if (reaction.kind === 'idle' || reaction.kind === 'victory' || reaction.kind === 'ko') {
+    hitStartByRig.delete(rig);
+  }
 
   if (reaction.kind === 'ko') {
     // Full dramatic knockout collapse: knocked back, toppled flat onto the arena stone, staff crystal dimmed
@@ -1041,36 +1077,136 @@ export function updateWizard3DAnimation(
     leftArmX = -2.25 + Math.sin(elapsedSec * 5.2) * 0.14;
     rightArmX = -2.45 + Math.cos(elapsedSec * 4.6) * 0.1;
     crystalPulse = 2.9 + Math.sin(elapsedSec * 10.0) * 0.6;
-  } else if (reaction.kind === 'stun-knockdown') {
-    tiltBackX = -1.28;
-    rig.bodyGroup.position.y = 0.22;
-    leftArmX = -1.6;
-    rightArmX = -1.3;
   } else if (reaction.kind === 'stun-getup') {
     tiltBackX = -0.42;
     leftArmX = -0.8;
     rightArmX = -0.7;
-  } else if (reaction.kind === 'wind-pushback') {
-    const boost = reaction.intensity === 'boosted' ? 1.45 : 1.0;
-    posX -= rig.facingDir * 0.55 * boost;
-    tiltBackX = -0.45 * boost;
-    rig.capeMesh.rotation.x = 0.95;
-    leftArmX = -1.1;
-    rightArmX = -0.9;
-  } else if (reaction.kind === 'burn-flail') {
-    rig.bodyGroup.position.y = Math.abs(Math.sin(elapsedSec * 16)) * 0.22;
-    swayZ = Math.sin(elapsedSec * 22) * 0.22;
-    leftArmX = -2.1 + Math.sin(elapsedSec * 24) * 0.65;
-    rightArmX = -1.8 + Math.cos(elapsedSec * 24) * 0.65;
-  } else if (reaction.kind === 'soaked-shiver') {
-    rig.bodyGroup.position.x = Math.sin(elapsedSec * 46) * 0.07;
-    leftArmX = -0.65;
-    rightArmX = -0.65;
-  } else if (reaction.kind === 'hit-stagger' || isHit) {
-    posX -= rig.facingDir * 0.42;
-    tiltBackX = -0.38;
-    leftArmX = -1.05;
-    rightArmX = -0.8;
+  } else if (isHitReaction) {
+    const boost = reaction.intensity === 'boosted' ? 1.32 : 1.0;
+    const hitForm = reaction.form ?? 'base';
+    const isElectricHit = reaction.element === 'LIGHTNING';
+
+    // 1. Primary Form-Driven Impact Kinematics
+    if (hitForm === 'condense') {
+      // Pierced-in-the-gut reaction: sharp midsection crunch, doubled forward around waist, arms clutching stomach!
+      const piercePeak = Math.min(1, hitElapsed / 0.12);
+      const recover = Math.max(0, Math.min(1, (hitElapsed - 0.38) / 0.52));
+      const crunchAmt = piercePeak * (1 - recover * 0.52);
+      posX -= rig.facingDir * (0.14 + piercePeak * 0.22) * boost;
+      tiltBackX = 0.84 * crunchAmt * boost;
+      rig.bodyGroup.position.y = -0.18 * crunchAmt;
+      leftArmX = -1.08 * crunchAmt;
+      rightArmX = -0.96 * crunchAmt;
+      leftArmZ = 0.48 * crunchAmt;
+      rightArmZ = -0.48 * crunchAmt;
+      swayZ = Math.sin(elapsedSec * 44) * 0.055 * crunchAmt;
+    } else if (hitForm === 'compress') {
+      // Whole-body detonation reaction: 0..0.18s inward crush -> violent full-body lift, splayed limbs, & backward fling!
+      if (hitElapsed < 0.18) {
+        const imp = hitElapsed / 0.18;
+        rig.bodyGroup.position.y = -0.16 * imp;
+        tiltBackX = 0.28 * imp;
+        leftArmX = -0.85 * imp;
+        rightArmX = -0.85 * imp;
+        leftArmZ = 0.38 * imp;
+        rightArmZ = -0.38 * imp;
+      } else {
+        const blastT = Math.min(1, (hitElapsed - 0.18) / 0.56);
+        const fling = 1 - Math.pow(1 - blastT, 3);
+        const arcY = Math.sin(blastT * Math.PI);
+        posX -= rig.facingDir * (0.28 + fling * 0.58) * boost;
+        posY = ARENA_3D_GROUND_Y + arcY * 0.46 * boost;
+        tiltBackX = -(0.82 * (1 - blastT * 0.35)) * boost;
+        rotY = Math.sin(elapsedSec * 28) * 0.16;
+        swayZ = Math.sin(elapsedSec * 36) * 0.22;
+        leftArmX = -1.72;
+        rightArmX = -1.72;
+        leftArmZ = -0.68;
+        rightArmZ = 0.68;
+      }
+    } else if (hitForm === 'dash') {
+      // Razor cross-slash whip-spin & stagger back
+      const slashT = Math.min(1, hitElapsed / 0.34);
+      const whip = Math.sin(slashT * Math.PI);
+      posX -= rig.facingDir * (0.48 * Math.min(1, hitElapsed / 0.14)) * boost;
+      tiltBackX = -0.36 * boost;
+      rotY = rig.facingDir * (0.62 * whip * boost + 0.22 * (1 - slashT));
+      swayZ = -rig.facingDir * 0.28 * whip;
+      leftArmX = -1.1;
+      rightArmX = -1.35;
+      leftArmZ = -0.34;
+      rightArmZ = 0.52;
+    } else if (hitForm === 'whirl') {
+      // Buffeted swirling vortex wobble across torso & shoulders
+      posX -= rig.facingDir * 0.34 * boost;
+      tiltBackX = -0.22 + Math.sin(elapsedSec * 12) * 0.16;
+      rotY = Math.cos(elapsedSec * 14) * 0.38;
+      swayZ = Math.sin(elapsedSec * 16) * 0.28;
+      leftArmX = -1.42 + Math.sin(elapsedSec * 18) * 0.42;
+      rightArmX = -1.36 + Math.cos(elapsedSec * 18) * 0.42;
+      leftArmZ = -0.32;
+      rightArmZ = 0.32;
+    } else {
+      // Base Bolt impact: crisp chest recoil & shoulder knockback
+      posX -= rig.facingDir * 0.4 * boost;
+      tiltBackX = -0.44 * boost;
+      leftArmX = -1.05;
+      rightArmX = -0.82;
+    }
+
+    // 2. Elemental Status / Knockdown Blend
+    if (reaction.kind === 'stun-knockdown') {
+      // Let form signature opening hit (0..0.34s gut-pierce / whole-body fling) play, then topple cleanly to the stone floor
+      const kdStart = hitForm === 'condense' || hitForm === 'compress' ? 0.34 : 0.04;
+      const kdFrac = Math.max(0, Math.min(1, (hitElapsed - kdStart) / 0.24));
+      if (kdFrac > 0) {
+        const kdEase = 1 - Math.pow(1 - kdFrac, 2);
+        tiltBackX = THREE.MathUtils.lerp(tiltBackX, -1.28, kdEase);
+        rig.bodyGroup.position.y = THREE.MathUtils.lerp(rig.bodyGroup.position.y, 0.22, kdEase);
+        posY = THREE.MathUtils.lerp(posY, ARENA_3D_GROUND_Y, kdEase);
+        leftArmX = THREE.MathUtils.lerp(leftArmX, -1.6, kdEase);
+        rightArmX = THREE.MathUtils.lerp(rightArmX, -1.3, kdEase);
+        leftArmZ *= 1 - kdEase;
+        rightArmZ *= 1 - kdEase;
+        rotY *= 1 - kdEase;
+      }
+    } else if (reaction.kind === 'wind-pushback') {
+      posX -= rig.facingDir * 0.28 * boost;
+      rig.capeMesh.rotation.x = 0.95;
+    } else if (reaction.kind === 'burn-flail') {
+      rig.bodyGroup.position.y += Math.abs(Math.sin(elapsedSec * 16)) * 0.16;
+      swayZ += Math.sin(elapsedSec * 22) * 0.16;
+      leftArmX = Math.min(leftArmX, -1.5) + Math.sin(elapsedSec * 24) * 0.45;
+      rightArmX = Math.min(rightArmX, -1.4) + Math.cos(elapsedSec * 24) * 0.45;
+    } else if (reaction.kind === 'soaked-shiver') {
+      rig.bodyGroup.position.x += Math.sin(elapsedSec * 46) * 0.065;
+    }
+
+    // High-voltage electric suspension & spasm (lifts player mid-air with arched back & splayed arms, then sets back down)
+    if (isElectricHit) {
+      const liftT = Math.min(1, hitElapsed / 0.11);
+      const liftEase = 1 - Math.pow(1 - liftT, 3);
+      const dropT = Math.max(0, Math.min(1, (hitElapsed - 0.68) / 0.28));
+      const dropEase = dropT * dropT;
+      const hangAmt =
+        reaction.kind === 'stun-knockdown' && hitElapsed > 0.34
+          ? liftEase * Math.max(0, 1 - (hitElapsed - 0.34) / 0.24)
+          : liftEase * (1 - dropEase);
+      const hoverH = (0.76 * boost) + Math.sin(elapsedSec * 30) * 0.055;
+      posY = Math.max(posY, ARENA_3D_GROUND_Y + hoverH * hangAmt);
+
+      // Blend into wide-armed arched-back electrocution pose while suspended (letting condense keep its opening gut crunch)
+      const poseBlend = hitForm === 'condense' ? Math.max(0, Math.min(1, (hitElapsed - 0.14) / 0.12)) * hangAmt : hangAmt;
+      tiltBackX = THREE.MathUtils.lerp(tiltBackX, -0.34 * boost, poseBlend);
+      leftArmX = THREE.MathUtils.lerp(leftArmX, -1.28, poseBlend);
+      rightArmX = THREE.MathUtils.lerp(rightArmX, -1.28, poseBlend);
+      leftArmZ = THREE.MathUtils.lerp(leftArmZ, -0.94, poseBlend);
+      rightArmZ = THREE.MathUtils.lerp(rightArmZ, 0.94, poseBlend);
+      rig.capeMesh.rotation.x = Math.max(rig.capeMesh.rotation.x, 0.56 * hangAmt);
+
+      rig.bodyGroup.position.x += Math.sin(elapsedSec * 76) * 0.082;
+      swayZ += Math.cos(elapsedSec * 64) * 0.095;
+    }
   } else if (isCasting) {
     // Heroic conjuration stance: hops slightly and thrusts arcane staff forward!
     rig.bodyGroup.position.y = 0.12 + Math.abs(Math.sin(elapsedSec * 7.5)) * 0.16;
@@ -1085,34 +1221,55 @@ export function updateWizard3DAnimation(
   }
 
   rig.root.position.set(posX, posY, 0);
-  rig.bodyGroup.rotation.set(tiltBackX, 0, swayZ);
-  rig.leftArmPivot.rotation.x = leftArmX;
-  rig.rightArmPivot.rotation.x = rightArmX;
+  rig.bodyGroup.rotation.set(tiltBackX, rotY, swayZ);
+  rig.leftArmPivot.rotation.set(leftArmX, 0, leftArmZ);
+  rig.rightArmPivot.rotation.set(rightArmX, 0, rightArmZ);
 
   // Spinning luminous staff crystal
   rig.staffCrystal.rotation.y = elapsedSec * (isCasting ? 5.2 : 1.8);
   rig.staffCrystal.rotation.x = elapsedSec * 1.1;
   rig.crystalMat.emissiveIntensity = crystalPulse;
 
-  // Hit / KO / status emissive feedback tint on robe
-  if (reaction.kind === 'ko') {
-    rig.robeMat.emissive.set('#450a0a');
-    rig.robeMat.emissiveIntensity = 0.35;
-  } else if (reaction.kind === 'victory') {
-    rig.robeMat.emissive.set('#facc15');
-    rig.robeMat.emissiveIntensity = 0.22 + Math.sin(elapsedSec * 6.5) * 0.1;
-  } else if (isHit || reaction.kind === 'hit-stagger' || reaction.kind === 'stun-knockdown') {
-    rig.robeMat.emissive.set('#ef4444');
-    rig.robeMat.emissiveIntensity = 0.55;
-  } else if (hasBurning) {
-    rig.robeMat.emissive.set('#f97316');
-    rig.robeMat.emissiveIntensity = 0.32 + Math.sin(elapsedSec * 12) * 0.14;
-  } else if (hasSoaked) {
-    rig.robeMat.emissive.set('#0284c7');
-    rig.robeMat.emissiveIntensity = 0.25;
+  // Hit / KO / status emissive feedback tint on robe (with brief dark shadow-silhouette flash for Whirl opening frame)
+  if (typeof rig.robeMat.userData.baseColorHex !== 'number') {
+    rig.robeMat.userData.baseColorHex = rig.robeMat.color.getHex();
+  }
+  const baseRobeHex = rig.robeMat.userData.baseColorHex as number;
+  const isWhirlShadowFlash =
+    isHitReaction && reaction.form === 'whirl' && hitElapsed < 0.2;
+
+  if (isWhirlShadowFlash) {
+    rig.robeMat.color.set('#08070d');
+    rig.robeMat.emissive.set('#140d21');
+    rig.robeMat.emissiveIntensity = 0.28;
   } else {
-    rig.robeMat.emissive.set('#000000');
-    rig.robeMat.emissiveIntensity = 0;
+    if (rig.robeMat.color.getHex() !== baseRobeHex) {
+      rig.robeMat.color.setHex(baseRobeHex);
+    }
+    if (reaction.kind === 'ko') {
+      rig.robeMat.emissive.set('#450a0a');
+      rig.robeMat.emissiveIntensity = 0.35;
+    } else if (reaction.kind === 'victory') {
+      rig.robeMat.emissive.set('#facc15');
+      rig.robeMat.emissiveIntensity = 0.22 + Math.sin(elapsedSec * 6.5) * 0.1;
+    } else if (isHitReaction && reaction.element === 'LIGHTNING') {
+      // Rapid pure sky-blue/white electric arc flash across struck wizard's robes!
+      const shockBlink = Math.sin(elapsedSec * 52) > 0;
+      rig.robeMat.emissive.set(shockBlink ? '#f0f9ff' : '#38bdf8');
+      rig.robeMat.emissiveIntensity = shockBlink ? 0.92 : 0.62;
+    } else if (isHit || reaction.kind === 'hit-stagger' || reaction.kind === 'stun-knockdown') {
+      rig.robeMat.emissive.set('#ef4444');
+      rig.robeMat.emissiveIntensity = 0.55;
+    } else if (hasBurning) {
+      rig.robeMat.emissive.set('#f97316');
+      rig.robeMat.emissiveIntensity = 0.32 + Math.sin(elapsedSec * 12) * 0.14;
+    } else if (hasSoaked) {
+      rig.robeMat.emissive.set('#0284c7');
+      rig.robeMat.emissiveIntensity = 0.25;
+    } else {
+      rig.robeMat.emissive.set('#000000');
+      rig.robeMat.emissiveIntensity = 0;
+    }
   }
 
   // Orbiting 3D stun stars
@@ -1137,6 +1294,7 @@ export function updateWizard3DAnimation(
         : hasWind
           ? '#06b6d4'
           : '#dc2626';
+    rig.statusRingMesh.position.y = 0.04 - (posY - ARENA_3D_GROUND_Y);
     rig.statusRingMat.color.set(col);
     rig.statusRingMat.opacity = 0.62 + Math.sin(elapsedSec * 7.0) * 0.18;
     rig.statusRingMesh.rotation.z = elapsedSec * 1.8;
@@ -1331,8 +1489,8 @@ export function createArena3DStage(
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 2;
     keyLight.shadow.camera.far = 44;
-    keyLight.shadow.camera.left = -13;
-    keyLight.shadow.camera.right = 13;
+    keyLight.shadow.camera.left = -15;
+    keyLight.shadow.camera.right = 15;
     keyLight.shadow.camera.top = 10;
     keyLight.shadow.camera.bottom = -10;
     keyLight.shadow.bias = -0.0005;
@@ -1378,7 +1536,7 @@ export function createArena3DStage(
       polygonOffsetUnits: -1,
     }),
   );
-  const runwayMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(16.4, 4.8)), runwayMat);
+  const runwayMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(21.8, 4.8)), runwayMat);
   runwayMesh.rotation.x = -Math.PI / 2;
   runwayMesh.position.y = ARENA_3D_GROUND_Y + 0.015;
   runwayMesh.receiveShadow = true;
@@ -1416,7 +1574,7 @@ export function createArena3DStage(
   const thresholdGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.08, 4.9));
   for (const side of [-1, 1] as const) {
     const thresh = new THREE.Mesh(thresholdGeo, stoneTrimMat);
-    thresh.position.set(side * 8.35, ARENA_3D_GROUND_Y + 0.04, 0);
+    thresh.position.set(side * 11.05, ARENA_3D_GROUND_Y + 0.04, 0);
     thresh.receiveShadow = true;
     group.add(thresh);
   }
@@ -1514,7 +1672,7 @@ export function createArena3DStage(
     new THREE.MeshStandardMaterial({ color: '#d49b2a', roughness: 0.3, metalness: 0.76 }),
   );
 
-  const pillarXs = [-6.8, -3.4, 0, 3.4, 6.8];
+  const pillarXs = [-9.6, -4.8, 0, 4.8, 9.6];
   const plinthLowGeo = trackGeo(new THREE.BoxGeometry(1.16, 0.22, 1.16));
   const plinthMidGeo = trackGeo(new THREE.BoxGeometry(0.92, 0.2, 0.92));
   const shaftGeo = trackGeo(new THREE.BoxGeometry(0.64, 1.56, 0.64));
@@ -1526,16 +1684,16 @@ export function createArena3DStage(
   const bannerClothGeo = trackGeo(new THREE.PlaneGeometry(0.46, 0.96));
   bannerClothGeo.translate(0, -0.48, 0);
 
-  const balustradeGeo = trackGeo(new THREE.BoxGeometry(2.65, 0.34, 0.32));
-  const balustradeCapGeo = trackGeo(new THREE.BoxGeometry(2.72, 0.08, 0.42));
+  const balustradeGeo = trackGeo(new THREE.BoxGeometry(4.05, 0.34, 0.32));
+  const balustradeCapGeo = trackGeo(new THREE.BoxGeometry(4.12, 0.08, 0.42));
   const southCurbGeo = trackGeo(new THREE.BoxGeometry(0.88, 0.26, 0.52));
   const southCapGeo = trackGeo(new THREE.BoxGeometry(0.96, 0.07, 0.58));
-  const southRailGeo = trackGeo(new THREE.BoxGeometry(2.62, 0.12, 0.22));
+  const southRailGeo = trackGeo(new THREE.BoxGeometry(4.02, 0.12, 0.22));
 
   for (let idx = 0; idx < pillarXs.length; idx++) {
     const px = pillarXs[idx];
     const isCenter = px === 0;
-    const isOuter = Math.abs(px) > 5;
+    const isOuter = Math.abs(px) > 6.5;
     const shaftScaleY = isCenter ? 1.42 : isOuter ? 1.12 : 0.98;
     const shaftH = 1.56 * shaftScaleY;
 
@@ -1742,10 +1900,10 @@ export function createArena3DStage(
   const flickeringFlames: Array<{ mesh: THREE.Mesh; baseY: number; phase: number }> = [];
 
   // Composite Runway Edge Lantern Bollards flanking BOTH north & south runway sides (z = ±2.52)
-  const runwayLampXs = [-7.5, -5.0, -2.5, 0, 2.5, 5.0, 7.5];
+  const runwayLampXs = [-10.2, -6.8, -3.4, 0, 3.4, 6.8, 10.2];
   for (let i = 0; i < runwayLampXs.length; i++) {
     const lx = runwayLampXs[i];
-    const tint = lx <= -4.5 ? 'crimson' : lx >= 4.5 ? 'cobalt' : 'amber';
+    const tint = lx <= -6.0 ? 'crimson' : lx >= 6.0 ? 'cobalt' : 'amber';
     const glassMat =
       tint === 'crimson'
         ? lanternGlassCrimsonMat
@@ -1798,12 +1956,12 @@ export function createArena3DStage(
     }
   }
 
-  // Recessed runway end-threshold guide strips at X = ±8.35
+  // Recessed runway end-threshold guide strips at X = ±11.05
   for (const sideX of [-1, 1] as const) {
     const tMat = sideX < 0 ? lanternGlassCrimsonMat : lanternGlassCobaltMat;
     for (const tz of [-1.8, -0.6, 0.6, 1.8]) {
       const strip = new THREE.Mesh(thresholdLightGeo, tMat);
-      strip.position.set(sideX * 8.35, ARENA_3D_GROUND_Y + 0.09, tz);
+      strip.position.set(sideX * 11.05, ARENA_3D_GROUND_Y + 0.09, tz);
       group.add(strip);
     }
   }
@@ -1825,7 +1983,7 @@ export function createArena3DStage(
   for (let idx = 0; idx < pillarXs.length; idx++) {
     const px = pillarXs[idx];
     const isCenter = px === 0;
-    const isOuter = Math.abs(px) > 5;
+    const isOuter = Math.abs(px) > 6.5;
     const shaftScaleY = isCenter ? 1.42 : isOuter ? 1.12 : 0.98;
     const shaftH = 1.56 * shaftScaleY;
     const topY = ARENA_3D_GROUND_Y + 0.42 + shaftH + 0.34;
@@ -1869,31 +2027,31 @@ export function createArena3DStage(
     phase: number;
   }> = [
     {
-      light: new THREE.PointLight('#ff9a62', 0, 12, 1.45),
+      light: new THREE.PointLight('#ff9a62', 0, 15, 1.45),
       baseNightIntensity: 3.1,
       baseDayIntensity: 0.0,
       phase: 0.2,
     },
     {
-      light: new THREE.PointLight('#ffd078', 0, 15, 1.38),
+      light: new THREE.PointLight('#ffd078', 0, 19, 1.38),
       baseNightIntensity: 3.8,
       baseDayIntensity: 0.0,
       phase: 1.7,
     },
     {
-      light: new THREE.PointLight('#9ec7ff', 0, 12, 1.45),
+      light: new THREE.PointLight('#9ec7ff', 0, 15, 1.45),
       baseNightIntensity: 3.1,
       baseDayIntensity: 0.0,
       phase: 3.1,
     },
     {
-      light: new THREE.PointLight('#ffb762', 0, 11, 1.5),
+      light: new THREE.PointLight('#ffb762', 0, 14, 1.5),
       baseNightIntensity: 2.35,
       baseDayIntensity: 0.0,
       phase: 4.4,
     },
     {
-      light: new THREE.PointLight('#ffb762', 0, 11, 1.5),
+      light: new THREE.PointLight('#ffb762', 0, 14, 1.5),
       baseNightIntensity: 2.35,
       baseDayIntensity: 0.0,
       phase: 5.5,
@@ -1902,8 +2060,8 @@ export function createArena3DStage(
   runwayPointLights[0].light.position.set(-ARENA_3D_WIZARD_X, ARENA_3D_GROUND_Y + 1.45, 0.35);
   runwayPointLights[1].light.position.set(0, ARENA_3D_GROUND_Y + 1.75, 0.25);
   runwayPointLights[2].light.position.set(ARENA_3D_WIZARD_X, ARENA_3D_GROUND_Y + 1.45, 0.35);
-  runwayPointLights[3].light.position.set(-3.4, ARENA_3D_GROUND_Y + 2.35, -3.4);
-  runwayPointLights[4].light.position.set(3.4, ARENA_3D_GROUND_Y + 2.35, -3.4);
+  runwayPointLights[3].light.position.set(-4.8, ARENA_3D_GROUND_Y + 2.35, -3.4);
+  runwayPointLights[4].light.position.set(4.8, ARENA_3D_GROUND_Y + 2.35, -3.4);
   for (const pl of runwayPointLights) {
     group.add(pl.light);
   }

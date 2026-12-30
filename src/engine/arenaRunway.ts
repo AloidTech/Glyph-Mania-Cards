@@ -1,19 +1,19 @@
 import type { MovementMode } from './types';
 
 /** Total horizontal span of the side-scrolling arena runway as a multiple of viewport width. */
-export const ARENA_RUNWAY_SPAN = 1.36;
+export const ARENA_RUNWAY_SPAN = 1.76;
 
-/** Initial fast launch duration (ms) from caster portal until cinematic time-slow begins before mid-runway. */
-export const ARENA_LAUNCH_MS = 620;
+/** Initial fast launch duration (ms) from caster portal until cinematic time-slow begins at mid-runway. */
+export const ARENA_LAUNCH_MS = 1080;
 
 /** Final charge duration (ms) snapping back to full speed from slow-motion into the defending wizard. */
-export const ARENA_RESUME_MS = 420;
+export const ARENA_RESUME_MS = 520;
 
-/** Normalized flight fraction [0..1] where cinematic time-slow kicks in (clearly before midpoint 0.50). */
-export const ARENA_SLOWMO_START_U = 0.40;
+/** Normalized flight fraction [0..1] where cinematic time-slow kicks in (exact runway midpoint 0.50). */
+export const ARENA_SLOWMO_START_U = 0.5;
 
-/** Normalized flight fraction [0..1] reached as the reaction window expires (just past midpoint 0.50). */
-export const ARENA_SLOWMO_END_U = 0.66;
+/** Normalized flight fraction [0..1] reached as the reaction window expires (past midpoint 0.50). */
+export const ARENA_SLOWMO_END_U = 0.74;
 
 /** Shared mutable camera state synchronized across DOM, PixiJS, and Three.js layers. */
 export interface ArenaCameraState {

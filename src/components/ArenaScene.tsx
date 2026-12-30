@@ -258,6 +258,13 @@ function getWizardMotionClasses(
     };
   }
   if (reaction.kind === 'hit-stagger' || isHit) {
+    if (reaction.element === 'LIGHTNING') {
+      return {
+        poseClass: `animate-mage-electric-hover-${dir}`,
+        tintClass: 'animate-mage-electric-tint',
+        animKey: `p${idx}-elec-${reaction.seq}`,
+      };
+    }
     return {
       poseClass: `animate-mage-stagger-${dir}`,
       tintClass: 'animate-mage-red-tint',

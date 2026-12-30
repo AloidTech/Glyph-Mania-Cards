@@ -142,7 +142,7 @@ const CONCORDANCE_ENTRIES: ConcordanceEntry[] = [
     elementId: 'LIGHTNING',
     description: SIGIL_TABLE['eff-lighting'].description,
     drawingTip:
-      'Draw a sharp downward zigzag lightning bolt with clean diagonal strokes from top-right to bottom-left.',
+      'Draw three parallel downward-slanted zigzag bolts side by side, each angling down-right, hooking back left, then finishing down-right.',
     tacticalNote:
       'Conductive light-blue electricity (20 DMG) with Static Shock (-3s base Stun at 30s bracket). Tears through Water (0.88×) and Air (0.92×), but is grounded by solid Earth (1.42×).',
   },

@@ -1325,17 +1325,9 @@ export class GlyphRecognizer {
     confidence: number;
     alternatives: Array<{ label: string; confidence: number }>;
   }> {
-    // 1. Active custom pixels-784 model runs even if QuickDraw CNN shard isn't loaded
-    const hasCustomModel = Boolean(this.state.activeSavedModel);
-    const needsCnn = !hasCustomModel || this.state.activeFeatureBackbone === 'quickdraw-512';
-    if (
-      (hasCustomModel && !needsCnn) ||
-      (this.state.mode === 'tfjs' && this.state.compiledModels)
-    ) {
-      return this.runTfjsInference(tensor28, slot);
-    }
-
-    // 2. Quick-stamped reference symbols carry an exact label (still restricted to matching slot role)
+    // 1. If a quick-stamped symbol's label is NOT in the active model's trained classes
+    //    (e.g. casting Lightning while an older 10-class model without `eff-lighting` is active),
+    //    honor the stamped sigil directly instead of misclassifying it into an older class.
     const expectedRole = SLOT_ROLE[slot];
     const overlappingStamps = strokes.filter((st) => {
       if (!st.stampLabel || st.points.length === 0) return false;
@@ -1357,20 +1349,43 @@ export class GlyphRecognizer {
       );
     });
 
+    let topStampedLabel: string | null = null;
     if (overlappingStamps.length > 0) {
       const counts = new Map<string, number>();
       for (const s of overlappingStamps) {
         counts.set(s.stampLabel!, (counts.get(s.stampLabel!) ?? 0) + 1);
       }
-      const topLabel = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0][0];
+      topStampedLabel = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0][0];
+    }
+
+    if (topStampedLabel) {
       return {
-        mlLabel: topLabel,
+        mlLabel: topStampedLabel,
         confidence: 0.96,
         alternatives: [],
       };
     }
 
-    // 3. Geometric fallback when QuickDraw group1-shard1of1.bin is not yet loaded
+    // 2. Active custom pixels-784 model runs even if QuickDraw CNN shard isn't loaded
+    const hasCustomModel = Boolean(this.state.activeSavedModel);
+    const needsCnn = !hasCustomModel || this.state.activeFeatureBackbone === 'quickdraw-512';
+    if (
+      (hasCustomModel && !needsCnn) ||
+      (this.state.mode === 'tfjs' && this.state.compiledModels)
+    ) {
+      return this.runTfjsInference(tensor28, slot);
+    }
+
+    // 3. Fallback quick-stamp match when TF.js/CNN weights aren't loaded yet
+    if (topStampedLabel) {
+      return {
+        mlLabel: topStampedLabel,
+        confidence: 0.96,
+        alternatives: [],
+      };
+    }
+
+    // 4. Geometric fallback when QuickDraw group1-shard1of1.bin is not yet loaded
     return this.runGeometricClassifier(slot, region, normBox, canvasW, strokes);
   }
 
@@ -1714,11 +1729,12 @@ export class GlyphRecognizer {
       }))
       .sort((a, b) => b.confidence - a.confidence);
 
-    const rawTopLabel = rawRanked[0]?.label ?? '__unknown__';
-    const rawUnknownProb = rawRanked.find((r) => r.label === '__unknown__')?.confidence ?? 0;
+    const nonUnknownRanked = rawRanked.filter((r) => r.label !== '__unknown__');
+    const rawTopLabel = nonUnknownRanked[0]?.label ?? '__unknown__';
+    const rawTopConfidence = nonUnknownRanked[0]?.confidence ?? 0;
 
-    // Filter candidate probabilities strictly to labels valid for this slot's role
-    const allowedRanked = rawRanked.filter((r) => allowedSet.has(r.label));
+    // Filter candidate probabilities strictly to labels valid for this slot's role (ignoring __unknown__)
+    const allowedRanked = nonUnknownRanked.filter((r) => allowedSet.has(r.label));
     const allowedSum = allowedRanked.reduce((acc, r) => acc + r.confidence, 0);
 
     // For diagonal Form slots, disambiguate axis-aligned wall/arrow drawings (`⊣` compress, `←|` condense)
@@ -1727,7 +1743,7 @@ export class GlyphRecognizer {
       role === 'form' &&
       (rawTopLabel === 'aug-position' ||
         ((rawTopLabel === 'aug-form-compress' || rawTopLabel === 'aug-form-condense') &&
-          (rawRanked[0]?.confidence ?? 0) < 0.85))
+          rawTopConfidence < 0.85))
     ) {
       const structural = disambiguateWallArrowFamily(tensor28);
       if (structural) {
@@ -1746,20 +1762,10 @@ export class GlyphRecognizer {
       }
     }
 
-    // If the drawing looks overwhelmingly like unrecognizable noise/scribble, report __unknown__
-    if (rawUnknownProb > 0.9 && allowedSum < 0.01) {
-      return {
-        mlLabel: '__unknown__',
-        confidence: rawUnknownProb,
-        alternatives: allowedRanked.slice(0, 3),
-      };
-    }
-
-    // Renormalize strictly over this slot's allowed role labels (+ raw unknown mass if significant)
-    const denom = allowedSum + (rawUnknownProb > 0.05 ? rawUnknownProb : 0);
+    // Renormalize strictly over this slot's allowed role labels (ignore __unknown__)
     const normalizedAllowed = allowedRanked.map((r) => ({
       label: r.label,
-      confidence: denom > 0 ? r.confidence / denom : 1 / Math.max(1, allowedRanked.length),
+      confidence: allowedSum > 0 ? r.confidence / allowedSum : 1 / Math.max(1, allowedRanked.length),
     }));
 
     return {
@@ -1866,8 +1872,8 @@ export class GlyphRecognizer {
           0.32 + (totalTurn > 7 ? 0.4 : 0) + (centerRatio < 0.25 && aspect > 1.1 ? 0.18 : 0),
         'eff-lighting':
           0.3 +
-          (aspect < 0.85 ? 0.3 : 0) +
-          (closedStrokes === 0 && totalTurn >= 2.2 && totalTurn <= 6.2 ? 0.28 : 0),
+          (regionStrokes.length >= 2 && closedStrokes === 0 ? 0.34 : 0) +
+          (aspect >= 0.55 && aspect <= 1.35 && totalTurn >= 3.2 ? 0.28 : 0),
       };
       const ranked = Object.entries(scores)
         .map(([label, confidence]) => ({ label, confidence: Math.min(0.95, confidence) }))
@@ -2145,16 +2151,25 @@ export const CANONICAL_SIGIL_STROKES: Record<string, Array<Array<[number, number
     buildWindGustSpiral([0.12, -0.02], 0.46, -0.34, 0.42, Math.PI * 0.58, -1, Math.PI * 1.88),
     buildWindGustSpiral([0.0, 0.08], 0.0, 0.48, 0.42, -Math.PI * 0.36, 1, Math.PI * 1.88),
   ],
-  // Crisp zigzag lightning bolt sigil (eff-lighting)
+  // Three parallel downward-slanted zigzag electricity strokes matching the official black stamp cover (eff-lighting -> "Electricity")
   'eff-lighting': [
     [
-      [0.24, -0.88],
-      [-0.44, -0.04],
-      [0.14, -0.04],
-      [-0.28, 0.88],
-      [0.48, -0.14],
-      [-0.08, -0.14],
-      [0.24, -0.88],
+      [-0.5, -0.52],
+      [-0.28, 0.18],
+      [-0.68, -0.06],
+      [-0.42, 0.72],
+    ],
+    [
+      [-0.14, -0.36],
+      [0.2, 0.28],
+      [-0.12, 0.12],
+      [0.14, 0.66],
+    ],
+    [
+      [0.16, -0.64],
+      [0.7, 0.32],
+      [0.34, 0.16],
+      [0.6, 0.62],
     ],
   ],
   // Right-pointing cardinal anchor arrow `→` (aug-position)
@@ -2312,6 +2327,7 @@ export function buildStampStrokes(slot: SlotKey, mlLabel: string): Stroke[] {
 }
 
 export function elementIdToMlLabel(element: ElementId): string {
+  if (element === 'LIGHTNING') return 'eff-lighting';
   return `eff-${element.toLowerCase()}`;
 }
 

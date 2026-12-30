@@ -25,17 +25,17 @@ export interface MatchSettings {
 
 export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
   castTimeSec: 30,
-  counterTimeSec: 15,
+  counterTimeSec: 5,
   startingHp: 100,
   defendWindowSec: 10,
   stampMode: 'stamp',
-  arenaTimeOfDay: 'day',
+  arenaTimeOfDay: 'random',
   p1Name: 'Player 1',
   p2Name: 'Player 2',
 };
 
 const CAST_TIME_OPTIONS = [15, 20, 30, 45, 60];
-const COUNTER_TIME_OPTIONS = [10, 15, 20, 30];
+const COUNTER_TIME_OPTIONS = [5, 6, 7, 8, 9, 10];
 const HP_OPTIONS = [60, 100, 150];
 const DEFEND_OPTIONS = [10, 15, 20];
 const STAMP_MODE_OPTIONS: Array<{ value: StampAssistMode; label: string; sub: string }> = [
@@ -46,7 +46,7 @@ const STAMP_MODE_OPTIONS: Array<{ value: StampAssistMode; label: string; sub: st
 const ARENA_TIME_OPTIONS: Array<{ value: ArenaTimeOfDay; label: string; sub: string }> = [
   { value: 'day', label: 'Day', sub: 'Sunny clear sky' },
   { value: 'night', label: 'Night', sub: 'Lanterns & stars' },
-  { value: 'random', label: 'Random', sub: 'Pick each match' },
+  { value: 'random', label: 'Alternate', sub: 'Pick each match' },
 ];
 
 interface MatchSetupModalProps {
@@ -75,7 +75,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
   const [defendWindowSec, setDefendWindowSec] = useState(initialSettings.defendWindowSec);
   const [stampMode, setStampMode] = useState<StampAssistMode>(initialSettings.stampMode ?? 'stamp');
   const [arenaTimeOfDay, setArenaTimeOfDay] = useState<ArenaTimeOfDay>(
-    initialSettings.arenaTimeOfDay ?? 'day',
+    initialSettings.arenaTimeOfDay ?? 'random',
   );
   const [p1Name, setP1Name] = useState(initialSettings.p1Name);
   const [p2Name, setP2Name] = useState(initialSettings.p2Name);
@@ -89,7 +89,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
     setStartingHp(initialSettings.startingHp);
     setDefendWindowSec(initialSettings.defendWindowSec);
     setStampMode(initialSettings.stampMode ?? 'stamp');
-    setArenaTimeOfDay(initialSettings.arenaTimeOfDay ?? 'day');
+    setArenaTimeOfDay(initialSettings.arenaTimeOfDay ?? 'random');
     setP1Name(initialSettings.p1Name);
     setP2Name(initialSettings.p2Name);
     setRulesExpanded(false);
@@ -285,7 +285,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                     {counterTimeSec}s to counter
                   </span>
                 </div>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-6 gap-1.5">
                   {COUNTER_TIME_OPTIONS.map((sec) => {
                     const active = counterTimeSec === sec;
                     return (
@@ -294,7 +294,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                         type="button"
                         disabled={step !== 1}
                         onClick={() => setCounterTimeSec(sec)}
-                        className={`font-px text-[9px] py-2 border-[3px] tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
+                        className={`font-px text-[8px] sm:text-[9px] py-2 border-[3px] tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
                           active
                             ? 'bg-[#241a11] text-[#f4d18b] border-[#1f150d] pixel-shadow-sm'
                             : 'bg-[#fbf4e4] text-[#1f150d] border-[#4f3a26] hover:bg-[#e7d4b0]'
@@ -416,7 +416,7 @@ export const MatchSetupModal: React.FC<MatchSetupModalProps> = ({
                       ? 'Sunny daylight'
                       : arenaTimeOfDay === 'night'
                         ? 'Starry lit night'
-                        : 'Random per match'}
+                        : 'Alternate per match'}
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">

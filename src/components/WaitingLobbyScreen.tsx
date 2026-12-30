@@ -514,7 +514,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
             <div className="space-y-1.5">
               <div className="font-px text-[8px] text-[#5e4730]">COUNTER DRAW TIME</div>
               <div className="flex flex-wrap gap-1.5">
-                {([10, 15, 20, 30] as const).map((sec) => (
+                {([5, 6, 7, 8, 9, 10] as const).map((sec) => (
                   <button
                     key={sec}
                     type="button"
@@ -590,7 +590,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                   [
                     { value: 'day', label: 'Day (Sunny)' },
                     { value: 'night', label: 'Night (Lit Runway)' },
-                    { value: 'random', label: 'Random' },
+                    { value: 'random', label: 'Alternate' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -599,7 +599,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                     disabled={!isHost}
                     onClick={() => onUpdateSettings({ arenaTimeOfDay: opt.value })}
                     className={`font-px text-[7.5px] px-2.5 py-1.5 border-2 border-[#4f3a26] cursor-pointer disabled:cursor-default ${
-                      (settings.arenaTimeOfDay ?? 'day') === opt.value
+                      (settings.arenaTimeOfDay ?? 'random') === opt.value
                         ? 'bg-[#201710] text-[#f4d18b]'
                         : 'bg-[#fbf4e4] text-[#1f150d] disabled:opacity-60'
                     }`}

@@ -266,7 +266,7 @@
         },
         "elementId": {
           "type": "string",
-          "enum": ["FIRE", "WATER", "EARTH", "AIR"]
+          "enum": ["FIRE", "WATER", "EARTH", "AIR", "LIGHTNING"]
         },
         "baseHitDamage": {
           "type": "number"
@@ -346,6 +346,269 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SharedModelRecord": {
+      "title": "SharedModelRecord",
+      "description": "Globally published symbol recognition model readable across all deployments and writable only by admins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "modelType": {
+          "type": "string",
+          "enum": ["mlp", "svm"]
+        },
+        "featureBackbone": {
+          "type": "string",
+          "enum": ["quickdraw-512", "pixels-784"]
+        },
+        "classLabels": {
+          "type": "array"
+        },
+        "overallAccuracy": {
+          "type": "number"
+        },
+        "packName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "perClassMetricsJson": {
+          "type": "string",
+          "maxLength": 85000
+        },
+        "payloadJson": {
+          "type": "string",
+          "maxLength": 860000
+        },
+        "chunkCount": {
+          "type": "integer"
+        },
+        "payloadStoredInCloud": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "isPublic",
+        "name",
+        "description",
+        "modelType",
+        "featureBackbone",
+        "classLabels",
+        "overallAccuracy",
+        "packName",
+        "perClassMetricsJson",
+        "payloadJson",
+        "chunkCount",
+        "payloadStoredInCloud",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedModelChunk": {
+      "title": "SharedModelChunk",
+      "description": "Chunk of a large serialized shared model payload (>750KB) for cross-deployment sync.",
+      "type": "object",
+      "properties": {
+        "modelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "chunkIndex": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 800000
+        }
+      },
+      "required": ["modelId", "ownerUid", "isPublic", "chunkIndex", "data"]
+    },
+    "SharedCustomSigilRecord": {
+      "title": "SharedCustomSigilRecord",
+      "description": "Globally published custom sigil definition readable across all deployments and writable only by admins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "systemKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["effector", "form", "position"]
+        },
+        "rotationPolicy": {
+          "type": "string",
+          "enum": ["fixed", "diagonal-4", "cardinal-4"]
+        },
+        "elementId": {
+          "type": "string",
+          "enum": ["FIRE", "WATER", "EARTH", "AIR", "LIGHTNING"]
+        },
+        "baseHitDamage": {
+          "type": "number"
+        },
+        "damageCategory": {
+          "type": "string",
+          "enum": ["THERMAL", "SPIRITUAL", "KINETIC"]
+        },
+        "elementColor": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "statusEffect": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "hitDamageMultiplier": {
+          "type": "number"
+        },
+        "tickDamageMultiplier": {
+          "type": "number"
+        },
+        "durationMultiplier": {
+          "type": "number"
+        },
+        "intervalMultiplier": {
+          "type": "number"
+        },
+        "penetrationCount": {
+          "type": "number"
+        },
+        "stabilityBonus": {
+          "type": "number"
+        },
+        "canonicalStrokesJson": {
+          "type": "string",
+          "maxLength": 85000
+        },
+        "thumbnailDataUrl": {
+          "type": "string",
+          "maxLength": 85000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "isPublic",
+        "systemKey",
+        "label",
+        "role",
+        "rotationPolicy",
+        "elementId",
+        "baseHitDamage",
+        "damageCategory",
+        "elementColor",
+        "statusEffect",
+        "hitDamageMultiplier",
+        "tickDamageMultiplier",
+        "durationMultiplier",
+        "intervalMultiplier",
+        "penetrationCount",
+        "stabilityBonus",
+        "canonicalStrokesJson",
+        "thumbnailDataUrl",
+        "description",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GlobalMlConfig": {
+      "title": "GlobalMlConfig",
+      "description": "Global active recognition model configuration shared across all deployments.",
+      "type": "object",
+      "properties": {
+        "activeModelId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["activeModelId", "updatedByUid", "updatedAtIso"]
     }
   },
   "firestore": {
@@ -363,11 +626,27 @@
     },
     "/players/{userId}/models/{modelId}": {
       "schema": { "$ref": "#/entities/SavedModelRecord" },
-      "description": "Admin-scoped saved symbol recognition models."
+      "description": "Legacy user-scoped saved symbol recognition models."
     },
     "/players/{userId}/sigils/{sigilId}": {
       "schema": { "$ref": "#/entities/CustomSigilRecord" },
-      "description": "Admin-scoped custom sigil definitions."
+      "description": "Legacy user-scoped custom sigil definitions."
+    },
+    "/shared_models/{modelId}": {
+      "schema": { "$ref": "#/entities/SharedModelRecord" },
+      "description": "Global published symbol recognition models synced across all deployments."
+    },
+    "/shared_models/{modelId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/SharedModelChunk" },
+      "description": "Chunked payload pieces for large shared models."
+    },
+    "/shared_sigils/{sigilId}": {
+      "schema": { "$ref": "#/entities/SharedCustomSigilRecord" },
+      "description": "Global published custom sigil definitions synced across all deployments."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/GlobalMlConfig" },
+      "description": "Global runtime configuration (specifically ml_state tracking activeModelId across deployments)."
     }
   }
 }

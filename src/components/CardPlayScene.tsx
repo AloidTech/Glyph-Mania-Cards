@@ -985,6 +985,7 @@ interface RandomSlamPose {
   camLiftRotX: number;
   camLiftRotY: number;
   camLiftRotZ: number;
+  camImpactRotX: number;
   camImpactRotY: number;
   camImpactRotZ: number;
 }
@@ -997,14 +998,14 @@ const BURST_RAYS = Array.from({ length: 24 }, (_, idx) => {
   const cy = 140;
   const rx = 102;
   const ry = 142;
-  const inner = idx % 2 === 0 ? 1.02 : 1.06;
-  const outer = idx % 3 === 0 ? 1.36 : 1.24;
+  const inner = idx % 2 === 0 ? 1.01 : 1.05;
+  const outer = idx % 3 === 0 ? 1.52 : 1.36;
   return {
     x1: cx + Math.cos(angle) * rx * inner,
     y1: cy + Math.sin(angle) * ry * inner,
     x2: cx + Math.cos(angle) * rx * outer,
     y2: cy + Math.sin(angle) * ry * outer,
-    width: idx % 2 === 0 ? 3.2 : 1.9,
+    width: idx % 2 === 0 ? 4.4 : 2.8,
   };
 });
 
@@ -1039,33 +1040,34 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     const rand = (min: number, max: number) => min + Math.random() * (max - min);
     return {
       dir,
-      entryX: dir * rand(22, 46),
-      entryY: rand(38, 60),
-      entryZ: rand(180, 204),
-      entryRotX: -rand(19, 31),
-      entryRotY: -dir * rand(14, 30),
-      entryRotZ: dir * rand(8, 22),
-      liftX: dir * rand(6, 18),
-      liftY: -rand(78, 108),
-      liftZ: rand(174, 200),
-      liftRotX: -rand(11, 22),
-      liftRotY: -dir * rand(7, 19),
-      liftRotZ: dir * rand(6, 20),
-      apexX: dir * rand(2, 10),
-      apexY: -rand(86, 112),
-      apexZ: rand(182, 206),
-      apexRotX: -rand(7, 15),
-      apexRotY: -dir * rand(3, 12),
-      apexRotZ: dir * rand(4, 15),
-      impactRotX: (Math.random() - 0.5) * 8,
-      impactRotY: -dir * rand(1.5, 5.5),
-      impactRotZ: dir * rand(2.5, 9.5),
-      restRotZ: dir * rand(0.5, 2.0),
-      camLiftRotX: rand(47, 56),
-      camLiftRotY: -dir * rand(18, 29),
-      camLiftRotZ: dir * rand(8, 16),
-      camImpactRotY: -dir * rand(8, 15),
-      camImpactRotZ: dir * rand(3.5, 8.5),
+      entryX: dir * rand(42, 78),
+      entryY: rand(52, 86),
+      entryZ: rand(215, 255),
+      entryRotX: -rand(30, 46),
+      entryRotY: -dir * rand(24, 44),
+      entryRotZ: dir * rand(16, 34),
+      liftX: dir * rand(12, 34),
+      liftY: -rand(112, 152),
+      liftZ: rand(220, 265),
+      liftRotX: -rand(18, 34),
+      liftRotY: -dir * rand(14, 30),
+      liftRotZ: dir * rand(12, 28),
+      apexX: dir * rand(6, 22),
+      apexY: -rand(128, 168),
+      apexZ: rand(236, 282),
+      apexRotX: -rand(12, 26),
+      apexRotY: -dir * rand(10, 24),
+      apexRotZ: dir * rand(9, 24),
+      impactRotX: (Math.random() - 0.5) * 14,
+      impactRotY: -dir * rand(4, 12),
+      impactRotZ: dir * rand(5, 16),
+      restRotZ: dir * rand(0.6, 2.4),
+      camLiftRotX: rand(50, 62),
+      camLiftRotY: -dir * rand(24, 38),
+      camLiftRotZ: dir * rand(12, 24),
+      camImpactRotX: rand(26, 38),
+      camImpactRotY: -dir * rand(12, 24),
+      camImpactRotZ: dir * rand(6, 14),
     };
   }, [data?.id]);
   const [leaving, setLeaving] = useState(false);
@@ -1258,25 +1260,25 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       setHasLanded(true);
       setImpactShakeKey((k) => k + 1);
       setShowImpactBurst(true);
-    }, 1900);
+    }, 1750);
 
     if (data.shattered) {
       schedule(() => {
         retroAudio.playShatter();
         setImpactShakeKey((k) => k + 1);
         setStage('shattered');
-      }, 2100);
+      }, 1960);
       schedule(() => {
         onShatterCompleteRef.current?.();
-      }, 4150);
+      }, 4010);
     } else {
       schedule(() => {
         setShowImpactBurst(false);
         setStage('zoom-in');
-      }, 2180);
+      }, 2040);
       schedule(() => {
         setStage('preview-ready');
-      }, 2680);
+      }, 2540);
     }
 
     return () => {
@@ -1512,9 +1514,9 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
           : clamp(0.16 + (1 - timeProgressPct / 100) * 0.84, 0.16, 1);
 
   // Dramatic 3D camera turn matching the randomized card angle -> lift -> slam -> zoomed tabletop read
-  let cameraTransform = `rotateX(62deg) rotateY(${(-slamPose.dir * 30).toFixed(1)}deg) rotateZ(${(slamPose.dir * 15).toFixed(
+  let cameraTransform = `rotateX(68deg) rotateY(${(-slamPose.dir * 38).toFixed(1)}deg) rotateZ(${(slamPose.dir * 21).toFixed(
     1,
-  )}deg) translate3d(${(-slamPose.dir * 20).toFixed(1)}px, 42px, -70px) scale(${(0.76 * sceneFitScale).toFixed(3)})`;
+  )}deg) translate3d(${(-slamPose.dir * 28).toFixed(1)}px, 48px, -85px) scale(${(0.73 * sceneFitScale).toFixed(3)})`;
   let cameraTransition = 'transform 880ms cubic-bezier(0.22, 1, 0.36, 1)';
 
   if (stage === 'entry') {
@@ -1522,24 +1524,24 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   } else if (stage === 'lift') {
     cameraTransform = `rotateX(${slamPose.camLiftRotX.toFixed(1)}deg) rotateY(${slamPose.camLiftRotY.toFixed(
       1,
-    )}deg) rotateZ(${slamPose.camLiftRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 12).toFixed(
+    )}deg) rotateZ(${slamPose.camLiftRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 16).toFixed(
       1,
-    )}px, 26px, -42px) scale(${(0.81 * sceneFitScale).toFixed(3)})`;
+    )}px, 30px, -48px) scale(${(0.79 * sceneFitScale).toFixed(3)})`;
     cameraTransition = 'transform 960ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'morph-hold') {
-    cameraTransform = `rotateX(${(slamPose.camLiftRotX - 5).toFixed(1)}deg) rotateY(${(
-      slamPose.camLiftRotY * 0.75
-    ).toFixed(1)}deg) rotateZ(${(slamPose.camLiftRotZ * 0.75).toFixed(1)}deg) translate3d(${(
-      -slamPose.dir * 8
-    ).toFixed(1)}px, 20px, -30px) scale(${(0.84 * sceneFitScale).toFixed(3)})`;
-    cameraTransition = 'transform 520ms cubic-bezier(0.22, 1, 0.36, 1)';
+    cameraTransform = `rotateX(${(slamPose.camLiftRotX - 6).toFixed(1)}deg) rotateY(${(
+      slamPose.camLiftRotY * 0.78
+    ).toFixed(1)}deg) rotateZ(${(slamPose.camLiftRotZ * 0.78).toFixed(1)}deg) translate3d(${(
+      -slamPose.dir * 10
+    ).toFixed(1)}px, 22px, -32px) scale(${(0.82 * sceneFitScale).toFixed(3)})`;
+    cameraTransition = 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)';
   } else if (stage === 'slam-impact') {
-    cameraTransform = `rotateX(36deg) rotateY(${slamPose.camImpactRotY.toFixed(
+    cameraTransform = `rotateX(${slamPose.camImpactRotX.toFixed(1)}deg) rotateY(${slamPose.camImpactRotY.toFixed(
       1,
-    )}deg) rotateZ(${slamPose.camImpactRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 5).toFixed(
+    )}deg) rotateZ(${slamPose.camImpactRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 7).toFixed(
       1,
-    )}px, 14px, -18px) scale(${(0.85 * sceneFitScale).toFixed(3)})`;
-    cameraTransition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
+    )}px, 16px, -20px) scale(${(0.85 * sceneFitScale).toFixed(3)})`;
+    cameraTransition = 'transform 280ms cubic-bezier(0.32, 0, 0.67, 0)';
   } else if (stage === 'shattered' || stage === 'zoom-in' || stage === 'preview-ready') {
     const restRotX = isMobileLandscape ? 10 : 16;
     const restY = isMobileLandscape ? 6 : 14;
@@ -1589,8 +1591,8 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       1,
     )}deg) rotateY(${slamPose.impactRotY.toFixed(1)}deg) rotateZ(${slamPose.impactRotZ.toFixed(
       1,
-    )}deg) scale(0.96)`;
-    cardTransition = 'transform 380ms cubic-bezier(0.32, 0, 0.67, 0)';
+    )}deg) scale(0.90)`;
+    cardTransition = 'transform 240ms cubic-bezier(0.55, 0.02, 0.96, 0.42)';
   } else if (stage === 'zoom-in') {
     cardTransform = `translate3d(0, -10px, 6px) rotateX(0deg) rotateY(0deg) rotateZ(${slamPose.restRotZ.toFixed(
       1,
@@ -1958,7 +1960,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
               transition: isDragging
                 ? 'none'
                 : stage === 'slam-impact'
-                  ? 'transform 380ms cubic-bezier(0.32, 0, 0.67, 0), opacity 200ms ease-out'
+                  ? 'transform 240ms cubic-bezier(0.55, 0.02, 0.96, 0.42), opacity 160ms ease-out'
                   : `transform ${SWIPE_FLING_MS}ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease-out`,
               willChange: 'transform, opacity',
             }}

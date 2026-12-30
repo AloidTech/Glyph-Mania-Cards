@@ -151,15 +151,15 @@ const ELEMENT_PALETTES: Record<ElementId, ElementPixelPalette> = {
     shardRamp: [0xf8fafc, 0x67e8f9, 0x0e7490, 0x334155],
   },
   LIGHTNING: {
-    ink: 0x0c4a6e,     // Electric deep-sky outline
-    shadow: 0x0284c7,  // Vivid sky-blue trough
-    mid: 0x38bdf8,     // Electric light-blue body
-    bright: 0x7dd3fc,  // Bright sky plasma rim
-    core: 0xf0f9ff,    // White-ice electric core
-    smoke: 0xbae6fd,   // Ionized ozone wisp
-    sparkRamp: [0xffffff, 0xf0f9ff, 0x7dd3fc, 0x38bdf8, 0x0284c7],
+    ink: 0x0a1a4a,     // Deep cobalt shadow outline
+    shadow: 0x0f2d7a,  // Rich cobalt crystal trough
+    mid: 0x2563eb,     // Vibrant electric-blue crystalline body
+    bright: 0x38bdf8,  // Luminous cyan-blue beveled highlight
+    core: 0xf8fdff,    // Brilliant white-cyan incandescent core
+    smoke: 0xbae6fd,   // Soft icy-cyan scatter bloom
+    sparkRamp: [0xffffff, 0xf8fdff, 0x7dd3fc, 0x2563eb, 0x0f2d7a],
     smokeRamp: [0xe0f2fe, 0xbae6fd, 0x7dd3fc],
-    shardRamp: [0xf0f9ff, 0x7dd3fc, 0x38bdf8, 0x0284c7],
+    shardRamp: [0xf8fdff, 0x7dd3fc, 0x2563eb, 0x0f2d7a],
   },
 };
 
@@ -240,8 +240,14 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
       hideCharsRef.current,
     );
     const { incDir, ctrStartX, ctrWallX, clashX } = clPts;
+    const incIsWallEv = incoming.mode === 'STATIONARY';
+    const ctrIsWallEv = counter.mode === 'STATIONARY';
+    const hasAirOrbEv =
+      !incIsWallEv &&
+      !ctrIsWallEv &&
+      (incoming.stage1Form === 'compress' || counter.stage1Form === 'compress');
     const clashY =
-      incoming.mode === 'STATIONARY' || counter.mode === 'STATIONARY' ? groundY - 72 : midY;
+      incIsWallEv || ctrIsWallEv ? groundY - 72 : hasAirOrbEv ? midY - 76 : midY;
 
     const incPal = ELEMENT_PALETTES[incoming.element];
     const ctrPal = ELEMENT_PALETTES[counter.element];
@@ -905,7 +911,15 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
         // Specular crescent & hot heart
         r(-10, -10, 12, 12, pal.core);
         r(-8, -8, 8, 8, cCore);
-        if (!whiteFlash && element === 'EARTH') {
+        if (!whiteFlash && element === 'FIRE') {
+          // Swept jagged Fireball comet tail & ember chips matching the redesigned 3D Fireball
+          r(-dir * 26 - 6, -12, 14, 24, pal.ink, backCrispG);
+          r(-dir * 38 - 4, -8, 14, 16, pal.mid, backCrispG);
+          r(-dir * 48 - 4, -4, 12, 8, pal.shadow, backCrispG);
+          r(-dir * 28 - 2, -6, 12, 12, pal.bright, backCrispG);
+          r(-dir * 44, -14 + (pulse ? 2 : 0), 6, 6, pal.bright, frontCrispG);
+          r(-dir * 52, 8 - (pulse ? 2 : 0), 6, 4, pal.mid, frontCrispG);
+        } else if (!whiteFlash && element === 'EARTH') {
           // Magma/amber crack seam across boulder
           r(0, -4, 8, 4, pal.ink);
           r(4, 0, 8, 4, pal.ink);
@@ -1541,7 +1555,11 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
           const { incDir, ctrDir, incStartX, ctrStartX, incWallX, ctrWallX, clashX } = clPts;
           const incIsWall = incoming.mode === 'STATIONARY';
           const ctrIsWall = counter.mode === 'STATIONARY';
-          const clashY = incIsWall || ctrIsWall ? groundY - 72 : midY;
+          const hasAirOrb =
+            !incIsWall &&
+            !ctrIsWall &&
+            (incoming.stage1Form === 'compress' || counter.stage1Form === 'compress');
+          const clashY = incIsWall || ctrIsWall ? groundY - 72 : hasAirOrb ? midY - 76 : midY;
 
           const incPal = ELEMENT_PALETTES[incoming.element];
           const ctrPal = ELEMENT_PALETTES[counter.element];
@@ -1612,10 +1630,19 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
             } else {
               const ix = toScreenX(incStartX + (clashX - incDir * 24 - incStartX) * easeU);
               const cx = toScreenX(ctrStartX + (clashX - ctrDir * 24 - ctrStartX) * easeU);
+              const lift = midY - clashY;
+              const iy =
+                incoming.stage1Form === 'compress'
+                  ? midY - lift * (1 - (1 - easeU) * (1 - easeU))
+                  : midY + (clashY - midY) * easeU;
+              const cy =
+                counter.stage1Form === 'compress'
+                  ? midY - lift * (1 - (1 - easeU) * (1 - easeU))
+                  : midY + (clashY - midY) * easeU;
               drawGroundShadowDither(ix, groundY, incPal, 32, 0.85);
               drawGroundShadowDither(cx, groundY, ctrPal, 32, 0.85);
-              drawPhenomenonShape(ix, midY, incoming.stage1Form, incoming.element, now, incDir);
-              drawPhenomenonShape(cx, midY, counter.stage1Form, counter.element, now, ctrDir);
+              drawPhenomenonShape(ix, iy, incoming.stage1Form, incoming.element, now, incDir);
+              drawPhenomenonShape(cx, cy, counter.stage1Form, counter.element, now, ctrDir);
             }
           } else if (phase === 'clash-lock') {
             const cel = stepClock(now, 18);
@@ -1744,7 +1771,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
             const u = Math.min(1, elapsed / 850);
             const wx = clashX + (targetWorldX - clashX) * easeOutQuad(u);
             const sx = toScreenX(wx);
-            const wy = midY;
+            const wy = clashY + (midY - clashY) * easeOutQuad(u);
             const whiteFlash = elapsed < 65;
 
             drawGroundShadowDither(sx, groundY, winPal, 46, 0.9);
@@ -1944,11 +1971,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
                   size: pick([4, 8]),
                   w: !isBack && (act.stage1Form === 'dash' || act.stage1Form === 'condense') ? 14 : 0,
                   h: !isBack && (act.stage1Form === 'dash' || act.stage1Form === 'condense') ? 4 : 0,
-                  ramp: act.surged
-                    ? [WHITE, GOLD_CORE, GOLD_LIGHT, GOLD_MID]
-                    : isBack
-                      ? actPal.smokeRamp
-                      : actPal.sparkRamp,
+                  ramp: isBack ? actPal.smokeRamp : actPal.sparkRamp,
                   ink: actPal.ink,
                   outline: !isBack,
                   glowCore: !isBack && Math.random() < 0.35,
@@ -2063,7 +2086,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
                     size: pick([4, 8]),
                     w: 0,
                     h: 0,
-                    ramp: act.surged ? [WHITE, GOLD_CORE, GOLD_LIGHT, GOLD_MID] : actPal.sparkRamp,
+                    ramp: actPal.sparkRamp,
                     ink: actPal.ink,
                     outline: true,
                     glowCore: true,
@@ -2108,11 +2131,7 @@ export const PixiArenaFx: React.FC<PixiArenaFxProps> = ({
                     size: pick([4, 8]),
                     w: !isBack && isLinear ? 14 : 0,
                     h: !isBack && isLinear ? 4 : 0,
-                    ramp: act.surged
-                      ? [WHITE, GOLD_CORE, GOLD_LIGHT, GOLD_MID]
-                      : isBack
-                        ? actPal.smokeRamp
-                        : actPal.sparkRamp,
+                    ramp: isBack ? actPal.smokeRamp : actPal.sparkRamp,
                     ink: actPal.ink,
                     outline: !isBack,
                     glowCore: !isBack && Math.random() < 0.4,

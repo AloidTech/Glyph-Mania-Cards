@@ -79,7 +79,7 @@ export const ELEMENT_INTERACTIONS: Record<ElementId, Record<ElementId, ElementIn
       reactionTitle: 'Plasma Flash',
       advantage: 'neutral',
       tintColor: '#38bdf8',
-      summary: 'Superheated flame collides evenly with Lightning — needs 1.05× power.',
+      summary: 'Superheated flame collides evenly with Electricity — needs 1.05× power.',
     },
   },
   WATER: {
@@ -126,7 +126,7 @@ export const ELEMENT_INTERACTIONS: Record<ElementId, Record<ElementId, ElementIn
       reactionTitle: 'Short Circuit',
       advantage: 'target',
       tintColor: '#0284c7',
-      summary: 'Water conducts Lightning straight back — Water needs 1.32× power.',
+      summary: 'Water conducts Electricity straight back — Water needs 1.32× power.',
     },
   },
   EARTH: {
@@ -170,7 +170,7 @@ export const ELEMENT_INTERACTIONS: Record<ElementId, Record<ElementId, ElementIn
       source: 'EARTH',
       target: 'LIGHTNING',
       overcomeRatio: 0.85,
-      reactionTitle: 'Lightning Rod',
+      reactionTitle: 'Grounding Rod',
       advantage: 'source',
       tintColor: '#92400e',
       summary: 'Solid Earth grounds Electricity cleanly — needs only 0.85× power.',
@@ -220,7 +220,7 @@ export const ELEMENT_INTERACTIONS: Record<ElementId, Record<ElementId, ElementIn
       reactionTitle: 'Ionized Squall',
       advantage: 'target',
       tintColor: '#38bdf8',
-      summary: 'Charged air arcs rapidly — Air needs 1.28× power against Lightning.',
+      summary: 'Charged air arcs rapidly — Air needs 1.28× power against Electricity.',
     },
   },
   LIGHTNING: {
@@ -231,7 +231,7 @@ export const ELEMENT_INTERACTIONS: Record<ElementId, Record<ElementId, ElementIn
       reactionTitle: 'Plasma Ignition',
       advantage: 'neutral',
       tintColor: '#7dd3fc',
-      summary: 'High-energy plasma clash — Lightning needs 1.05× power against Fire.',
+      summary: 'High-energy plasma clash — Electricity needs 1.05× power against Fire.',
     },
     WATER: {
       source: 'LIGHTNING',
@@ -249,7 +249,7 @@ export const ELEMENT_INTERACTIONS: Record<ElementId, Record<ElementId, ElementIn
       reactionTitle: 'Grounded Discharge',
       advantage: 'target',
       tintColor: '#0284c7',
-      summary: 'Earth grounds Electricity — Lightning needs 1.42× power to break stone.',
+      summary: 'Earth grounds Electricity — Electricity needs 1.42× power to break stone.',
     },
     AIR: {
       source: 'LIGHTNING',
@@ -258,7 +258,7 @@ export const ELEMENT_INTERACTIONS: Record<ElementId, Record<ElementId, ElementIn
       reactionTitle: 'Ionized Gale',
       advantage: 'source',
       tintColor: '#7dd3fc',
-      summary: 'Lightning tears straight through open Air — needs only 0.92× power.',
+      summary: 'Electricity tears straight through open Air — needs only 0.92× power.',
     },
     LIGHTNING: {
       source: 'LIGHTNING',

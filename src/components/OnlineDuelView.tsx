@@ -19,6 +19,7 @@ import {
 } from '../engine/sigilRegistry';
 import type {
   ClashContender,
+  FormKey,
   GlyphIssue,
   IngestedReading,
   MovementMode,
@@ -602,6 +603,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         targetIdx: 0 | 1,
         element: CastRevealEvent['element'],
         boosted: boolean,
+        form: FormKey | 'base' = 'base',
       ) => {
         setHitPlayer(targetIdx);
         setHitSeq((n) => n + 1);
@@ -619,7 +621,13 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                   : 'hit-stagger';
         setWizardReactions((prev) => {
           const next: [WizardReactionState, WizardReactionState] = [...prev];
-          next[targetIdx] = { kind, intensity: boosted ? 'boosted' : 'normal', seq: Date.now() };
+          next[targetIdx] = {
+            kind,
+            intensity: boosted ? 'boosted' : 'normal',
+            seq: Date.now(),
+            form,
+            element: element ?? undefined,
+          };
           return next;
         });
         schedule(() => {
@@ -776,7 +784,12 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               if (ev.directBoosted) {
                 pushFloat(ev.directDamageToSeat, 'SURGE +35%!', '#d97706');
               }
-              triggerHitReaction(ev.directDamageToSeat, ev.directElement, ev.directBoosted);
+              triggerHitReaction(
+                ev.directDamageToSeat,
+                ev.directElement,
+                ev.directBoosted,
+                winningContender.stage1Form,
+              );
             } else if (ev.backlashSeat !== null && ev.backlashAmount > 0) {
               retroAudio.playSpellHit(c.element, c.stage1Form, { surged: false });
               setArenaFocusPlayer(ev.backlashSeat === 'both' ? 'both' : ev.backlashSeat);
@@ -785,7 +798,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 addDamageCounter(1, ev.backlashAmount, '#d62828', 'WALL SHOCK');
               } else {
                 addDamageCounter(ev.backlashSeat, ev.backlashAmount, '#d62828', 'WALL SHOCK');
-                triggerHitReaction(ev.backlashSeat, c.element, false);
+                triggerHitReaction(ev.backlashSeat, c.element, false, c.stage1Form);
               }
             } else {
               setArenaFocusPlayer('both');
@@ -837,7 +850,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               setFrozenFighters(null);
               setReactionControlsReady(true);
               setArenaPlaybackActive(false);
-            }, 1050);
+            }, 1500);
           });
           return;
         }
@@ -879,7 +892,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         if (ev.backlashSeat !== null && ev.backlashAmount > 0) {
           const target = ev.backlashSeat === 'both' ? ev.casterSeat : ev.backlashSeat;
           addDamageCounter(target, ev.backlashAmount, '#d62828', 'OVERLOAD');
-          triggerHitReaction(target, c.element, true);
+          triggerHitReaction(target, c.element, true, c.stage1Form);
         }
         setTransientCaption(
           `WALL OVERLOAD! All barriers shatter (-${ev.backlashAmount} HP${ev.directStunSec > 0 ? ` · -${formatSecondsShort(ev.directStunSec)} Stun` : ''})`,
@@ -1105,7 +1118,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       }, ttlMs);
     };
 
-    const triggerDefenderHitReaction = (nowId: number) => {
+    const triggerDefenderHitReaction = (
+      nowId: number,
+      form: FormKey | 'base' = ev.contender.stage1Form,
+    ) => {
       setHitPlayer(ev.defenderSeat);
       setHitSeq((n) => n + 1);
       setFlashArena(true);
@@ -1115,12 +1131,18 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           ? 'burn-flail'
           : ev.contender.element === 'WATER'
             ? 'soaked-shiver'
-            : ev.contender.element === 'EARTH'
+            : ev.contender.element === 'EARTH' || ev.contender.element === 'LIGHTNING'
               ? 'stun-knockdown'
               : 'wind-pushback';
       setWizardReactions((prev) => {
         const next: [WizardReactionState, WizardReactionState] = [...prev];
-        next[ev.defenderSeat] = { kind, intensity: 'normal', seq: nowId };
+        next[ev.defenderSeat] = {
+          kind,
+          intensity: 'normal',
+          seq: nowId,
+          form,
+          element: ev.contender.element,
+        };
         return next;
       });
       schedule(() => {
@@ -1252,7 +1274,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               ELEMENT_VISUALS[ev.contender.element].primaryColor,
               ev.stunSec > 0 ? `STUN -${formatSecondsShort(ev.stunSec)}` : 'BREACHED',
             );
-            triggerDefenderHitReaction(Date.now());
+            triggerDefenderHitReaction(Date.now(), ev.contender.stage1Form);
           } else {
             setArenaFocusPlayer('both');
             pushHitFloat(ev.defenderSeat, 'BLOCKED · SHATTERED', '#60a5fa', 2200);
@@ -1291,9 +1313,12 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       const stage1Share = hasStage2 ? Math.max(1, Math.round(ev.damage * 0.6)) : ev.damage;
       const stage2Share = hasStage2 ? Math.max(1, ev.damage - stage1Share) : 0;
 
+      const isWhirlS1 = ev.contender.stage1Form === 'whirl';
       const impactAt = ARENA_RESUME_MS;
       schedule(() => {
-        setActionVisual((prev) => (prev ? { ...prev, phase: 'impact' } : null));
+        setActionVisual((prev) =>
+          prev ? { ...prev, phase: isWhirlS1 ? 'wave-sustain' : 'impact' } : null,
+        );
         retroAudio.playSpellHit(ev.contender.element, ev.contender.stage1Form, { surged: false });
         addDamageCounter(
           ev.defenderSeat,
@@ -1305,24 +1330,36 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         );
         if (!hasStage2) {
           setFrozenFighters(null);
-          triggerDefenderHitReaction(Date.now());
+          triggerDefenderHitReaction(Date.now(), ev.contender.stage1Form);
           return;
         }
         // When Stage 2 is present, show Stage 1 damage + reaction first, then erupt Form 2 out of the floor!
-        triggerDefenderHitReaction(Date.now());
+        triggerDefenderHitReaction(Date.now(), ev.contender.stage1Form);
       }, impactAt);
 
+      if (isWhirlS1 && !hasStage2) {
+        schedule(() => {
+          retroAudio.playSpellHit(ev.contender.element, 'whirl', {
+            surged: false,
+            isWaveTick: true,
+          });
+        }, impactAt + 720);
+      }
+
       if (hasStage2) {
+        const isWhirlS2 = ev.contender.stage2Form === 'whirl';
+        const s2ApproachMs = isWhirlS2 ? 1140 : 800;
+        const s2Delay = isWhirlS1 ? 920 : 560;
         schedule(() => {
           retroAudio.playSpellActivation(ev.contender.element, ev.contender.stage2Form!, false);
           setTransientCaption(
             `Floor Eruption · ${FORM_SPECS[ev.contender.stage2Form!].displayLabel}`,
           );
           setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2-approach' } : null));
-        }, impactAt + 560);
+        }, impactAt + s2Delay);
         schedule(() => {
           retroAudio.playSpellAttack(ev.contender.element, ev.contender.stage2Form!, false);
-        }, impactAt + 840);
+        }, impactAt + s2Delay + 280);
         schedule(() => {
           setFrozenFighters(null);
           retroAudio.playSpellHit(ev.contender.element, ev.contender.stage2Form!, {
@@ -1335,13 +1372,20 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             elVis.secondaryColor,
             ev.stunSec > 0 ? `STUN -${formatSecondsShort(ev.stunSec)}` : 'FLOOR BEAM',
           );
-          triggerDefenderHitReaction(Date.now());
-        }, impactAt + 1120);
+          triggerDefenderHitReaction(
+            Date.now(),
+            ev.contender.stage2Form ?? ev.contender.stage1Form,
+          );
+        }, impactAt + s2Delay + s2ApproachMs);
+        schedule(() => {
+          concludeDirectHitWithFocus(ev.attackerSeat);
+        }, impactAt + s2Delay + s2ApproachMs + 1020);
+        return;
       }
 
       schedule(() => {
         concludeDirectHitWithFocus(ev.attackerSeat);
-      }, hasStage2 ? impactAt + 2150 : impactAt + 1550);
+      }, impactAt + (isWhirlS1 ? 1850 : 1550));
       return;
     }
 

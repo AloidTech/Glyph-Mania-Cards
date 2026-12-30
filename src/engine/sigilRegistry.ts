@@ -120,7 +120,7 @@ export const SIGIL_COVER_IMAGES: Record<string, string> = {
   'eff-earth': '/assets/aistudio/eff-earth_b00e64fd.png',
   'eff-air': '/assets/aistudio/eff-air_9570c7c6.png',
   'eff-lighting':
-    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cpolygon points='76,12 30,68 62,68 46,116 98,54 64,54' fill='%237dd3fc' stroke='%230284c7' stroke-width='6' stroke-linejoin='round'/%3E%3Cpolygon points='71,28 45,62 66,62 56,96 84,58 63,58' fill='%23f0f9ff'/%3E%3C/svg%3E",
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cpath d='M34 34 L46 76 L24 60 L38 108 M55 43 L74 82 L56 72 L70 104 M72 26 L104 84 L82 74 L98 102' fill='none' stroke='%231a1410' stroke-width='9.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
   'aug-form-dash': '/assets/aistudio/aug-form-dash_22c4a0dd.png',
   'aug-form-whirl': '/assets/aistudio/aug-form-whirl_8fcefb43.png',
   'aug-form-condense': '/assets/aistudio/aug-form-condense_c2919e0e.png',
@@ -179,7 +179,7 @@ export const SIGIL_TABLE: Record<string, SigilDefinition> = {
   'eff-lighting': {
     systemKey: 'SIGIL_EFF_LIGHTNING_BOLT',
     mlLabel: 'eff-lighting',
-    displayLabel: 'Lightning',
+    displayLabel: 'Electricity',
     role: 'effector',
     elementId: 'LIGHTNING',
     baseHitDamage: 20,
@@ -352,7 +352,7 @@ export const ELEMENT_VISUALS: Record<ElementId, ElementVisualData> = {
   },
   LIGHTNING: {
     elementId: 'LIGHTNING',
-    name: 'Lightning',
+    name: 'Electricity',
     primaryColor: '#0284c7',
     secondaryColor: '#38bdf8',
     palette: ['#0284c7', '#38bdf8', '#7dd3fc', '#e0f2fe'],

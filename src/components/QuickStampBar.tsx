@@ -286,7 +286,7 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
                     aria-pressed={selected}
                     disabled={disabled}
                     onClick={() => handleSelectSlots(['C'], ml, selected, isRec)}
-                    className={`flex flex-col items-center justify-center gap-1 mland:gap-0.5 font-px text-[8px] mland:text-[6.5px] py-1.5 mland:py-1 px-1 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
+                    className={`flex flex-col items-center justify-center gap-1 mland:gap-0.5 font-px text-[6.5px] sm:text-[7px] mland:text-[5.5px] py-1.5 mland:py-1 px-0.5 border-2 disabled:opacity-50 cursor-pointer transition-colors ${
                       selected
                         ? tileSelectedCls
                         : isRec
@@ -308,7 +308,9 @@ const QuickStampBarInner: React.FC<QuickStampBarProps> = ({
                         className="w-7 h-7 mland:w-5 mland:h-5 object-contain"
                       />
                     </span>
-                    <span>{ELEMENT_VISUALS[el].name}</span>
+                    <span className="truncate max-w-full leading-tight">
+                      {ELEMENT_VISUALS[el].name}
+                    </span>
                   </button>
                 );
               })}

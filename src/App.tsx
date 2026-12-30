@@ -107,7 +107,12 @@ import {
   GlyphRecognizer,
   registerCanonicalSigilStrokes,
 } from './engine/glyphRecognizer';
-import { initAdminModelsStore } from './engine/savedModelsStore';
+import {
+  getAdminModelsSnapshot,
+  initAdminModelsStore,
+  pullCloudAdminRecords,
+  subscribeGlobalActiveModel,
+} from './engine/savedModelsStore';
 import { registerCustomSigils } from './engine/sigilRegistry';
 import {
   resolveGlyph,
@@ -473,16 +478,36 @@ export default function App() {
   }, [screen]);
 
   useEffect(() => {
-    void initAdminModelsStore().then((loaded) => {
-      registerCustomSigils(loaded.customSigils);
-      for (const s of loaded.customSigils) {
+    let active = true;
+    const applyLoaded = () => {
+      if (!active) return;
+      const snap = getAdminModelsSnapshot();
+      registerCustomSigils(snap.customSigils);
+      for (const s of snap.customSigils) {
         registerCanonicalSigilStrokes(s.id, s.canonicalStrokes);
       }
-      if (loaded.activeModelId && recognizerRef.current) {
-        const active = loaded.models.find((m) => m.id === loaded.activeModelId) ?? null;
-        if (active) recognizerRef.current.setActiveModel(active);
+      if (recognizerRef.current) {
+        const activeModel = snap.activeModelId
+          ? snap.models.find((m) => m.id === snap.activeModelId) ?? null
+          : null;
+        recognizerRef.current.setActiveModel(activeModel);
       }
+    };
+
+    void initAdminModelsStore().then(async () => {
+      applyLoaded();
+      await pullCloudAdminRecords();
+      applyLoaded();
     });
+
+    const unsubGlobal = subscribeGlobalActiveModel(() => {
+      applyLoaded();
+    });
+
+    return () => {
+      active = false;
+      unsubGlobal();
+    };
   }, []);
 
   useEffect(() => {
@@ -1326,6 +1351,7 @@ export default function App() {
       kind: WizardReactionKind,
       intensity: 'normal' | 'boosted' = 'normal',
       clearAfterMs?: number,
+      meta?: { form?: FormKey | 'base'; element?: ElementId },
     ) => {
       if (reactionTimersRef.current[target] !== null) {
         window.clearTimeout(reactionTimersRef.current[target]!);
@@ -1333,7 +1359,13 @@ export default function App() {
       }
       setWizardReactions((prev) => {
         const next: [WizardReactionState, WizardReactionState] = [prev[0], prev[1]];
-        next[target] = { kind, intensity, seq: prev[target].seq + 1 };
+        next[target] = {
+          kind,
+          intensity,
+          seq: prev[target].seq + 1,
+          form: meta?.form,
+          element: meta?.element,
+        };
         return next;
       });
       if (clearAfterMs !== undefined && kind !== 'ko' && kind !== 'victory') {
@@ -1357,32 +1389,34 @@ export default function App() {
       element: ElementId,
       stunSec: number,
       boosted: boolean,
+      form: FormKey | 'base' = 'base',
     ) => {
       const intensity: 'normal' | 'boosted' = boosted ? 'boosted' : 'normal';
+      const meta = { form, element };
       if (element === 'AIR') {
-        setWizardReaction(target, 'wind-pushback', intensity, boosted ? 1120 : 960);
+        setWizardReaction(target, 'wind-pushback', intensity, boosted ? 1120 : 960, meta);
         await sleep(boosted ? 1140 : 960);
         return;
       }
       if (element === 'EARTH' || element === 'LIGHTNING' || (boosted && stunSec > 0)) {
-        // Knock wizard flat to the arena floor, hold while dizzy stars spin, then get back up
-        setWizardReaction(target, 'stun-knockdown', intensity);
+        // Play signature form impact (e.g. condense gut-pierce / compress whole-body fling), then topple to the arena floor
+        setWizardReaction(target, 'stun-knockdown', intensity, undefined, meta);
         await sleep(boosted ? 1320 : 1080);
-        setWizardReaction(target, 'stun-getup', intensity, 680);
+        setWizardReaction(target, 'stun-getup', intensity, 680, meta);
         await sleep(700);
         return;
       }
       if (element === 'FIRE') {
-        setWizardReaction(target, 'burn-flail', intensity, 1180);
+        setWizardReaction(target, 'burn-flail', intensity, 1180, meta);
         await sleep(980);
         return;
       }
       if (element === 'WATER') {
-        setWizardReaction(target, 'soaked-shiver', intensity, 1180);
+        setWizardReaction(target, 'soaked-shiver', intensity, 1180, meta);
         await sleep(980);
         return;
       }
-      setWizardReaction(target, 'hit-stagger', intensity, 840);
+      setWizardReaction(target, 'hit-stagger', intensity, 840, meta);
       await sleep(840);
     },
     [setWizardReaction],
@@ -1770,7 +1804,7 @@ export default function App() {
 
       matchSettingsRef.current = nextSettings;
       setMatchSettings(nextSettings);
-      const timeSetting = nextSettings.arenaTimeOfDay ?? 'day';
+      const timeSetting = nextSettings.arenaTimeOfDay ?? 'random';
       setLocalArenaNightMode(
         timeSetting === 'night'
           ? true
@@ -3085,31 +3119,27 @@ export default function App() {
         return next;
       });
 
-      setActionVisual((prev) => (prev ? { ...prev, phase: 'impact' } : null));
-      retroAudio.playSpellHit(el, stage1Form, { surged: effectiveSurged });
-      setFlashArena(stage1Dealt > 0);
-      if (stage1Dealt > 0) {
-        window.setTimeout(() => setFlashArena(false), 260);
-      }
-      triggerCameraShake(
-        effectiveSurged ||
-          (stage1Dealt > 0 &&
-            (el === 'EARTH' ||
-              el === 'AIR' ||
-              el === 'LIGHTNING' ||
-              stage1Form === 'compress' ||
-              stage1Form === 'condense'))
-          ? 'heavy'
-          : 'normal',
-      );
-
-      if (effectiveSurged) {
-        pushFloatingText(targetIdx, 'SURGE +35%!', '#facc15');
-      } else if (effectiveBreached) {
-        pushFloatingText(targetIdx, 'BREACHED!', '#38bdf8');
-      }
-      if (stage1Dealt > 0) {
-        triggerHit(targetIdx, 760);
+      if (stage1Form === 'whirl' && stage1Dealt > 0) {
+        // Unified single Whirl hit: skip separate 'impact' explosion burst, flash brief dark
+        // shadow silhouette over the struck wizard, then roll straight into continuous engulfing ticks.
+        setActionVisual((prev) => (prev ? { ...prev, phase: 'wave-sustain' } : null));
+        retroAudio.playSpellHit(el, 'whirl', { surged: effectiveSurged });
+        setFlashArena(true);
+        window.setTimeout(() => setFlashArena(false), 200);
+        triggerCameraShake(effectiveSurged ? 'heavy' : 'normal');
+        if (effectiveSurged) {
+          pushFloatingText(targetIdx, 'SURGE +35%!', '#facc15');
+        } else if (effectiveBreached) {
+          pushFloatingText(targetIdx, 'BREACHED!', '#38bdf8');
+        }
+        triggerHit(targetIdx, 680);
+        setWizardReaction(
+          targetIdx,
+          'hit-stagger',
+          effectiveSurged ? 'boosted' : 'normal',
+          760,
+          { form: 'whirl', element: el },
+        );
         addDamageCounter(
           targetIdx,
           stage1Dealt,
@@ -3117,31 +3147,22 @@ export default function App() {
           effectiveSurged ? 'SURGE +35%' : effectiveBreached ? 'BREACHED' : undefined,
         );
         queueEffectTexts(targetIdx, scaledStatuses, stage1StunSec, effectiveSurged);
-        await playElementalReaction(targetIdx, el, stage1StunSec, effectiveSurged);
-      } else {
-        setWizardReaction(targetIdx, 'idle');
-        pushFloatingText(targetIdx, 'BLOCKED', '#60a5fa');
-        await sleep(760);
-        setHitPlayer(null);
-        return { dealtDamage: false, lethal: false };
-      }
-      setHitPlayer(null);
 
-      // If Stage 1 finished the defender's HP, let the lethal hit complete and play the full KO finish!
-      if (!tutorialActiveRef.current && liveTargetHp <= 0) {
-        await playLethalFinish(targetIdx, casterIdx);
-        return { dealtDamage: true, lethal: true };
-      }
+        // Hold briefly for the 200ms shadow silhouette snap inside the roaring vortex beam
+        await sleep(220);
 
-      // Whirl sustains a longer wave surge with continuous wave damage pulses
-      if (stage1Form === 'whirl') {
-        setActionVisual((prev) => (prev ? { ...prev, phase: 'wave-sustain' } : null));
+        if (!tutorialActiveRef.current && liveTargetHp <= 0) {
+          setHitPlayer(null);
+          await playLethalFinish(targetIdx, casterIdx);
+          return { dealtDamage: true, lethal: true };
+        }
+
         const waveTickDmg = Math.max(
           2,
           Math.round(primary.blueprint.baseHitDamage * 0.45 * effectiveDamageMult),
         );
         for (let w = 0; w < 2; w++) {
-          await sleep(820);
+          await sleep(680);
           liveTargetHp = Math.max(0, liveTargetHp - waveTickDmg);
           setFighters((prev) => {
             const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
@@ -3153,6 +3174,7 @@ export default function App() {
           retroAudio.playSpellHit(el, 'whirl', { surged: effectiveSurged, isWaveTick: true });
           triggerCameraShake('normal');
           triggerHit(targetIdx, 640);
+          // Omit form:'whirl' on follow-up ticks so the shadow silhouette only flashes once on initial contact
           setWizardReaction(
             targetIdx,
             el === 'FIRE'
@@ -3164,15 +3186,66 @@ export default function App() {
                   : 'hit-stagger',
             effectiveSurged ? 'boosted' : 'normal',
             740,
+            { element: el },
           );
           addDamageCounter(targetIdx, waveTickDmg, elVis.secondaryColor, 'WAVE');
           if (!tutorialActiveRef.current && liveTargetHp <= 0) {
-            await sleep(780);
+            await sleep(740);
+            setHitPlayer(null);
             await playLethalFinish(targetIdx, casterIdx);
             return { dealtDamage: true, lethal: true };
           }
         }
-        await sleep(700);
+        await sleep(580);
+        setHitPlayer(null);
+      } else {
+        setActionVisual((prev) => (prev ? { ...prev, phase: 'impact' } : null));
+        retroAudio.playSpellHit(el, stage1Form, { surged: effectiveSurged });
+        setFlashArena(stage1Dealt > 0);
+        if (stage1Dealt > 0) {
+          window.setTimeout(() => setFlashArena(false), 260);
+        }
+        triggerCameraShake(
+          effectiveSurged ||
+            (stage1Dealt > 0 &&
+              (el === 'EARTH' ||
+                el === 'AIR' ||
+                el === 'LIGHTNING' ||
+                stage1Form === 'compress' ||
+                stage1Form === 'condense'))
+            ? 'heavy'
+            : 'normal',
+        );
+
+        if (effectiveSurged) {
+          pushFloatingText(targetIdx, 'SURGE +35%!', '#facc15');
+        } else if (effectiveBreached) {
+          pushFloatingText(targetIdx, 'BREACHED!', '#38bdf8');
+        }
+        if (stage1Dealt > 0) {
+          triggerHit(targetIdx, 760);
+          addDamageCounter(
+            targetIdx,
+            stage1Dealt,
+            elVis.primaryColor,
+            effectiveSurged ? 'SURGE +35%' : effectiveBreached ? 'BREACHED' : undefined,
+          );
+          queueEffectTexts(targetIdx, scaledStatuses, stage1StunSec, effectiveSurged);
+          await playElementalReaction(targetIdx, el, stage1StunSec, effectiveSurged, stage1Form);
+        } else {
+          setWizardReaction(targetIdx, 'idle');
+          pushFloatingText(targetIdx, 'BLOCKED', '#60a5fa');
+          await sleep(760);
+          setHitPlayer(null);
+          return { dealtDamage: false, lethal: false };
+        }
+        setHitPlayer(null);
+
+        // If Stage 1 finished the defender's HP, let the lethal hit complete and play the full KO finish!
+        if (!tutorialActiveRef.current && liveTargetHp <= 0) {
+          await playLethalFinish(targetIdx, casterIdx);
+          return { dealtDamage: true, lethal: true };
+        }
       }
 
       if (spawnedStage2 && stage2Form) {
@@ -3195,9 +3268,10 @@ export default function App() {
                 surged: effectiveSurged,
               },
         );
-        await sleep(340);
+        const isWhirlS2 = stage2Form === 'whirl';
+        await sleep(280);
         retroAudio.playSpellAttack(el, stage2Form, false);
-        await sleep(240);
+        await sleep(isWhirlS2 ? 860 : 520);
 
         // 2. Floor Beam Impact! Deal Stage 2 damage & add live to the cumulative damage counter
         retroAudio.playSpellHit(el, stage2Form, { surged: effectiveSurged, isStage2: true });
@@ -3246,7 +3320,7 @@ export default function App() {
         triggerHit(targetIdx, 760);
         addDamageCounter(targetIdx, s2Raw, elVis.secondaryColor, 'FLOOR BEAM');
         queueEffectTexts(targetIdx, s2Statuses, s2StunSec, effectiveSurged);
-        await playElementalReaction(targetIdx, el, s2StunSec, effectiveSurged);
+        await playElementalReaction(targetIdx, el, s2StunSec, effectiveSurged, stage2Form);
         setHitPlayer(null);
 
         if (!tutorialActiveRef.current && liveTargetHp <= 0) {
@@ -4001,7 +4075,7 @@ export default function App() {
     // Deliberate Phenomenon Spawning Animation at the active caster's side edge
     setCastingPlayer(me);
     retroAudio.playSpellActivation(el, stage1Form, resolved.movementMode === 'STATIONARY');
-    showTransientCaption(`Conjuring ${blueprintSummary.spellName}…`, 1450);
+    showTransientCaption(`Conjuring ${blueprintSummary.spellName}…`, 2150);
     setActionVisual({
       id: actionId,
       caster: me,
@@ -4014,7 +4088,7 @@ export default function App() {
       recoilOffset: 0,
       strokes: castStrokes,
     });
-    await sleep(1500);
+    await sleep(2200);
     setCastingPlayer(null);
 
     if (resolved.movementMode === 'STATIONARY') {

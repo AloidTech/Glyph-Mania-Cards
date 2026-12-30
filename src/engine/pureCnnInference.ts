@@ -552,7 +552,7 @@ export function predictWithMlpWeights(
 /**
  * Pure-JS SVM inference supporting both `linear` and `rbf` kernels exported from Symbol Workbench.
  * - Uses z-score standardization when `featureMean` is populated; otherwise L2-normalizes onto the unit hypersphere.
- * - Supports `allowedClasses` / `excludedClasses` gating and ignores `'__unknown__'` unless it strongly dominates.
+ * - Supports `allowedClasses` / `excludedClasses` gating and always ignores `'__unknown__'`.
  * - Applies softmax temperature scaling (`temp = 1.4` default) to produce normalized `confidences`.
  */
 export function predictWithSvmModel(
@@ -662,10 +662,7 @@ export function predictWithSvmModel(
     return true;
   };
 
-  const unknownIdx = classLabels.indexOf('__unknown__');
-  const unknownProb = unknownIdx >= 0 ? fullProbs[unknownIdx] : 0;
-
-  // Compute normalized confidences over eligible non-unknown classes
+  // Compute normalized confidences strictly over eligible non-unknown classes
   const candidateIndices: number[] = [];
   for (let i = 0; i < classLabels.length; i++) {
     const lbl = classLabels[i];
@@ -678,14 +675,20 @@ export function predictWithSvmModel(
 
   if (candidateIndices.length === 0) {
     classLabels.forEach((lbl, i) => {
-      confidences[lbl] = fullProbs[i];
+      if (lbl !== '__unknown__') {
+        confidences[lbl] = fullProbs[i];
+      }
     });
     return {
       label: '__unknown__',
-      confidence: unknownProb,
+      confidence: 0,
       confidences,
       ranked: classLabels
-        .map((lbl, i) => ({ label: lbl, confidence: fullProbs[i], margin: rawMargins[i] }))
+        .filter((lbl) => lbl !== '__unknown__')
+        .map((lbl) => {
+          const i = classLabels.indexOf(lbl);
+          return { label: lbl, confidence: fullProbs[i], margin: rawMargins[i] };
+        })
         .sort((a, b) => b.confidence - a.confidence),
       margins,
     };
@@ -695,10 +698,6 @@ export function predictWithSvmModel(
   const candExps = candidateIndices.map((i) => Math.exp((rawMargins[i] - candMax) / temp));
   const candSum = candExps.reduce((a, b) => a + b, 0) || 1;
 
-  // Track whether __unknown__ dominates strongly against all eligible classes
-  const allowedMass = candidateIndices.reduce((acc, i) => acc + fullProbs[i], 0);
-  const unknownDominates = unknownIdx >= 0 && unknownProb > 0.88 && allowedMass < 0.04;
-
   const ranked = candidateIndices
     .map((idx, pos) => {
       const lbl = classLabels[idx];
@@ -707,20 +706,6 @@ export function predictWithSvmModel(
       return { label: lbl, confidence: conf, margin: rawMargins[idx] };
     })
     .sort((a, b) => b.confidence - a.confidence);
-
-  if (unknownIdx >= 0) {
-    confidences['__unknown__'] = unknownProb;
-  }
-
-  if (unknownDominates) {
-    return {
-      label: '__unknown__',
-      confidence: unknownProb,
-      confidences,
-      ranked,
-      margins,
-    };
-  }
 
   return {
     label: ranked[0]?.label ?? '__unknown__',

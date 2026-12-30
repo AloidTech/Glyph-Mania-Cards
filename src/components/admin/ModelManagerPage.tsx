@@ -8,6 +8,7 @@ import {
   Edit3,
   Eraser,
   FileJson,
+  Globe,
   HardDrive,
   Layers,
   Play,
@@ -37,12 +38,14 @@ import type {
   SavedModel,
 } from '../../engine/modelTypes';
 import {
+  clearLocalModelOverrideInStore,
   deleteCustomSigilFromStore,
   deleteModelFromStore,
   exportModelJson,
   getAdminModelsSnapshot,
   importExemplarsToStore,
   initAdminModelsStore,
+  publishModelGloballyInStore,
   pullCloudAdminRecords,
   saveModelToStore,
   setActiveModelIdInStore,
@@ -52,8 +55,10 @@ import {
   type AdminModelsSnapshot,
 } from '../../engine/savedModelsStore';
 import {
+  BUILT_IN_SIGIL_IDS,
   getAllKnownSigilIds,
   registerCustomSigils,
+  SIGIL_TABLE,
 } from '../../engine/sigilRegistry';
 import type { DamageCategory, SigilRole } from '../../engine/types';
 
@@ -93,6 +98,17 @@ function formatDateShort(iso: string | undefined): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+function getMissingBuiltinLabels(classLabels: string[]): string[] {
+  const trained = new Set(classLabels);
+  const missing: string[] = [];
+  for (const id of BUILT_IN_SIGIL_IDS) {
+    if (!trained.has(id)) {
+      missing.push(SIGIL_TABLE[id]?.displayLabel ?? id);
+    }
+  }
+  return missing;
+}
+
 export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
   recognizer,
   signedInUser,
@@ -102,6 +118,7 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
   const [snap, setSnap] = useState<AdminModelsSnapshot>(() => getAdminModelsSnapshot());
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
+  const [publishingId, setPublishingId] = useState<string | null>(null);
 
   // Import state
   const [dragActive, setDragActive] = useState(false);
@@ -177,22 +194,28 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
   }, [clearPad]);
 
   const handleCloudSync = async () => {
-    if (!signedInUser) {
-      showNotice('err', 'Sign in with Google on the home screen to sync with Firestore.');
-      return;
-    }
     setSyncingCloud(true);
     try {
-      const res = await pullCloudAdminRecords();
+      const res = await pullCloudAdminRecords({ pushLocal: Boolean(signedInUser) });
       const latest = getAdminModelsSnapshot();
       registerCustomSigils(latest.customSigils);
       for (const s of latest.customSigils) {
         registerCanonicalSigilStrokes(s.id, s.canonicalStrokes);
       }
-      showNotice(
-        'ok',
-        `Cloud sync complete (${res.modelsPulled} model update(s), ${res.sigilsPulled} sigil update(s)).`,
-      );
+      const nextActive = latest.activeModelId
+        ? latest.models.find((m) => m.id === latest.activeModelId) ?? null
+        : null;
+      recognizer.setActiveModel(nextActive);
+      if (res.error) {
+        showNotice('err', `Pulled ${res.modelsPulled} model(s), but cloud upload failed: ${res.error}`);
+      } else {
+        showNotice(
+          'ok',
+          signedInUser
+            ? `Firestore sync complete (${res.modelsPulled} pulled, ${res.modelsPushed} model(s) & ${res.sigilsPushed} sigil(s) published across deployments).`
+            : `Pulled ${res.modelsPulled} shared model(s) from Firestore. Sign in as an admin to publish local changes.`,
+        );
+      }
     } catch (err) {
       showNotice('err', err instanceof Error ? err.message : 'Cloud sync failed.');
     } finally {
@@ -355,7 +378,7 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
         'ok',
         `Saved ${savedList.length} model(s)${
           newRecords.length > 0 ? ` and registered ${newRecords.length} new sigil(s)` : ''
-        }${activateOnSave ? ' — now active!' : '.'}`,
+        }${activateOnSave ? ' and activated locally for this client (click Publish to push live to all users).' : '.'}`,
       );
       setParsedBundle(null);
       setSigilDrafts([]);
@@ -370,12 +393,67 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
     if (!model) {
       await setActiveModelIdInStore(null);
       recognizer.setActiveModel(null);
-      showNotice('ok', 'Reverted active recognizer to built-in QuickDraw CNN + Condense v4 MLP.');
+      showNotice(
+        'ok',
+        'Switched your local client recognizer to Built-in QuickDraw CNN + 9-Core MLP (other players unchanged).',
+      );
       return;
     }
-    await setActiveModelIdInStore(model.id);
-    recognizer.setActiveModel(model);
-    showNotice('ok', `Activated "${model.name}" (${modelTypeLabel(model)} · ${model.featureBackbone ?? 'quickdraw-512'}).`);
+    const activated = await setActiveModelIdInStore(model.id);
+    recognizer.setActiveModel(activated ?? model);
+    showNotice(
+      'ok',
+      `Activated "${model.name}" (${modelTypeLabel(model)} · ${model.featureBackbone ?? 'quickdraw-512'}) for this client only (local override).`,
+    );
+  };
+
+  const handleFollowPublished = async () => {
+    const followed = await clearLocalModelOverrideInStore();
+    recognizer.setActiveModel(followed);
+    showNotice(
+      'ok',
+      followed
+        ? `Local override cleared — now following published model "${followed.name}".`
+        : 'Local override cleared — now following published Built-in 9-Core model.',
+    );
+  };
+
+  const handlePublishModel = async (model: SavedModel | null) => {
+    if (!signedInUser) {
+      showNotice('err', 'Sign in as an admin to publish a model universally.');
+      return;
+    }
+    const targetId = model ? model.id : '__builtin__';
+    setPublishingId(targetId);
+    try {
+      const res = await publishModelGloballyInStore(model ? model.id : null);
+      if (!res.cloudSynced) {
+        showNotice(
+          'err',
+          `Publish failed: ${res.cloudError ?? 'Check admin permissions and try again.'}`,
+        );
+        return;
+      }
+      const latest = getAdminModelsSnapshot();
+      const effective = latest.activeModelId
+        ? latest.models.find((m) => m.id === latest.activeModelId) ?? null
+        : null;
+      recognizer.setActiveModel(effective);
+
+      if (!model) {
+        showNotice(
+          'ok',
+          'Published Built-in QuickDraw CNN + 9-Core MLP universally across all clients and online multiplayer.',
+        );
+      } else {
+        showNotice(
+          'ok',
+          `Published "${model.name}" (${modelTypeLabel(model)}) universally across all clients and online multiplayer!`,
+        );
+      }
+    } finally {
+      setPublishingId(null);
+    }
   };
 
   const handleSaveEdit = async (modelId: string) => {
@@ -511,6 +589,7 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
 
   const activeStatus = recognizer.getStatus();
   const activeCustomModel = snap.models.find((m) => m.id === snap.activeModelId) ?? null;
+  const publishedCustomModel = snap.models.find((m) => m.id === snap.publishedModelId) ?? null;
 
   return (
     <div className="min-h-[100dvh] w-full bg-[#14100c] text-[#1f150d] flex flex-col">
@@ -553,7 +632,7 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
             className="font-px text-[8px] px-2.5 py-2 border-[3px] border-[#8b7257] bg-[#2a1f15] hover:bg-[#38291c] text-[#f3e8d6] pixel-shadow-sm inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[#f4d18b] ${syncingCloud ? 'animate-spin' : ''}`} />
-            <span>{signedInUser ? 'Sync Firestore' : 'Local Mode'}</span>
+            <span>{signedInUser ? 'Sync Firestore' : 'Pull Shared'}</span>
           </button>
         </div>
       </header>
@@ -582,22 +661,47 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
 
         {/* Active Runtime Bar */}
         <section className="border-[3px] border-[#8b7257] bg-[#fbf4e4] pixel-shadow-sm p-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             <div className="font-px text-[8px] uppercase text-[#6b533b] tracking-wide">
-              Active Recognition Runtime
+              Your Local Client Recognizer
             </div>
             <div className="text-[18px] font-bold text-[#14100c] flex flex-wrap items-center gap-2">
-              <span>{activeCustomModel ? activeCustomModel.name : 'Built-in QuickDraw CNN + Condense v4 MLP'}</span>
+              <span>{activeCustomModel ? activeCustomModel.name : 'Built-in QuickDraw CNN + 9-Core MLP'}</span>
               <span className="font-px text-[7px] px-2 py-0.5 border-[2px] border-[#14100c] bg-[#14100c] text-[#f4d18b]">
                 {activeCustomModel ? modelTypeLabel(activeCustomModel) : 'BUILT-IN MLP'}
               </span>
               <span className="font-px text-[7px] px-2 py-0.5 border-[2px] border-[#8b7257] bg-[#efe0c2] text-[#1f150d]">
                 {activeStatus.activeFeatureBackbone}
               </span>
+              <span
+                className={`font-px text-[7px] px-2 py-0.5 border-[2px] ${
+                  snap.hasLocalOverride
+                    ? 'border-[#9a3412] bg-[#ffedd5] text-[#9a3412]'
+                    : 'border-[#14532d] bg-[#dcfce7] text-[#14532d]'
+                }`}
+              >
+                {snap.hasLocalOverride ? 'LOCAL OVERRIDE' : 'FOLLOWING PUBLISHED'}
+              </span>
             </div>
+            <div className="text-[13px] text-[#4f3a26] flex flex-wrap items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5 text-[#14532d] shrink-0" />
+              <span>Published Online (All Clients &amp; Server):</span>
+              <strong className="text-[#14100c]">
+                {publishedCustomModel
+                  ? `${publishedCustomModel.name} (${modelTypeLabel(publishedCustomModel)})`
+                  : 'Built-in QuickDraw CNN + 9-Core MLP'}
+              </strong>
+            </div>
+            {activeCustomModel && getMissingBuiltinLabels(activeCustomModel.classLabels).length > 0 && (
+              <div className="text-[12px] text-[#7c2d12]">
+                Not trained on built-in sigil(s):{' '}
+                <strong>{getMissingBuiltinLabels(activeCustomModel.classLabels).join(', ')}</strong> — freehand drawing
+                will map to trained classes (Quick Stamp still casts them).
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-[14px] text-[#4f3a26]">
+          <div className="flex flex-wrap items-center gap-2.5 text-[14px] text-[#4f3a26]">
             <span className="inline-flex items-center gap-1">
               <Database className="w-3.5 h-3.5" /> {snap.models.length} saved
             </span>
@@ -607,13 +711,35 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
             <span className="inline-flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5" /> {snap.totalExemplars} exemplars
             </span>
+            {snap.hasLocalOverride && (
+              <button
+                type="button"
+                onClick={() => void handleFollowPublished()}
+                className="font-px text-[7px] px-2 py-1.5 border-[2px] border-[#14532d] bg-[#dcfce7] hover:bg-[#bbf7d0] text-[#14532d] cursor-pointer"
+                title="Clear local test override and use whichever model is published online"
+              >
+                Follow Published
+              </button>
+            )}
             {activeCustomModel && (
               <button
                 type="button"
                 onClick={() => void handleActivateModel(null)}
                 className="font-px text-[7px] px-2 py-1.5 border-[2px] border-[#14100c] bg-[#efe0c2] hover:bg-[#e5d2ab] text-[#14100c] cursor-pointer"
+                title="Switch only this local client to the built-in default model"
               >
-                Use Built-in
+                Use Built-in (Local)
+              </button>
+            )}
+            {snap.publishedModelId !== null && (
+              <button
+                type="button"
+                disabled={publishingId !== null}
+                onClick={() => void handlePublishModel(null)}
+                className="font-px text-[7px] px-2 py-1.5 border-[2px] border-[#14532d] bg-[#14532d] hover:bg-[#166534] text-[#f0fdf4] cursor-pointer disabled:opacity-60"
+                title="Revert the universal published model for all clients and online multiplayer back to Built-in"
+              >
+                {publishingId === '__builtin__' ? 'PUBLISHING…' : 'Publish Built-in'}
               </button>
             )}
           </div>
@@ -1030,7 +1156,7 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
                         checked={activateOnSave}
                         onChange={(e) => setActivateOnSave(e.target.checked)}
                       />
-                      <span>Activate immediately after saving</span>
+                      <span>Activate locally after saving (this client only)</span>
                     </label>
                   </>
                 )}
@@ -1199,6 +1325,7 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
             <div className="space-y-2.5">
               {filteredModels.map((model) => {
                 const isActive = model.id === snap.activeModelId;
+                const isPublished = model.id === snap.publishedModelId;
                 const isEditing = editingModelId === model.id;
                 const isExpanded = expandedMetricsId === model.id;
 
@@ -1206,7 +1333,7 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
                   <article
                     key={model.id}
                     className={`border-[3px] p-3 space-y-2 ${
-                      isActive
+                      isActive || isPublished
                         ? 'border-[#14100c] bg-[#efe0c2]'
                         : 'border-[#8b7257] bg-[#f6eedc]'
                     }`}
@@ -1261,7 +1388,13 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
                               )}
                               {isActive && (
                                 <span className="font-px text-[7px] px-1.5 py-0.5 bg-[#2a1f15] text-[#f4d18b]">
-                                  ACTIVE
+                                  ACTIVE (LOCAL)
+                                </span>
+                              )}
+                              {isPublished && (
+                                <span className="font-px text-[7px] px-1.5 py-0.5 bg-[#14532d] text-[#f0fdf4] inline-flex items-center gap-1">
+                                  <Globe className="w-2.5 h-2.5" />
+                                  PUBLISHED
                                 </span>
                               )}
                               <span
@@ -1282,6 +1415,12 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
                             <div className="text-[12px] text-[#6b533b]">
                               {model.classLabels.filter((l) => l !== '__unknown__').length} classes · Updated{' '}
                               {formatDateShort(model.updatedAt || model.createdAt)}
+                              {getMissingBuiltinLabels(model.classLabels).length > 0 && (
+                                <span className="text-[#9a3412] font-semibold">
+                                  {' '}
+                                  · Missing: {getMissingBuiltinLabels(model.classLabels).join(', ')}
+                                </span>
+                              )}
                             </div>
                           </>
                         )}
@@ -1292,9 +1431,22 @@ export const ModelManagerPage: React.FC<ModelManagerPageProps> = ({
                           <button
                             type="button"
                             onClick={() => void handleActivateModel(model)}
+                            title="Activate locally on this client only"
                             className="font-px text-[7px] px-2.5 py-1.5 border-[2px] border-[#14100c] bg-[#14100c] hover:bg-[#2a1f15] text-[#f4d18b] cursor-pointer"
                           >
                             ACTIVATE
+                          </button>
+                        )}
+                        {!isPublished && (
+                          <button
+                            type="button"
+                            disabled={publishingId !== null}
+                            onClick={() => void handlePublishModel(model)}
+                            title="Publish universally as the live online model for all clients and multiplayer"
+                            className="font-px text-[7px] px-2.5 py-1.5 border-[2px] border-[#14532d] bg-[#14532d] hover:bg-[#166534] text-[#f0fdf4] cursor-pointer disabled:opacity-60 inline-flex items-center gap-1"
+                          >
+                            <Globe className="w-3 h-3" />
+                            <span>{publishingId === model.id ? 'PUBLISHING…' : 'PUBLISH'}</span>
                           </button>
                         )}
                         <button
