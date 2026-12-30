@@ -3594,19 +3594,32 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       let zoomOutMult = 1.0;
       if (aspect < 1.05 && isWideBothDrawShot) {
         // Mobile portrait Draw / Nullify / Standoff shot: fit full lengthened runway, both wizards (±8.0),
-        // staves, and enlarged casting magic circles with generous horizontal margin.
+        // staves, and enlarged casting magic circles while staying strictly inside the South Citadel wall.
         const clampedAspect = Math.max(0.38, aspect);
-        const portraitDrawFov = THREE.MathUtils.clamp(
-          56 + (1.05 - clampedAspect) * 29,
+        const targetHalfWorldW = 10.6 + (clampedAspect - 0.38) * 1.1;
+        const maxDrawZ = 22.8;
+        const basePortraitFov = THREE.MathUtils.clamp(
+          56 + (1.05 - clampedAspect) * 40,
           56,
-          76,
+          82,
         );
-        const halfVertTan = Math.tan(THREE.MathUtils.degToRad(portraitDrawFov * 0.5));
-        const horizHalfTan = Math.max(0.24, halfVertTan * clampedAspect);
-        const targetHalfWorldW = 11.2 + (clampedAspect - 0.38) * 0.85;
-        const drawZ = THREE.MathUtils.clamp(targetHalfWorldW / horizHalfTan, 16.5, 34.0);
-        camGoalFov = portraitDrawFov;
-        _camGoalPos.set(0, 2.65, drawZ);
+        const baseHalfVertTan = Math.tan(THREE.MathUtils.degToRad(basePortraitFov * 0.5));
+        const baseHorizHalfTan = Math.max(0.24, baseHalfVertTan * clampedAspect);
+        const rawDrawZ = targetHalfWorldW / baseHorizHalfTan;
+        const drawZ = THREE.MathUtils.clamp(rawDrawZ, 16.5, maxDrawZ);
+        // When clamped at the south wall on narrow phones, widen vertical FOV slightly (capped cleanly)
+        // and lift Y modestly so both duelists stay fully visible without backing into the wall.
+        const requiredHorizHalfTan = targetHalfWorldW / drawZ;
+        const requiredVertFov = THREE.MathUtils.radToDeg(
+          2 * Math.atan(requiredHorizHalfTan / clampedAspect),
+        );
+        const narrowLift = THREE.MathUtils.clamp((0.62 - clampedAspect) / 0.24, 0, 1);
+        camGoalFov = THREE.MathUtils.clamp(
+          Math.max(basePortraitFov, requiredVertFov),
+          56,
+          86,
+        );
+        _camGoalPos.set(0, 2.65 + narrowLift * 1.0, drawZ);
         _camGoalLook.set(0, 0.35, 0);
         zoomOutMult = 1.0;
       } else if (aspect < 1.05) {
@@ -3640,15 +3653,19 @@ export const SpellStudioArenaLayer: React.FC<SpellStudioArenaLayerProps> = ({
       if (zoomOutMult > 1.001 && !isOverShoulderShot) {
         _camOffset.subVectors(_camGoalPos, _camGoalLook).multiplyScalar(zoomOutMult);
         _camGoalPos.copy(_camGoalLook).add(_camOffset);
-        // Never dip the camera below the stone ground plane or back through the enclosed castle walls
-        _camGoalPos.x = THREE.MathUtils.clamp(_camGoalPos.x, -17.2, 17.2);
-        _camGoalPos.z = THREE.MathUtils.clamp(_camGoalPos.z, -16.8, 25.5);
-        if (_camGoalPos.y < ARENA_3D_GROUND_Y + 0.55) {
-          _camGoalPos.y = ARENA_3D_GROUND_Y + 0.55;
-        }
       } else if (isOverShoulderShot && aspect < 1.05) {
         // Keep OTS anchored tight behind the wizard's shoulder on narrow portrait screens; widen FOV moderately
         camGoalFov = Math.min(72, camGoalFov + 10);
+      }
+
+      // Always keep the camera safely above the stone floor and strictly inside the enclosed courtyard walls
+      // (including angled south side walls, south gate portcullis/lanterns at z=25.94, and flank towers).
+      _camGoalPos.x = THREE.MathUtils.clamp(_camGoalPos.x, -15.8, 15.8);
+      const cornerPullIn = Math.max(0, Math.abs(_camGoalPos.x) - 8.5) * 0.25;
+      const maxSafeZ = 22.8 - cornerPullIn;
+      _camGoalPos.z = THREE.MathUtils.clamp(_camGoalPos.z, -16.8, maxSafeZ);
+      if (_camGoalPos.y < ARENA_3D_GROUND_Y + 0.55) {
+        _camGoalPos.y = ARENA_3D_GROUND_Y + 0.55;
       }
 
       // Snap cleanly on first entry into Arena so there is no jump from stale camera coords

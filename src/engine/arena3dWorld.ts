@@ -2939,21 +2939,22 @@ export function createArena3DStage(
   );
   // [startX, baseY, z, scale, driftSpeedX, bobPhase]
   const cloudSpecs: Array<[number, number, number, number, number, number]> = [
-    [-34, 9.2, -27, 1.18, 0.52, 0.4],
-    [-21, 8.8, -24, 1.15, 0.64, 1.1],
-    [-9, 10.8, -28, 1.32, 0.46, 2.2],
-    [4, 9.4, -26, 1.08, 0.58, 3.0],
-    [16, 11.0, -23, 1.24, 0.42, 4.1],
-    [27, 8.6, -20, 0.98, 0.72, 5.2],
-    [38, 10.2, -25, 1.12, 0.5, 0.9],
-    [-26, 9.0, 5, 0.96, 0.68, 2.6],
-    [2, 11.4, -34, 1.42, 0.36, 3.7],
-    [24, 8.9, 6, 0.95, 0.62, 4.9],
-    // South horizon drifting pixel clouds
-    [-28, 9.6, 30, 1.15, 0.54, 1.5],
-    [-10, 10.9, 34, 1.28, 0.44, 2.8],
-    [8, 9.5, 31, 1.1, 0.58, 4.2],
-    [26, 10.4, 29, 1.2, 0.48, 5.5],
+    // North horizon drifting pixel clouds (strictly behind castle spires, never over the courtyard)
+    [-34, 12.2, -32, 1.18, 0.52, 0.4],
+    [-21, 11.6, -30, 1.15, 0.64, 1.1],
+    [-9, 13.8, -34, 1.32, 0.46, 2.2],
+    [4, 12.4, -31, 1.08, 0.58, 3.0],
+    [16, 14.0, -30, 1.24, 0.42, 4.1],
+    [27, 11.8, -31, 0.98, 0.72, 5.2],
+    [38, 13.2, -33, 1.12, 0.5, 0.9],
+    [-26, 13.4, -38, 1.06, 0.62, 2.6],
+    [2, 14.6, -39, 1.42, 0.36, 3.7],
+    [24, 12.8, -37, 1.02, 0.56, 4.9],
+    // South horizon drifting pixel clouds (strictly behind South Citadel keep, clear of zoomed-out cameras)
+    [-28, 12.6, 36, 1.15, 0.54, 1.5],
+    [-10, 13.9, 39, 1.28, 0.44, 2.8],
+    [8, 12.5, 37, 1.1, 0.58, 4.2],
+    [26, 13.4, 35, 1.2, 0.48, 5.5],
   ];
   const cloudBellyGeo = trackGeo(new THREE.BoxGeometry(5.8, 0.55, 2.0));
   const cloudMidGeo = trackGeo(new THREE.BoxGeometry(4.8, 0.85, 1.9));
