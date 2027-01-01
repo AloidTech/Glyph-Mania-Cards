@@ -583,6 +583,16 @@ export async function updateAdminUserDisplayName(
   });
 }
 
+export async function getCurrentUserIdToken(forceRefresh = false): Promise<string | null> {
+  const user = auth.currentUser;
+  if (!user) return null;
+  try {
+    return await user.getIdToken(forceRefresh);
+  } catch {
+    return null;
+  }
+}
+
 export function getFirebaseProjectInfo(): {
   projectId: string;
   authDomain: string;

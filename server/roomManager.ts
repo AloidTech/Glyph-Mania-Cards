@@ -22,6 +22,8 @@ import {
   type OnlineIntroState,
   type OnlineMatchSnapshot,
   type OnlinePendingIncoming,
+  type OnlinePlayerRoomStage,
+  type OnlineRoomPlayerInfo,
   type OnlineRoundConcludedState,
   type OnlineTimeoutDeductionState,
   type OpponentDraftState,
@@ -624,6 +626,77 @@ export class MultiplayerRoomManager {
       });
     }
     return list.sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  public getOnlinePlayersSnapshot(): {
+    players: OnlineRoomPlayerInfo[];
+    roomsCount: number;
+    activeMatchesCount: number;
+  } {
+    const players: OnlineRoomPlayerInfo[] = [];
+    let activeMatchesCount = 0;
+
+    for (const room of this.rooms.values()) {
+      for (const m of room.matches.values()) {
+        if (m.status === 'in-match' || m.status === 'paused-disconnect') {
+          activeMatchesCount += 1;
+        }
+      }
+
+      for (const member of room.members.values()) {
+        let stage: OnlinePlayerRoomStage = member.ready ? 'ready' : 'lobby';
+        let opponentNickname: string | null = null;
+        let turnNumber: number | null = null;
+        let matchPhase: OnlineMatchSnapshot['phase'] | null = null;
+
+        if (member.activeMatchId) {
+          const match = room.matches.get(member.activeMatchId);
+          if (match && match.status !== 'finished') {
+            stage = match.status === 'paused-disconnect' ? 'paused-disconnect' : 'in-match';
+            const seat = match.participantIds[0] === member.memberId ? 0 : 1;
+            opponentNickname = match.participantNames[seat === 0 ? 1 : 0] ?? null;
+            turnNumber = match.turnNumber;
+            matchPhase = match.phase;
+          }
+        } else if (member.startingPairingId) {
+          const pairing = room.pairings.get(member.startingPairingId);
+          if (pairing) {
+            stage = 'starting';
+            opponentNickname =
+              pairing.p0Id === member.memberId ? pairing.p1Name : pairing.p0Name;
+          }
+        } else if (room.members.size === 2) {
+          for (const other of room.members.values()) {
+            if (other.memberId !== member.memberId) {
+              opponentNickname = other.nickname;
+              break;
+            }
+          }
+        }
+
+        players.push({
+          roomCode: room.code,
+          memberId: member.memberId,
+          nickname: member.nickname,
+          uid: member.uid,
+          isHost: member.isHost,
+          ready: member.ready,
+          connected: member.connected,
+          stage,
+          opponentNickname,
+          turnNumber,
+          matchPhase,
+          createdAt: room.createdAt,
+          lastActionAt: Math.max(member.lastActionAt, member.lastPongAt),
+        });
+      }
+    }
+
+    return {
+      players,
+      roomsCount: this.rooms.size,
+      activeMatchesCount,
+    };
   }
 
   public createRoom(params: {

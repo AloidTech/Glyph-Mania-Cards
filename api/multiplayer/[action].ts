@@ -1,7 +1,14 @@
 import process from 'node:process';
 
-const ALLOWED_GET_ACTIONS = new Set(['rooms']);
-const ALLOWED_POST_ACTIONS = new Set(['create', 'join', 'resume', 'leave', 'settings']);
+const ALLOWED_GET_ACTIONS = new Set(['rooms', 'active-players']);
+const ALLOWED_POST_ACTIONS = new Set([
+  'create',
+  'join',
+  'resume',
+  'leave',
+  'settings',
+  'presence',
+]);
 
 function getUpstreamBase(): string {
   return (process.env.MULTIPLAYER_UPSTREAM_URL || '').trim().replace(/\/+$/, '');
@@ -10,7 +17,7 @@ function getUpstreamBase(): string {
 function getAction(request: Request): string | null {
   try {
     const url = new URL(request.url);
-    const match = url.pathname.match(/^\/api\/multiplayer\/([a-z]+)\/?$/);
+    const match = url.pathname.match(/^\/api\/multiplayer\/([a-z-]+)\/?$/);
     return match ? match[1] : null;
   } catch {
     return null;
@@ -37,6 +44,9 @@ function buildUpstreamHeaders(request: Request, isPost: boolean): Headers {
 
   const sessionToken = request.headers.get('x-session-token');
   if (sessionToken) headers.set('x-session-token', sessionToken);
+
+  const authHeader = request.headers.get('authorization');
+  if (authHeader) headers.set('authorization', authHeader);
 
   const forwardedFor = request.headers.get('x-forwarded-for');
   if (forwardedFor) headers.set('x-forwarded-for', forwardedFor);

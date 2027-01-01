@@ -1,4 +1,6 @@
 import type {
+  ActivePlayerPresencePayload,
+  ActivePlayersSnapshot,
   ClientWsMessage,
   LobbySettings,
   PublicRoomListing,
@@ -238,6 +240,73 @@ export async function updateOnlineRoomSettingsHttp(
     throw new Error(data.error || `Could not update room rules (HTTP ${res.status}).`);
   }
   return data.snapshot;
+}
+
+const PRESENCE_SESSION_STORAGE_KEY = 'glyph_mania_presence_session_id';
+let memoryPresenceSessionId: string | null = null;
+
+export function getPresenceSessionId(): string {
+  if (memoryPresenceSessionId) return memoryPresenceSessionId;
+  try {
+    const existing = window.sessionStorage.getItem(PRESENCE_SESSION_STORAGE_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{8,96}$/.test(existing.trim())) {
+      memoryPresenceSessionId = existing.trim();
+      return memoryPresenceSessionId;
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+  const randomPart =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '')
+      : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  const generated = `gm_${randomPart}`;
+  memoryPresenceSessionId = generated;
+  try {
+    window.sessionStorage.setItem(PRESENCE_SESSION_STORAGE_KEY, generated);
+  } catch {
+    // Ignore storage restriction
+  }
+  return generated;
+}
+
+export async function reportPlayerPresence(
+  payload: ActivePlayerPresencePayload,
+  options?: { keepalive?: boolean },
+): Promise<void> {
+  try {
+    await fetch(`${getApiBaseUrl()}/api/multiplayer/presence`, {
+      method: 'POST',
+      credentials: 'include',
+      keepalive: Boolean(options?.keepalive),
+      headers: { ...COMMON_HEADERS },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Best-effort heartbeat; avoid surfacing transient network errors to players
+  }
+}
+
+export async function fetchAdminActivePlayers(idToken: string): Promise<ActivePlayersSnapshot> {
+  const res = await fetch(`${getApiBaseUrl()}/api/multiplayer/active-players`, {
+    method: 'GET',
+    credentials: 'include',
+    cache: 'no-store',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+  const rawText = await res.text();
+  let data: (ActivePlayersSnapshot & { error?: string }) | null = null;
+  try {
+    data = JSON.parse(rawText) as ActivePlayersSnapshot & { error?: string };
+  } catch {
+    // Non-JSON response
+  }
+  if (!res.ok || !data || !Array.isArray(data.players)) {
+    throw new Error(data?.error || `Could not load active players (HTTP ${res.status}).`);
+  }
+  return data;
 }
 
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';

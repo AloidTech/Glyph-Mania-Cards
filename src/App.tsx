@@ -77,6 +77,8 @@ import {
   resolvePhenomenonClash,
 } from './engine/clashEngine';
 import type {
+  ActivePlayerMode,
+  ActivePlayerPresencePayload,
   CastRevealEvent,
   DirectHitEvent,
   LobbySettings,
@@ -101,10 +103,12 @@ import {
   clearSavedSession,
   type ConnectionState,
   createOnlineRoom,
+  getPresenceSessionId,
   getSavedReconnectRoomCode,
   joinOnlineRoom,
   leaveOnlineSessionHttp,
   MultiplayerSocketClient,
+  reportPlayerPresence,
   resumeOnlineSession,
   updateOnlineRoomSettingsHttp,
 } from './services/multiplayerClient';
@@ -1138,6 +1142,116 @@ export default function App() {
         console.error('[Firebase] Failed recording online match result:', err);
       });
   }, [signedInUser, roomSnapshot]);
+
+  // Report live active player presence (Local, Tutorial, Online, Home, Admin) for the Admin monitor
+  const currentPresencePayload = useMemo<ActivePlayerPresencePayload>(() => {
+    const sessionId = getPresenceSessionId();
+    const displayNick = playerProfile?.nickname || nickname;
+    let mode: ActivePlayerMode = 'home';
+    let detail = 'Title Screen';
+    let roomCode: string | null = null;
+
+    if (screen === 'match' && tutorialActive) {
+      mode = 'tutorial';
+      const beat = TUTORIAL_BEATS[tutorialBeatIndex] ?? TUTORIAL_BEATS[0];
+      detail = `Beat ${tutorialBeatIndex + 1}/${TUTORIAL_BEATS.length}: ${beat.chapterLabel} (${tutorialSubStage})`;
+    } else if (screen === 'match') {
+      mode = 'local';
+      if (winner) {
+        detail = `Match Complete · ${winner.name} Won`;
+      } else if (pauseOpen) {
+        detail = `Paused · ${fighters[0].name} vs ${fighters[1].name}`;
+      } else if (!matchStarted || introOpen) {
+        detail = `Match Intro · ${fighters[0].name} vs ${fighters[1].name}`;
+      } else {
+        detail = `${fighters[0].name} (${fighters[0].hp} HP) vs ${fighters[1].name} (${fighters[1].hp} HP) · ${
+          phase === 'defending' ? 'Counter' : 'Drawing'
+        }`;
+      }
+    } else if (
+      screen === 'online-hub' ||
+      screen === 'online-lobby' ||
+      screen === 'online-match'
+    ) {
+      mode = 'online';
+      if (screen === 'online-match' && roomSnapshot?.match) {
+        roomCode = roomSnapshot.code;
+        detail = `Room ${roomSnapshot.code} · In Duel · Turn ${roomSnapshot.match.turnNumber}`;
+      } else if (screen === 'online-lobby' && roomSnapshot) {
+        roomCode = roomSnapshot.code;
+        detail = `Room ${roomSnapshot.code} · Lobby (${roomSnapshot.members.length}/${roomSnapshot.settings.maxPlayers})`;
+      } else {
+        detail = 'Browsing Online Hub';
+      }
+    } else if (screen === 'admin' || screen === 'admin-models') {
+      mode = 'admin';
+      detail = screen === 'admin-models' ? 'Model Manager' : 'Admin Console';
+    } else {
+      mode = 'home';
+      detail = setupOpen
+        ? 'Local Match Setup'
+        : concordanceOpen
+          ? 'Reading Concordance'
+          : 'Title Screen';
+    }
+
+    return {
+      sessionId,
+      mode,
+      nickname: displayNick,
+      uid: signedInUser?.uid ?? null,
+      email: signedInUser?.email ?? null,
+      detail,
+      roomCode,
+    };
+  }, [
+    playerProfile?.nickname,
+    nickname,
+    screen,
+    tutorialActive,
+    tutorialBeatIndex,
+    tutorialSubStage,
+    winner,
+    pauseOpen,
+    fighters,
+    matchStarted,
+    introOpen,
+    phase,
+    roomSnapshot,
+    signedInUser?.uid,
+    signedInUser?.email,
+    setupOpen,
+    concordanceOpen,
+  ]);
+
+  const latestPresenceRef = useRef<ActivePlayerPresencePayload>(currentPresencePayload);
+  latestPresenceRef.current = currentPresencePayload;
+
+  const presenceSignature = `${currentPresencePayload.mode}|${currentPresencePayload.nickname}|${currentPresencePayload.uid ?? ''}|${currentPresencePayload.roomCode ?? ''}|${currentPresencePayload.detail}`;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void reportPlayerPresence(latestPresenceRef.current);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [presenceSignature]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      void reportPlayerPresence(latestPresenceRef.current);
+    }, 15_000);
+    const onPageHide = () => {
+      void reportPlayerPresence(
+        { ...latestPresenceRef.current, leaving: true },
+        { keepalive: true },
+      );
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, []);
 
   const handleCreateOnlineRoom = useCallback(
     async (settings: Partial<LobbySettings>) => {

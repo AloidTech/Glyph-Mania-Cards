@@ -388,3 +388,73 @@ export type ServerWsMessage =
   | { type: 'room:notice'; notice: RoomNotice }
   | { type: 'room:kicked'; reason: string }
   | { type: 'room:closed'; reason: string };
+
+export type ActivePlayerMode = 'local' | 'tutorial' | 'online' | 'home' | 'admin';
+
+export type OnlinePlayerRoomStage =
+  | 'lobby'
+  | 'ready'
+  | 'starting'
+  | 'in-match'
+  | 'paused-disconnect';
+
+export interface OnlineRoomPlayerInfo {
+  roomCode: string;
+  memberId: string;
+  nickname: string;
+  uid: string | null;
+  isHost: boolean;
+  ready: boolean;
+  connected: boolean;
+  stage: OnlinePlayerRoomStage;
+  opponentNickname: string | null;
+  turnNumber: number | null;
+  matchPhase: OnlineMatchPhase | null;
+  createdAt: number;
+  lastActionAt: number;
+}
+
+export interface ActivePlayerPresencePayload {
+  sessionId: string;
+  mode: ActivePlayerMode;
+  nickname: string;
+  uid: string | null;
+  email: string | null;
+  detail: string;
+  roomCode?: string | null;
+  leaving?: boolean;
+}
+
+export interface ActivePlayerEntry {
+  id: string;
+  sessionId: string | null;
+  mode: ActivePlayerMode;
+  nickname: string;
+  uid: string | null;
+  email: string | null;
+  detail: string;
+  roomCode: string | null;
+  roomStage: OnlinePlayerRoomStage | null;
+  opponentNickname: string | null;
+  isHost: boolean | null;
+  connected: boolean;
+  startedAt: number;
+  lastSeenAt: number;
+  source: 'presence' | 'room' | 'merged';
+}
+
+export interface ActivePlayersSnapshot {
+  generatedAt: number;
+  counts: {
+    total: number;
+    playing: number;
+    local: number;
+    tutorial: number;
+    online: number;
+    menu: number;
+  };
+  roomsCount: number;
+  activeOnlineMatchesCount: number;
+  players: ActivePlayerEntry[];
+}
+

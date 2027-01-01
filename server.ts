@@ -8,6 +8,8 @@ import {
   verifySessionToken,
   type SignedSessionPayload,
 } from './server/roomManager.ts';
+import { verifyAdminAuthorizationHeader } from './server/firebaseAuthVerify.ts';
+import { presenceRegistry } from './server/presenceRegistry.ts';
 import { serverGlyphRecognizer } from './server/serverRecognizer.ts';
 
 function resolvePort(): number {
@@ -201,7 +203,7 @@ async function startServer(): Promise<void> {
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, X-Requested-With, X-Session-Token',
+        'Content-Type, X-Requested-With, X-Session-Token, Authorization',
       );
       res.setHeader('Access-Control-Max-Age', '86400');
     }
@@ -330,6 +332,39 @@ async function startServer(): Promise<void> {
     },
   );
 
+  app.post(
+    '/api/multiplayer/presence',
+    requireAllowedOriginMutation,
+    (req: Request, res: Response) => {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = presenceRegistry.record(body);
+      if (!result.ok) {
+        res.status(400).json({ error: 'Invalid presence payload.' });
+        return;
+      }
+      res.status(200).json({ ok: true });
+    },
+  );
+
+  app.get(
+    '/api/multiplayer/active-players',
+    async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const authResult = await verifyAdminAuthorizationHeader(req.headers.authorization);
+      if (!authResult.ok) {
+        res.status(authResult.statusCode).json({ error: authResult.error });
+        return;
+      }
+      const roomInfo = roomManager.getOnlinePlayersSnapshot();
+      const snapshot = presenceRegistry.buildSnapshot({
+        roomPlayers: roomInfo.players,
+        roomsCount: roomInfo.roomsCount,
+        activeOnlineMatchesCount: roomInfo.activeMatchesCount,
+      });
+      res.json(snapshot);
+    },
+  );
+
   const server = http.createServer(app);
 
   // ── WebSocket Server on /ws/multiplayer ──
@@ -424,6 +459,7 @@ async function startServer(): Promise<void> {
     shuttingDown = true;
     console.log(`[GlyphMania] Received ${signal}, shutting down gracefully...`);
     roomManager.destroy();
+    presenceRegistry.clear();
     const forceTimer = setTimeout(() => {
       process.exit(1);
     }, 5_000);
