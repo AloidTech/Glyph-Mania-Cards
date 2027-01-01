@@ -179,17 +179,17 @@ export function pickRandomCastCameraPlan(): CastCameraPlan {
 export const SPELL_ELEMENT_PRESETS: Record<ElementId, SpellEffectPreset> = {
   FIRE: {
     noise: 'flames',
-    colorCore: '#fde047',
-    colorMid: '#ea580c',
-    colorEdge: '#991b1b',
+    colorCore: '#fff59d',
+    colorMid: '#ff4d00',
+    colorEdge: '#d91e00',
     scrollX: 0.16,
     scrollY: -2.85,
     volatility: 0.48,
-    glow: 1.04,
-    fresnel: 1.55,
+    glow: 1.08,
+    fresnel: 1.65,
     dissolve: 0.14,
-    particleCore: '#fde047',
-    particleMid: '#dc2626',
+    particleCore: '#ffea5a',
+    particleMid: '#ff3300',
   },
   WATER: {
     noise: 'voronoi',
@@ -1557,7 +1557,7 @@ export function createSpellShaderMaterial(
       uOpacity: { value: 1.0 },
       uSurge: { value: 0.0 },
       uUvScaleY: { value: 1.0 },
-      uCelStep: { value: preset.noise === 'flames' ? 1.0 : 0.0 },
+      uCelStep: { value: 0.0 },
       uMotion: { value: 0.0 },
     },
   });
@@ -2754,7 +2754,7 @@ function attachCompressMotionRig(
   const noiseTex = textures.getNoise(preset.noise);
   const shardColors: string[] =
     element === 'FIRE'
-      ? ['#fde047', '#f97316', '#dc2626', '#991b1b']
+      ? ['#fff59d', '#ffb703', '#ff4d00', '#d91e00']
       : element === 'EARTH'
         ? ['#fef3c7', '#f59e0b', '#d97706', '#92400e']
         : element === 'WATER'
@@ -2797,48 +2797,57 @@ function attachCompressMotionRig(
   const tailMaxSpan = recipe.radius * (element === 'FIRE' ? 4.3 : element === 'AIR' ? 3.8 : 3.3);
 
   if (element === 'FIRE') {
-    // Tight bright yellow-orange inner comet wake + wide notched crimson-red outer flame plume + subtle red-orange bow collar
-    const innerTailGeo = buildJaggedFlameTailGeometry(recipe.radius * 0.76, recipe.radius * 2.85, 9);
-    const outerTailGeo = buildJaggedFlameTailGeometry(recipe.radius * 1.18, recipe.radius * 4.3, 7);
-    const collarGeo = new THREE.ConeGeometry(recipe.radius * 1.12, recipe.radius * 0.95, 10, 1, true);
-    collarGeo.rotateX(-Math.PI / 2);
-    collarGeo.translate(0, 0, recipe.radius * 0.04);
-    extraGeos.push(innerTailGeo, outerTailGeo, collarGeo);
+    // Water-style dual-shell comet wake + 2 spiraling flame slipstream ribbons + glowing bow collar
+    // using the exact pale-yellow core -> fiery red-orange -> vivid scarlet palette from the reference image
+    const wakeGeo = buildJaggedFlameTailGeometry(recipe.radius * 0.94, recipe.radius * 3.15, 8);
+    const ribGeoA = buildSlipstreamRibbonGeometry(recipe.radius * 1.08, recipe.radius * 3.35, 1.4, 0.22, 0);
+    const ribGeoB = buildSlipstreamRibbonGeometry(recipe.radius * 1.02, recipe.radius * 3.1, 1.4, 0.18, Math.PI);
+    const bowGeo = new THREE.ConeGeometry(recipe.radius * 1.2, recipe.radius * 0.92, 14, 1, true);
+    bowGeo.rotateX(-Math.PI / 2);
+    bowGeo.translate(0, 0, recipe.radius * 0.16);
+    extraGeos.push(wakeGeo, ribGeoA, ribGeoB, bowGeo);
 
-    const innerTailMat = createSpellShaderMaterial(
-      { ...preset, colorCore: '#fde047', colorMid: '#f97316', colorEdge: '#dc2626' },
+    const wakeMat = createSpellShaderMaterial(
+      { ...preset, colorCore: '#ffae00', colorMid: '#ff4d00', colorEdge: '#d91e00' },
+      noiseTex,
+      false,
+      true,
+    );
+    const ribMatA = createSpellShaderMaterial(
+      { ...preset, colorCore: '#ff9e00', colorMid: '#ff3b00', colorEdge: '#d91e00' },
+      noiseTex,
+      false,
+      true,
+    );
+    const ribMatB = createSpellShaderMaterial(
+      { ...preset, colorCore: '#fff59d', colorMid: '#ffb703', colorEdge: '#ff4d00' },
       noiseTex,
       true,
       true,
     );
-    const outerTailMat = createSpellShaderMaterial(
-      { ...preset, colorCore: '#f97316', colorMid: '#dc2626', colorEdge: '#7f1d1d' },
-      textures.getNoise('flames'),
-      false,
-      true,
-    );
-    outerTailMat.uniforms.uCelStep.value = 2.0;
-    const collarMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#ea580c'),
+    const bowMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#ff8a00'),
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.46,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
-    extraMats.push(innerTailMat, outerTailMat, collarMat);
-    shaderMatsOut.push(innerTailMat, outerTailMat);
-    coneCollarMats.push(collarMat);
+    extraMats.push(wakeMat, ribMatA, ribMatB, bowMat);
+    shaderMatsOut.push(wakeMat, ribMatA, ribMatB);
+    coneCollarMats.push(bowMat);
 
-    const innerMesh = new THREE.Mesh(innerTailGeo, innerTailMat);
-    innerMesh.renderOrder = 11;
-    const outerMesh = new THREE.Mesh(outerTailGeo, outerTailMat);
-    outerMesh.renderOrder = 12;
-    const collarMesh = new THREE.Mesh(collarGeo, collarMat);
-    collarMesh.renderOrder = 13;
-    motionGroup.add(innerMesh, outerMesh, collarMesh);
-    tailMeshes.push(innerMesh, outerMesh);
-    ribbonSpinners.push(outerMesh);
+    const wakeMesh = new THREE.Mesh(wakeGeo, wakeMat);
+    wakeMesh.renderOrder = 11;
+    const ribMeshA = new THREE.Mesh(ribGeoA, ribMatA);
+    ribMeshA.renderOrder = 13;
+    const ribMeshB = new THREE.Mesh(ribGeoB, ribMatB);
+    ribMeshB.renderOrder = 13;
+    const bowMesh = new THREE.Mesh(bowGeo, bowMat);
+    bowMesh.renderOrder = 13;
+    motionGroup.add(wakeMesh, ribMeshA, ribMeshB, bowMesh);
+    tailMeshes.push(wakeMesh, ribMeshA, ribMeshB);
+    ribbonSpinners.push(ribMeshA, ribMeshB);
   } else if (element === 'EARTH') {
     // Atmospheric re-entry fire-orange nose cone + billowing amber-sandstone dusty meteor wake
     const heatPreset = SPELL_ELEMENT_PRESETS.FIRE;
@@ -4136,8 +4145,8 @@ export function createDualShellSpellRig(
     };
   }
 
-  // ── REDESIGNED CEL-ANIME & FACETED FIREBALL COMET (FIRE + COMPRESS) ──
-  if (element === 'FIRE' && !isWall && form === 'compress') {
+  // Route FIRE + COMPRESS through the Water-style Dual-Shell Orb rig below so it shares the smooth orb + spiraling ribbons comet look
+  if (false && element === 'FIRE' && !isWall && form === 'compress') {
     bodyPivot.position.z = recipe.radius;
     const trueLength = recipe.radius * 2;
     // Larger forward-biased golden-yellow core so the yellow side clearly shines through the red outer flares
@@ -4277,11 +4286,11 @@ export function createDualShellSpellRig(
 
   const corePreset =
     element === 'FIRE'
-      ? { ...preset, colorCore: '#fef08a', colorMid: '#facc15', colorEdge: '#ea580c' }
+      ? { ...preset, colorCore: '#fff59d', colorMid: '#ffae00', colorEdge: '#ff4d00' }
       : preset;
   const auraPreset =
     element === 'FIRE'
-      ? { ...preset, colorCore: '#f97316', colorMid: '#dc2626', colorEdge: '#7f1d1d' }
+      ? { ...preset, colorCore: '#ffae00', colorMid: '#ff4d00', colorEdge: '#d91e00' }
       : preset;
   const coreMat = createSpellShaderMaterial(corePreset, noiseTex, true, isOpenRibbon);
   const auraMat = createSpellShaderMaterial(auraPreset, noiseTex, false, isOpenRibbon);
@@ -4324,13 +4333,12 @@ export function createDualShellSpellRig(
     const finMat =
       element === 'FIRE'
         ? createSpellShaderMaterial(
-            { ...preset, colorCore: '#f97316', colorMid: '#dc2626', colorEdge: '#7f1d1d' },
+            { ...preset, colorCore: '#ffae00', colorMid: '#ff4d00', colorEdge: '#d91e00' },
             noiseTex,
             false,
             true,
           )
         : createSpellShaderMaterial(preset, noiseTex, true, true);
-    if (element === 'FIRE') finMat.uniforms.uCelStep.value = 2.0;
     extraMats.push(finMat);
 
     for (let i = 0; i < 3; i++) {
@@ -4363,17 +4371,16 @@ export function createDualShellSpellRig(
 
   if (isWhirlBeam) {
     // Twin counter-offset helical energy ribbons coiling around the entire Whirl beam shaft
-    // (for Fire Whirl, outer ribbon is rich crimson-red while inner ribbon is bright golden-yellow, matching Earth Whirl's inside/outside split)
+    // (for Fire Whirl, use the classic smooth dual-shell flow closer to the original default model with the reference image palette)
     const helixPreset =
       element === 'FIRE'
-        ? { ...preset, colorCore: '#f97316', colorMid: '#dc2626', colorEdge: '#7f1d1d', glow: 1.04 }
+        ? { ...preset, colorCore: '#ffae00', colorMid: '#ff4d00', colorEdge: '#d91e00', glow: 1.06 }
         : preset;
     const helixMat = createSpellShaderMaterial(helixPreset, noiseTex, false, true);
-    if (element === 'FIRE') helixMat.uniforms.uCelStep.value = 2.0;
     const lightFireHelixMat =
       element === 'FIRE'
         ? createSpellShaderMaterial(
-            { ...preset, colorCore: '#fef08a', colorMid: '#facc15', colorEdge: '#ea580c', glow: 1.06 },
+            { ...preset, colorCore: '#fff59d', colorMid: '#ffb703', colorEdge: '#ff4d00', glow: 1.08 },
             noiseTex,
             true,
             true,
@@ -4382,14 +4389,14 @@ export function createDualShellSpellRig(
     extraMats.push(helixMat);
     if (lightFireHelixMat) extraMats.push(lightFireHelixMat);
     const helixGeoA = buildBeamHelixRibbonGeometry(
-      recipe.radius * (element === 'FIRE' ? 1.32 : 1.28),
+      recipe.radius * 1.28,
       recipe.length,
       3.2,
       0.22,
       0,
     );
     const helixGeoB = buildBeamHelixRibbonGeometry(
-      recipe.radius * (element === 'FIRE' ? 1.06 : 1.18),
+      recipe.radius * 1.16,
       recipe.length,
       3.2,
       0.19,
@@ -4513,8 +4520,12 @@ export function createDualShellSpellRig(
     ...(extraMats.filter((m): m is THREE.ShaderMaterial => m instanceof THREE.ShaderMaterial)),
   ];
 
-  // Add Compress directional motion tails for Water & Air orbs
-  if (recipe.archetype === 'orb' && !isWall && (element === 'WATER' || element === 'AIR')) {
+  // Add Compress directional motion tails for Fire, Water & Air orbs (Fire now shares Water's orb + spiraling ribbons comet rig)
+  if (
+    recipe.archetype === 'orb' &&
+    !isWall &&
+    (element === 'FIRE' || element === 'WATER' || element === 'AIR')
+  ) {
     const orbMotionUpdater = attachCompressMotionRig(
       group,
       element,
@@ -4534,9 +4545,9 @@ export function createDualShellSpellRig(
     };
   }
 
-  // Upgrade remaining non-vortex FIRE spell forms (base bolt, dash crescent, condense lance, walls)
-  // while keeping Fire whirl vortex on the clean classic dual-shell flowing shader texture with redesigned colors
-  if (element === 'FIRE' && form !== 'whirl') {
+  // Upgrade remaining non-vortex, non-compress FIRE spell forms (base bolt, dash crescent, condense lance, walls)
+  // while Fire whirl stays close to the default dual-shell vortex and Fire compress matches the Water orb comet rig
+  if (element === 'FIRE' && form !== 'whirl' && (form !== 'compress' || isWall)) {
     const tongueRad = recipe.radius * (isWall ? 1.08 : 0.96);
     const tongueLen = isWall ? recipe.length * 0.95 : recipe.length * 0.65;
     const tongueGeo = buildSweptFlameTonguesGeometry(
@@ -4550,12 +4561,11 @@ export function createDualShellSpellRig(
     tongueGeo.rotateZ(Math.PI);
     tongueGeo.translate(0, 0, isWall ? recipe.length * 0.48 : recipe.length * 0.56);
     const tongueMat = createSpellShaderMaterial(
-      { ...preset, colorCore: '#f97316', colorMid: '#dc2626', colorEdge: '#7f1d1d' },
+      { ...preset, colorCore: '#ffae00', colorMid: '#ff4d00', colorEdge: '#d91e00' },
       noiseTex,
       false,
       true,
     );
-    tongueMat.uniforms.uCelStep.value = 2.0;
     const tongueMesh = new THREE.Mesh(tongueGeo, tongueMat);
     tongueMesh.renderOrder = 13;
     bodyPivot.add(tongueMesh);
@@ -4579,7 +4589,7 @@ export function createDualShellSpellRig(
       const emberInstanced = new THREE.InstancedMesh(emberGeo, emberMat, emberCount);
       emberInstanced.frustumCulled = false;
       emberInstanced.renderOrder = 14;
-      const emberColors = ['#fde047', '#f97316', '#dc2626', '#991b1b'];
+      const emberColors = ['#fff59d', '#ffb703', '#ff4d00', '#d91e00'];
       const tmpECol = new THREE.Color();
       for (let i = 0; i < emberCount; i++) {
         tmpECol.set(emberColors[i % emberColors.length]);
@@ -4678,7 +4688,7 @@ export function updateSpellRigUniforms(
       : rig.isSolidRockForm
         ? '#f59e0b'
         : rig.preset.noise === 'flames'
-          ? '#dc2626'
+          ? '#ff3b00'
           : rig.preset.colorCore,
   );
   rig.accentMat.opacity = Math.max(

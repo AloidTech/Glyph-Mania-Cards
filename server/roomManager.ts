@@ -68,7 +68,7 @@ const HEARTBEAT_TIMEOUT_MS = 10_000;
 const ROOM_IDLE_TTL_MS = 30 * 60_000;
 const DRAFT_THROTTLE_MS = 550;
 const MAX_ACTIVE_ROOMS = 200;
-const PREVIEW_INTRO_MS = 2_600;
+const PREVIEW_INTRO_MS = 950;
 const PREVIEW_HOLD_SEC = 2;
 const PREVIEW_LOCK_MS = PREVIEW_INTRO_MS + PREVIEW_HOLD_SEC * 1_000;
 // Auto-skip preview after 6 seconds (2s lock + 4s open window) regardless of caster input
@@ -2046,7 +2046,7 @@ export class MultiplayerRoomManager {
           seat: mySeat,
           phase: 'counter-draw',
           seq: match.eventSeq,
-          safetyDeadline: Date.now() + 8_000,
+          safetyDeadline: Date.now() + 25_000,
         };
         match.privateDraftStrokes = [];
         match.privateDraftMode = 'PROJECTILE';
@@ -2076,7 +2076,7 @@ export class MultiplayerRoomManager {
       seat: 0,
       phase: 'draw',
       seq: match.eventSeq,
-      safetyDeadline: Date.now() + 8_000,
+      safetyDeadline: Date.now() + 25_000,
     };
     this.broadcastMatchState(room, match);
   }
@@ -2086,7 +2086,7 @@ export class MultiplayerRoomManager {
     const preview = match.activePreview;
     match.activePreview = null;
     if (match.phaseReadyGate) {
-      match.phaseReadyGate.safetyDeadline = now + 20_000;
+      match.phaseReadyGate.safetyDeadline = now + 25_000;
     }
     for (const p of this.getMatchParticipants(room, match)) {
       if (!p.member.socket) continue;
@@ -2173,7 +2173,7 @@ export class MultiplayerRoomManager {
       seat: nextActive,
       phase: 'draw',
       seq: match.eventSeq,
-      safetyDeadline: Date.now() + 10_000,
+      safetyDeadline: Date.now() + 25_000,
     };
     match.privateDraftStrokes = [];
     match.privateDraftMode = 'PROJECTILE';
@@ -3240,6 +3240,16 @@ export class MultiplayerRoomManager {
         if (match.phaseReadyGate) {
           if (now < match.phaseReadyGate.safetyDeadline) continue;
           match.phaseReadyGate = null;
+          for (const p of this.getMatchParticipants(room, match)) {
+            if (!p.member.socket) continue;
+            this.send(p.member.socket, {
+              type: 'room:timer-sync',
+              phase: match.phase,
+              timerRemainingMs: match.timerRemainingMs,
+              timerTotalMs: match.timerTotalMs,
+              timerPaused: false,
+            });
+          }
         }
         if (now < match.playbackHoldUntil) continue;
 

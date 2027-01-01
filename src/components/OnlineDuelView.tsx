@@ -390,6 +390,10 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     match.fighters[1].standingWall?.contender ?? null,
   ]);
   const wasShowingArenaRef = useRef(false);
+  const arenaPlaybackActiveRef = useRef(false);
+  arenaPlaybackActiveRef.current = arenaPlaybackActive;
+  const lastArenaExitAtRef = useRef(0);
+  const prevShowArenaForReadyRef = useRef(false);
 
   const clearPlaybackTimers = useCallback(() => {
     for (const t of playbackTimersRef.current) window.clearTimeout(t);
@@ -433,6 +437,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       setCasterBreakEvent(null);
       setActiveFlipEvent(null);
       setArenaPlaybackActive(false);
+      arenaPlaybackActiveRef.current = false;
       setArenaPerspectiveSeat(null);
       setArenaFocusPlayer(null);
       setReactionControlsReady(false);
@@ -531,6 +536,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
       setArenaFocusPlayer(null);
       setActiveFlipEvent(null);
       setReactionControlsReady(false);
+      arenaPlaybackActiveRef.current = true;
       setArenaPlaybackActive(true);
 
       const schedule = (fn: () => void, ms: number) => {
@@ -588,6 +594,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               ? 'both'
               : (cur.roundConcluded?.nextPlayerSeat ?? null),
         );
+        arenaPlaybackActiveRef.current = false;
         setArenaPlaybackActive(false);
       };
 
@@ -652,11 +659,14 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         }, element === 'WATER' ? 1050 : 1200);
       };
 
-      // Wait for the 2-panel Arena pan (820ms transition) to land cleanly before starting shatter/clash/launch timers
+      // Wait for the 2-panel Arena pan (820ms transition in src/index.css) to land cleanly + double-rAF paint
+      // so frame hitches during CardPlayScene unmount never clip the beginning of shatter/clash/spawning.
       const startAfterPan = (fn: () => void) => {
         schedule(() => {
-          window.requestAnimationFrame(() => fn());
-        }, 740);
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => fn());
+          });
+        }, 880);
       };
 
       // Misfire / Shattered card (no preview banner) — wait for pan so lag never skips the shatter feedback!
@@ -861,6 +871,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               setCastingPlayer(null);
               setFrozenFighters(null);
               setReactionControlsReady(true);
+              arenaPlaybackActiveRef.current = false;
               setArenaPlaybackActive(false);
             }, 2260);
           });
@@ -891,6 +902,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               setActionVisual((prev) => (prev ? { ...prev, phase: 'hover' } : null));
               setFrozenFighters(null);
               setReactionControlsReady(true);
+              arenaPlaybackActiveRef.current = false;
               setArenaPlaybackActive(false);
             }, ARENA_LAUNCH_MS + 40);
           }, 2260);
@@ -1057,6 +1069,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     setActiveFlipEvent(null);
     setReactionControlsReady(false);
     setReactionSubmitting(false);
+    arenaPlaybackActiveRef.current = true;
     setArenaPlaybackActive(true);
     const ev = latestDirectHit;
 
@@ -1606,18 +1619,40 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     }
   }, [match.phase, match.timerRemainingMs, reactionControlsReady, snapshot.settings.reactionWindowSec]);
 
-  // If a player reconnects straight into reaction-window (no active flip/preview), open controls right away
+  // If a player reconnects straight into reaction-window (no active flip/preview/release playback), open controls safely.
+  // Defer briefly and check arenaPlaybackActiveRef so a same-render match:preview-released flush never overwrites
+  // runArenaSequenceForCast's spawning/launch intro and starts the reaction timer early.
   useEffect(() => {
+    const hasUnhandledRelease = Boolean(
+      latestPreviewRelease && latestPreviewRelease.seq > handledReleaseSeqRef.current,
+    );
     if (
-      isReactionWindow &&
-      !effectiveFlipEvent &&
-      !isCardPlayHolding &&
-      !arenaPlaybackActive &&
-      !reactionControlsReady
+      !isReactionWindow ||
+      effectiveFlipEvent ||
+      isCardPlayHolding ||
+      arenaPlaybackActive ||
+      reactionControlsReady ||
+      hasUnhandledRelease
     ) {
-      setReactionControlsReady(true);
+      return;
     }
-  }, [isReactionWindow, effectiveFlipEvent, isCardPlayHolding, arenaPlaybackActive, reactionControlsReady]);
+    const timer = window.setTimeout(() => {
+      if (
+        !arenaPlaybackActiveRef.current &&
+        !(latestPreviewRelease && latestPreviewRelease.seq > handledReleaseSeqRef.current)
+      ) {
+        setReactionControlsReady(true);
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [
+    isReactionWindow,
+    effectiveFlipEvent,
+    isCardPlayHolding,
+    arenaPlaybackActive,
+    reactionControlsReady,
+    latestPreviewRelease,
+  ]);
 
   const defenceState: ArenaDefenceState = useMemo(() => {
     const inc = match.pendingIncoming?.contender;
@@ -1721,7 +1756,14 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     wasShowingArenaRef.current = showArenaScene;
   }, [arenaFighters, match.fighters, match.phase, showArenaScene]);
 
-  // Signal server `match:phase-ready` ONLY AFTER the active player's interactive UI is painted on screen!
+  // Track exact moment we exit Arena back to the Drafting Table so draw/counter-draw phase-ready
+  // waits for the 820ms .scene-pan transition to finish before starting the player's draw timer.
+  if (prevShowArenaForReadyRef.current && !showArenaScene) {
+    lastArenaExitAtRef.current = performance.now();
+  }
+  prevShowArenaForReadyRef.current = showArenaScene;
+
+  // Signal server `match:phase-ready` ONLY AFTER the active player's interactive UI is fully slid in & painted!
   useEffect(() => {
     if (snapshot.status !== 'in-match') return;
 
@@ -1747,20 +1789,31 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     const key = `${match.phase}:${match.eventSeq}:${match.turnNumber}`;
     if (lastReadySentKeyRef.current === key) return;
 
+    const waitMs = readyForDrawing
+      ? Math.max(0, 860 - (performance.now() - lastArenaExitAtRef.current))
+      : 0;
+
+    let raf1 = 0;
     let raf2 = 0;
-    const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        lastReadySentKeyRef.current = key;
-        socket.send({
-          type: 'match:phase-ready',
-          phase: match.phase,
-          seq: match.eventSeq,
+    const sendReady = () => {
+      raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          lastReadySentKeyRef.current = key;
+          socket.send({
+            type: 'match:phase-ready',
+            phase: match.phase,
+            seq: match.eventSeq,
+          });
         });
       });
-    });
+    };
+
+    const delayTimer = waitMs > 0 ? window.setTimeout(sendReady, waitMs) : 0;
+    if (waitMs === 0) sendReady();
 
     return () => {
-      window.cancelAnimationFrame(raf1);
+      if (delayTimer) window.clearTimeout(delayTimer);
+      if (raf1) window.cancelAnimationFrame(raf1);
       if (raf2) window.cancelAnimationFrame(raf2);
     };
   }, [
@@ -2432,6 +2485,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
                 if (reactionSubmitting) return;
                 setReactionSubmitting(true);
                 clearPlaybackTimers();
+                arenaPlaybackActiveRef.current = false;
                 setArenaPlaybackActive(false);
                 setReactionControlsReady(false);
                 setActionVisual(null);
