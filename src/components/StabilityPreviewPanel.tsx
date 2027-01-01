@@ -10,7 +10,6 @@ import {
   getTimeBracketStunMultiplier,
 } from '../engine/sigilRegistry';
 import type { ResolvedGlyph } from '../engine/types';
-import { ExpandableText } from './ExpandableText';
 
 interface StabilityPreviewPanelProps {
   activePlayer?: 0 | 1;
@@ -195,135 +194,148 @@ const StabilityPreviewPanelInner: React.FC<StabilityPreviewPanelProps> = ({
           <span className="text-[15px] mland:text-[12px] text-[#5a422d]">{EMISSION_LABELS[glyph.emissionPattern]}</span>
         </div>
 
-        {preview ? (
-          <div className="space-y-1.5 mland:space-y-1 text-[17px] mland:text-[13px]">
-            <div
-              className={`flex items-start justify-between border-2 px-2.5 py-1.5 mland:px-2 mland:py-1 gap-2 ${
-                isP1
-                  ? 'bg-[#fbf4e4] border-[#991b1b]'
-                  : 'bg-[#fbf4e4] border-[#1e3a8a]'
-              }`}
-            >
-              <div className="min-w-0 flex-1">
-                <ExpandableText
-                  text={preview.blueprintSummary.spellName}
-                  className="font-px text-[8.5px] mland:text-[7px] text-[#1f150d] leading-snug"
-                />
-              </div>
-              {preview.blueprintSummary.isWall ? (
-                <span
-                  className={`font-px text-[8.5px] mland:text-[7px] tabular-nums whitespace-nowrap shrink-0 ${
-                    isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
-                  }`}
-                >
-                  +{preview.blueprintSummary.wallStrength} WALL
-                </span>
-              ) : (
-                <span className="font-px text-[8.5px] mland:text-[7px] text-[#b91c1c] tabular-nums whitespace-nowrap shrink-0">
-                  {preview.blueprintSummary.totalExpectedHitDamage} DMG
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5 mland:gap-1 text-[15px] mland:text-[12px]">
+        <div className="h-[158px] mland:h-[122px] flex flex-col justify-between overflow-hidden">
+          {preview ? (
+            <div className="flex flex-col gap-1.5 mland:gap-1 h-full text-[17px] mland:text-[13px]">
               <div
-                className={`border p-1.5 ${
+                className={`h-[34px] mland:h-[26px] shrink-0 flex items-center justify-between border-2 px-2.5 mland:px-2 gap-2 overflow-hidden ${
                   isP1
-                    ? 'border-[#c89f93] bg-[#faf3e2]'
-                    : 'border-[#9fb2d1] bg-[#faf3e2]'
+                    ? 'bg-[#fbf4e4] border-[#991b1b]'
+                    : 'bg-[#fbf4e4] border-[#1e3a8a]'
                 }`}
               >
                 <div
-                  className={`font-px text-[7px] ${
-                    isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
-                  }`}
+                  title={preview.blueprintSummary.spellName}
+                  className="min-w-0 flex-1 font-px text-[8.5px] mland:text-[7px] text-[#1f150d] leading-none truncate"
                 >
-                  Stage 1 (Top)
+                  {preview.blueprintSummary.spellName}
                 </div>
-                <div className="text-[#1f150d] font-bold">
-                  {glyph.forms.first ? FORM_SPECS[glyph.forms.first].displayLabel : 'Bolt (Default)'}
-                </div>
-                <div className="text-[#5a422d] leading-tight">
-                  {glyph.forms.first
+                {preview.blueprintSummary.isWall ? (
+                  <span
+                    className={`font-px text-[8.5px] mland:text-[7px] tabular-nums whitespace-nowrap shrink-0 ${
+                      isP1 ? 'text-[#991b1b]' : 'text-[#1e3a8a]'
+                    }`}
+                  >
+                    +{preview.blueprintSummary.wallStrength} WALL
+                  </span>
+                ) : (
+                  <span className="font-px text-[8.5px] mland:text-[7px] text-[#b91c1c] tabular-nums whitespace-nowrap shrink-0">
+                    {preview.blueprintSummary.totalExpectedHitDamage} DMG
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 mland:gap-1 shrink-0">
+                {(() => {
+                  const s1Title = glyph.forms.first
+                    ? FORM_SPECS[glyph.forms.first].displayLabel
+                    : 'Bolt (Default)';
+                  const s1Summary = glyph.forms.first
                     ? FORM_SPECS[glyph.forms.first].stage1Summary
-                    : BASE_FORM_SPEC.stage1Summary}
-                </div>
-              </div>
-
-              <div
-                className={`border p-1.5 ${
-                  isP1
-                    ? 'border-[#c89f93] bg-[#faf3e2]'
-                    : 'border-[#9fb2d1] bg-[#faf3e2]'
-                }`}
-              >
-                <div
-                  className={`font-px text-[7px] ${
-                    isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
-                  }`}
-                >
-                  Stage 2 (Bottom)
-                </div>
-                <div className="text-[#1f150d] font-bold">
-                  {glyph.forms.last ? FORM_SPECS[glyph.forms.last].displayLabel : 'None'}
-                </div>
-                <div className="text-[#5a422d] leading-tight">
-                  {glyph.forms.last
+                    : BASE_FORM_SPEC.stage1Summary;
+                  const s2Title = glyph.forms.last
+                    ? FORM_SPECS[glyph.forms.last].displayLabel
+                    : 'None';
+                  const s2Summary = glyph.forms.last
                     ? FORM_SPECS[glyph.forms.last].stage2Summary
-                    : 'Add SW+SE pair for 2nd stage'}
-                </div>
-              </div>
-            </div>
+                    : 'Add SW+SE pair for 2nd stage';
+                  const boxCls = `h-[88px] mland:h-[68px] flex flex-col justify-start gap-0.5 overflow-hidden border p-1.5 mland:p-1 ${
+                    isP1
+                      ? 'border-[#c89f93] bg-[#faf3e2]'
+                      : 'border-[#9fb2d1] bg-[#faf3e2]'
+                  }`;
+                  const labelCls = `font-px text-[7px] mland:text-[6px] shrink-0 whitespace-nowrap truncate ${
+                    isP1 ? 'text-[#7f1d1d]' : 'text-[#1e3a8a]'
+                  }`;
+                  return (
+                    <>
+                      <div className={boxCls} title={`${s1Title}: ${s1Summary}`}>
+                        <div className={labelCls}>Stage 1 (Top)</div>
+                        <div className="text-[#1f150d] font-bold text-[14px] mland:text-[11px] leading-tight shrink-0 truncate">
+                          {s1Title}
+                        </div>
+                        <div className="text-[#5a422d] text-[13px] mland:text-[10.5px] leading-tight line-clamp-2 min-h-0 flex-1 overflow-hidden">
+                          {s1Summary}
+                        </div>
+                      </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[15px] text-[#5a422d] tabular-nums">
-              {preview.blueprintSummary.isWall ? (
-                <>
-                  <span>Role: Vertical Defensive Wall (0 DMG to opponent)</span>
-                  <span>Shield: +{preview.blueprintSummary.wallStrength}</span>
-                </>
-              ) : (
-                <>
-                  <span>
-                    Status:{' '}
-                    {preview.blueprintSummary.stage1.statusPayloads
+                      <div className={boxCls} title={`${s2Title}: ${s2Summary}`}>
+                        <div className={labelCls}>Stage 2 (Bottom)</div>
+                        <div className="text-[#1f150d] font-bold text-[14px] mland:text-[11px] leading-tight shrink-0 truncate">
+                          {s2Title}
+                        </div>
+                        <div className="text-[#5a422d] text-[13px] mland:text-[10.5px] leading-tight line-clamp-2 min-h-0 flex-1 overflow-hidden">
+                          {s2Summary}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+
+              <div className="h-[24px] mland:h-[18px] shrink-0 flex flex-nowrap items-center justify-between gap-2 text-[14px] mland:text-[11px] text-[#5a422d] tabular-nums overflow-hidden">
+                {preview.blueprintSummary.isWall ? (
+                  <>
+                    <span
+                      className="min-w-0 flex-1 truncate"
+                      title="Role: Vertical Defensive Wall (0 DMG to opponent)"
+                    >
+                      Role: Vertical Defensive Wall (0 DMG)
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap">
+                      Shield: +{preview.blueprintSummary.wallStrength}
+                    </span>
+                  </>
+                ) : (
+                  (() => {
+                    const statusText = preview.blueprintSummary.stage1.statusPayloads
                       .map(
                         (s) =>
                           `${s.label} (${s.tickDamage}/tick · ${(s.durationTicks / 10).toFixed(1)}s)`,
                       )
-                      .join(', ')}
-                    {glyph.element &&
-                      (() => {
-                        const dur =
+                      .join(', ');
+                    const stunSec = glyph.element
+                      ? computeElementStunPenaltySec(
+                          glyph.element,
                           preview.blueprintSummary.stage1.statusPayloads[0]?.durationTicks ??
-                          preview.blueprintSummary.stage1.lifetimeTicks ??
-                          24;
-                        const stunSec = computeElementStunPenaltySec(glyph.element, dur, {
-                          castTimeSec,
-                        });
-                        if (stunSec <= 0) return null;
-                        const mult = getTimeBracketStunMultiplier(castTimeSec);
-                        return (
-                          <strong className="text-[#b91c1c] ml-1.5">
-                            · Stun -{formatSecondsShort(stunSec)} (×{mult})
-                          </strong>
-                        );
-                      })()}
-                  </span>
-                  <span>
-                    Pierce:{' '}
-                    {preview.blueprintSummary.stage1.shape.penetrationCount === Infinity
-                      ? '∞'
-                      : preview.blueprintSummary.stage1.shape.penetrationCount}
-                  </span>
-                </>
-              )}
+                            preview.blueprintSummary.stage1.lifetimeTicks ??
+                            24,
+                          { castTimeSec },
+                        )
+                      : 0;
+                    const mult = getTimeBracketStunMultiplier(castTimeSec);
+                    const fullStatusTitle =
+                      stunSec > 0
+                        ? `Status: ${statusText} · Stun -${formatSecondsShort(stunSec)} (×${mult})`
+                        : `Status: ${statusText}`;
+                    return (
+                      <>
+                        <span className="min-w-0 flex-1 truncate" title={fullStatusTitle}>
+                          Status: {statusText}
+                          {stunSec > 0 && (
+                            <strong className="text-[#b91c1c] ml-1.5">
+                              · Stun -{formatSecondsShort(stunSec)} (×{mult})
+                            </strong>
+                          )}
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap">
+                          Pierce:{' '}
+                          {preview.blueprintSummary.stage1.shape.penetrationCount === Infinity
+                            ? '∞'
+                            : preview.blueprintSummary.stage1.shape.penetrationCount}
+                        </span>
+                      </>
+                    );
+                  })()
+                )}
+              </div>
             </div>
-          </div>
-        ) : (
-          <div className="text-[16px] text-[#8a4f0a] border border-dashed border-[#b45309] bg-[#fdf4dd] px-2.5 py-1.5">
-            Resolve blocking issues in Fix Guide to assemble a solid phenomenon.
-          </div>
-        )}
+          ) : (
+            <div className="h-full flex items-center justify-center text-center text-[15px] mland:text-[12px] text-[#8a4f0a] border border-dashed border-[#b45309] bg-[#fdf4dd] px-3">
+              Resolve blocking issues in Fix Guide to assemble a solid phenomenon.
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );
