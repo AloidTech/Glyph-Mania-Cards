@@ -24,6 +24,7 @@ interface WaitingLobbyScreenProps {
   snapshot: RoomSnapshot;
   connectionState: ConnectionState;
   noticeMessage: string | null;
+  rulesErrorMessage?: string | null;
   onClearNotice?: () => void;
   onUpdateSettings: (patch: Partial<LobbySettings>) => void;
   onToggleReady: (ready: boolean) => void;
@@ -38,6 +39,7 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
   snapshot,
   connectionState,
   noticeMessage,
+  rulesErrorMessage,
   onClearNotice,
   onUpdateSettings,
   onToggleReady,
@@ -822,6 +824,12 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
                   ? 'Connection interrupted — settings are temporarily locked.'
                   : 'Settings are locked — only the room host can change match rules.'}
               </span>
+            </div>
+          )}
+
+          {rulesErrorMessage && (
+            <div className="border-2 border-[#7f1d1d] bg-[#fee2e2] px-3 py-1.5 text-[15px] text-[#7f1d1d]">
+              {rulesErrorMessage}
             </div>
           )}
 

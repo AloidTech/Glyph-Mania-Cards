@@ -20,6 +20,9 @@ const COMMON_HEADERS: Record<string, string> = {
   'X-Requested-With': 'GlyphMania',
 };
 
+let memorySessionToken: string | null = null;
+let memoryLastRoomCode: string | null = null;
+
 function readStorage(key: string): string | null {
   try {
     const localVal = window.localStorage.getItem(key);
@@ -64,29 +67,33 @@ function removeStorage(key: string): void {
 }
 
 function loadStoredSessionToken(): string | null {
-  return readStorage(SESSION_TOKEN_STORAGE_KEY);
+  return memorySessionToken || readStorage(SESSION_TOKEN_STORAGE_KEY);
 }
 
 function saveStoredSessionToken(token: string): void {
+  memorySessionToken = token;
   writeStorage(SESSION_TOKEN_STORAGE_KEY, token);
 }
 
 function saveLastRoomCode(code: string): void {
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   if (clean.length === 6) {
+    memoryLastRoomCode = clean;
     writeStorage(LAST_ROOM_CODE_STORAGE_KEY, clean);
   }
 }
 
 export function getSavedReconnectRoomCode(): string | null {
   if (!loadStoredSessionToken()) return null;
-  const code = readStorage(LAST_ROOM_CODE_STORAGE_KEY);
+  const code = memoryLastRoomCode || readStorage(LAST_ROOM_CODE_STORAGE_KEY);
   if (!code) return null;
   const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   return clean.length === 6 ? clean : null;
 }
 
 export function clearSavedSession(): void {
+  memorySessionToken = null;
+  memoryLastRoomCode = null;
   removeStorage(SESSION_TOKEN_STORAGE_KEY);
   removeStorage(LAST_ROOM_CODE_STORAGE_KEY);
 }
@@ -220,9 +227,15 @@ export async function updateOnlineRoomSettingsHttp(
     headers: buildHeaders(true),
     body: JSON.stringify({ settings }),
   });
-  const data = (await res.json()) as { snapshot?: RoomSnapshot; error?: string };
+  const rawText = await res.text();
+  let data: { snapshot?: RoomSnapshot; error?: string } = {};
+  try {
+    data = JSON.parse(rawText) as { snapshot?: RoomSnapshot; error?: string };
+  } catch {
+    // Non-JSON error response (e.g., proxy 404/502 HTML)
+  }
   if (!res.ok || !data.snapshot) {
-    throw new Error(data.error || 'Could not update room rules.');
+    throw new Error(data.error || `Could not update room rules (HTTP ${res.status}).`);
   }
   return data.snapshot;
 }

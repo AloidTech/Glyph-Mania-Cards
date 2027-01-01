@@ -809,6 +809,7 @@ export default function App() {
     }
   }, []);
 
+  const [rulesSyncError, setRulesSyncError] = useState<string | null>(null);
   const pendingSettingsPatchRef = useRef<Partial<LobbySettings> | null>(null);
   const lastAuthoritativeSettingsRef = useRef<LobbySettings | null>(null);
   const settingsFallbackTimerRef = useRef<number | null>(null);
@@ -836,6 +837,7 @@ export default function App() {
           );
           if (allConfirmed) {
             clearPendingSettingsSync();
+            setRulesSyncError(null);
           } else {
             nextSnap = {
               ...snap,
@@ -864,6 +866,7 @@ export default function App() {
   const handleUpdateOnlineSettings = useCallback(
     (patch: Partial<LobbySettings>) => {
       retroAudio.playToggle();
+      setRulesSyncError(null);
       const merged: Partial<LobbySettings> = {
         ...(pendingSettingsPatchRef.current ?? {}),
         ...patch,
@@ -905,6 +908,7 @@ export default function App() {
             .then((authSnap) => {
               if (settingsMutationSeqRef.current === seq) {
                 clearPendingSettingsSync();
+                setRulesSyncError(null);
               }
               applyRoomSnapshot(authSnap);
             })
@@ -916,13 +920,14 @@ export default function App() {
                     ? { ...prev, settings: lastAuthoritativeSettingsRef.current }
                     : prev,
                 );
-                setOnlineNotice(
-                  err instanceof Error ? err.message : 'Could not update room rules.',
-                );
+                const msg =
+                  err instanceof Error ? err.message : 'Could not update room rules.';
+                setRulesSyncError(msg);
+                setOnlineNotice(msg);
               }
             });
         },
-        sentOverWs ? 650 : 0,
+        sentOverWs ? 1400 : 0,
       );
     },
     [applyRoomSnapshot, clearPendingSettingsSync],
@@ -1190,6 +1195,7 @@ export default function App() {
 
   const handleLeaveOnlineRoom = useCallback(() => {
     clearPendingSettingsSync();
+    setRulesSyncError(null);
     mpSocketRef.current?.send({ type: 'lobby:leave' });
     mpSocketRef.current?.disconnect();
     void leaveOnlineSessionHttp();
@@ -4849,6 +4855,7 @@ export default function App() {
           snapshot={roomSnapshot}
           connectionState={connectionState}
           noticeMessage={onlineNotice}
+          rulesErrorMessage={rulesSyncError}
           onClearNotice={() => setOnlineNotice(null)}
           onUpdateSettings={handleUpdateOnlineSettings}
           onToggleReady={(ready) => mpSocketRef.current?.send({ type: 'lobby:set-ready', ready })}
