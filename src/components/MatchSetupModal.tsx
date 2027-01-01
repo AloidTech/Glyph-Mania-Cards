@@ -25,7 +25,7 @@ export interface MatchSettings {
 
 export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
   castTimeSec: 30,
-  counterTimeSec: 15,
+  counterTimeSec: 30,
   startingHp: 150,
   defendWindowSec: 5,
   stampMode: 'stamp',
@@ -35,7 +35,7 @@ export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
 };
 
 const CAST_TIME_OPTIONS = [15, 20, 30, 45, 60];
-const COUNTER_TIME_OPTIONS = [6, 8, 10, 12, 15, 20];
+const COUNTER_TIME_OPTIONS = [15, 20, 30, 45];
 const HP_OPTIONS = [60, 100, 150];
 const DEFEND_OPTIONS = [5, 6, 7, 8, 9, 10];
 const STAMP_MODE_OPTIONS: Array<{ value: StampAssistMode; label: string; sub: string }> = [

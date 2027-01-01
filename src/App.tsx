@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ARENA_LAUNCH_MS, ARENA_RESUME_MS } from './engine/arenaRunway';
+import {
+  ARENA_LAUNCH_MS,
+  ARENA_RESUME_MS,
+  ARENA_SLOWMO_START_U,
+  evalSlowMoFlightU,
+} from './engine/arenaRunway';
 import {
   ArenaScene,
   type ArenaActionVisual,
@@ -167,6 +172,7 @@ interface CounterContext {
   defenderIdx: 0 | 1;
   incomingContender: ClashContender;
   incomingAssembly: AssemblyResult;
+  incomingPausedU?: number;
 }
 
 interface StrokeHistoryState {
@@ -337,6 +343,7 @@ export default function App() {
   const [counterContext, setCounterContext] = useState<CounterContext | null>(null);
   const counterContextRef = useRef<CounterContext | null>(null);
   counterContextRef.current = counterContext;
+  const lastReactionPausedURef = useRef<number>(ARENA_SLOWMO_START_U);
 
   const [activeIssueId, setActiveIssueId] = useState<string | null>(null);
   const [focusUserTabSeq, setFocusUserTabSeq] = useState(0);
@@ -1351,7 +1358,7 @@ export default function App() {
       kind: WizardReactionKind,
       intensity: 'normal' | 'boosted' = 'normal',
       clearAfterMs?: number,
-      meta?: { form?: FormKey | 'base'; element?: ElementId },
+      meta?: { form?: FormKey | 'base'; element?: ElementId; skipWipeout?: boolean },
     ) => {
       if (reactionTimersRef.current[target] !== null) {
         window.clearTimeout(reactionTimersRef.current[target]!);
@@ -1365,6 +1372,7 @@ export default function App() {
           seq: prev[target].seq + 1,
           form: meta?.form,
           element: meta?.element,
+          skipWipeout: meta?.skipWipeout,
         };
         return next;
       });
@@ -1390,15 +1398,23 @@ export default function App() {
       stunSec: number,
       boosted: boolean,
       form: FormKey | 'base' = 'base',
+      options?: { skipWipeout?: boolean },
     ) => {
       const intensity: 'normal' | 'boosted' = boosted ? 'boosted' : 'normal';
-      const meta = { form, element };
+      const meta = { form, element, skipWipeout: options?.skipWipeout };
       if (element === 'AIR') {
-        setWizardReaction(target, 'wind-pushback', intensity, boosted ? 1120 : 960, meta);
-        await sleep(boosted ? 1140 : 960);
+        setWizardReaction(target, 'wind-pushback', intensity, boosted ? 1160 : 1080, meta);
+        await sleep(boosted ? 1160 : 1080);
         return;
       }
-      if (element === 'EARTH' || element === 'LIGHTNING' || (boosted && stunSec > 0)) {
+      if (element === 'LIGHTNING') {
+        // Keep the struck wizard visibly shocked with ambient electricity until the next round (or until Stage 2 strikes!)
+        const skipWipeout = Boolean(options?.skipWipeout);
+        setWizardReaction(target, 'stun-knockdown', intensity, skipWipeout ? 1080 : undefined, meta);
+        await sleep(skipWipeout ? 1080 : 1240);
+        return;
+      }
+      if (element === 'EARTH' || (boosted && stunSec > 0)) {
         // Play signature form impact (e.g. condense gut-pierce / compress whole-body fling), then topple to the arena floor
         setWizardReaction(target, 'stun-knockdown', intensity, undefined, meta);
         await sleep(boosted ? 1320 : 1080);
@@ -1407,17 +1423,21 @@ export default function App() {
         return;
       }
       if (element === 'FIRE') {
-        setWizardReaction(target, 'burn-flail', intensity, 1180, meta);
-        await sleep(980);
+        // On the final Fire strike, omit clearAfterMs so the wizard stays burning & slightly charred until next round.
+        const skipWipeout = Boolean(options?.skipWipeout);
+        setWizardReaction(target, 'burn-flail', intensity, skipWipeout ? 1080 : undefined, meta);
+        await sleep(skipWipeout ? 1060 : 1240);
         return;
       }
       if (element === 'WATER') {
-        setWizardReaction(target, 'soaked-shiver', intensity, 1180, meta);
-        await sleep(980);
+        // On the final Water strike, omit clearAfterMs so the wizard stays flat on the floor (with damp clothes & puddles) until next round.
+        const skipWipeout = Boolean(options?.skipWipeout);
+        setWizardReaction(target, 'soaked-shiver', intensity, skipWipeout ? 1080 : undefined, meta);
+        await sleep(skipWipeout ? 1060 : 1380);
         return;
       }
-      setWizardReaction(target, 'hit-stagger', intensity, 840, meta);
-      await sleep(840);
+      setWizardReaction(target, 'hit-stagger', intensity, 1080, meta);
+      await sleep(1080);
     },
     [setWizardReaction],
   );
@@ -1546,6 +1566,9 @@ export default function App() {
           settled = true;
           cancelAnimationFrame(rafId);
           defenceResolveRef.current = null;
+          const elapsedSlowMs = Math.max(0, performance.now() - t0);
+          const slowProg = Math.min(1, elapsedSlowMs / Math.max(1000, windowMs));
+          lastReactionPausedURef.current = evalSlowMoFlightU(slowProg);
           setDefenceState((s) => ({ ...s, open: false }));
           resolve(choice);
         };
@@ -1582,47 +1605,61 @@ export default function App() {
   );
 
   const tickStatusesForFighter = useCallback(
-    (fighterIdx: 0 | 1, ticksToRun: number) => {
-      let totalDotDamage = 0;
+    async (fighterIdx: 0 | 1, totalTicksToRun: number) => {
+      let cumulativeDot = 0;
       let tickElement: ElementId | undefined;
-      setFighters((prev) => {
-        const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
-        const f = {
-          ...next[fighterIdx],
-          statuses: next[fighterIdx].statuses.map((s) => ({ ...s })),
-        };
 
-        for (let t = 0; t < ticksToRun; t++) {
-          for (const st of f.statuses) {
-            if (st.remainingTicks <= 0) continue;
-            st.elapsedTicks++;
-            st.remainingTicks--;
-            if (st.elapsedTicks % st.intervalTicks === 0) {
-              totalDotDamage += st.tickDamage;
-              if (!tickElement) {
-                tickElement =
-                  st.effectType === 'BURNING'
-                    ? 'FIRE'
-                    : st.effectType === 'SLOWED' || st.effectType === 'WAVE_SURGE'
-                      ? 'WATER'
-                      : st.effectType === 'STUNNED'
-                        ? 'EARTH'
-                        : 'AIR';
+      // Run status ticks progressively over their intended intervals so damage numbers accumulate cleanly
+      const ticksPerStep = Math.max(1, Math.floor(totalTicksToRun / 6));
+      const steps = Math.ceil(totalTicksToRun / ticksPerStep);
+
+      for (let step = 0; step < steps; step++) {
+        const span = Math.min(ticksPerStep, totalTicksToRun - step * ticksPerStep);
+        let stepDamage = 0;
+        setFighters((prev) => {
+          const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
+          const f = {
+            ...next[fighterIdx],
+            statuses: next[fighterIdx].statuses.map((s) => ({ ...s })),
+          };
+
+          for (let t = 0; t < span; t++) {
+            for (const st of f.statuses) {
+              if (st.remainingTicks <= 0) continue;
+              st.elapsedTicks++;
+              st.remainingTicks--;
+              if (st.elapsedTicks % st.intervalTicks === 0) {
+                stepDamage += st.tickDamage;
+                if (!tickElement) {
+                  tickElement =
+                    st.effectType === 'BURNING'
+                      ? 'FIRE'
+                      : st.effectType === 'SLOWED' || st.effectType === 'WAVE_SURGE'
+                        ? 'WATER'
+                        : st.effectType === 'STUNNED'
+                          ? 'EARTH'
+                          : 'AIR';
+                }
               }
             }
           }
+          f.statuses = f.statuses.filter((s) => s.remainingTicks > 0);
+          f.hp = Math.max(0, f.hp - stepDamage);
+          next[fighterIdx] = f;
+          return next;
+        });
+
+        if (stepDamage > 0) {
+          cumulativeDot += stepDamage;
+          retroAudio.playStatusTick(tickElement);
+          triggerHit(fighterIdx, 720);
+          addDamageCounter(fighterIdx, stepDamage, '#f59e0b', 'DOT');
+          await sleep(180);
+        } else {
+          await sleep(80);
         }
-        f.statuses = f.statuses.filter((s) => s.remainingTicks > 0);
-        f.hp = Math.max(0, f.hp - totalDotDamage);
-        next[fighterIdx] = f;
-        return next;
-      });
-      if (totalDotDamage > 0) {
-        retroAudio.playStatusTick(tickElement);
-        triggerHit(fighterIdx, 840);
-        addDamageCounter(fighterIdx, totalDotDamage, '#f59e0b', 'DOT');
       }
-      return totalDotDamage;
+      return cumulativeDot;
     },
     [addDamageCounter, triggerHit],
   );
@@ -2097,7 +2134,8 @@ export default function App() {
 
     const actionId = `tut-act-${Date.now()}`;
     setCastingPlayer(rivalIdx);
-    retroAudio.playSpellAttack('FIRE', stage1Form, false);
+    retroAudio.playSpellActivation('FIRE', stage1Form, false);
+    showTransientCaption(`Conjuring ${contender.spellName}…`, 1220);
     setActionVisual({
       id: actionId,
       caster: rivalIdx,
@@ -2106,21 +2144,29 @@ export default function App() {
       mode: 'PROJECTILE',
       stage1Form,
       stage2Form: null,
-      phase: 'launching',
+      phase: 'spawning',
       recoilOffset: 0,
       strokes: rivalStrokes,
     });
-    await sleep(ARENA_LAUNCH_MS + 40);
+    await sleep(1240);
     if (!tutorialActiveRef.current) return;
 
     setCastingPlayer(null);
+    retroAudio.playSpellAttack('FIRE', stage1Form, false);
+    setActionVisual((prev) => (prev ? { ...prev, phase: 'launching' } : null));
+    await sleep(ARENA_LAUNCH_MS + 40);
+    if (!tutorialActiveRef.current) return;
+
     setActionVisual((prev) => (prev ? { ...prev, phase: 'hover' } : null));
     setPhase('defending');
     setTutorialClashStage('arena-prompt');
+    const tutHoverT0 = performance.now();
 
     const choice = await new Promise<'counter' | 'yield' | 'expired'>((resolve) => {
       defenceResolveRef.current = (picked) => {
         defenceResolveRef.current = null;
+        const elapsedSlow = Math.max(0, performance.now() - tutHoverT0);
+        lastReactionPausedURef.current = evalSlowMoFlightU(Math.min(0.85, elapsedSlow / 18000));
         setDefenceState((prev) => ({ ...prev, open: false }));
         resolve(picked);
       };
@@ -2150,6 +2196,7 @@ export default function App() {
       defenderIdx: apprenticeIdx,
       incomingContender: contender,
       incomingAssembly: assembly,
+      incomingPausedU: lastReactionPausedURef.current,
     };
     setCounterContext(nextCounterCtx);
     counterContextRef.current = nextCounterCtx;
@@ -2797,6 +2844,8 @@ export default function App() {
           setActiveIssueId(null);
           setActivePlayer(0);
           setArenaFocusPlayer(null);
+          setWizardReaction(0, 'idle');
+          setWizardReaction(1, 'idle');
           clearDamageCounters();
           setAtArena(false);
           setPhase('drawing');
@@ -2912,6 +2961,7 @@ export default function App() {
             counter: wallContender,
             resolution: standingResolution,
             phase: 'counter-manifest',
+            incomingStartU: options.resumeFromHover ? lastReactionPausedURef.current : undefined,
           });
         });
         retroAudio.playSpellActivation(wallContender.element, wallContender.stage1Form, true);
@@ -3138,7 +3188,7 @@ export default function App() {
           'hit-stagger',
           effectiveSurged ? 'boosted' : 'normal',
           760,
-          { form: 'whirl', element: el },
+          { form: 'whirl', element: el, skipWipeout: el === 'WATER' || el === 'LIGHTNING' || el === 'FIRE' ? true : undefined },
         );
         addDamageCounter(
           targetIdx,
@@ -3174,6 +3224,8 @@ export default function App() {
           retroAudio.playSpellHit(el, 'whirl', { surged: effectiveSurged, isWaveTick: true });
           triggerCameraShake('normal');
           triggerHit(targetIdx, 640);
+          const isFinalPersistentWave =
+            (el === 'WATER' || el === 'LIGHTNING' || el === 'FIRE') && !spawnedStage2 && w === 1;
           // Omit form:'whirl' on follow-up ticks so the shadow silhouette only flashes once on initial contact
           setWizardReaction(
             targetIdx,
@@ -3185,8 +3237,14 @@ export default function App() {
                   ? 'wind-pushback'
                   : 'hit-stagger',
             effectiveSurged ? 'boosted' : 'normal',
-            740,
-            { element: el },
+            isFinalPersistentWave ? undefined : 740,
+            {
+              element: el,
+              skipWipeout:
+                el === 'WATER' || el === 'LIGHTNING' || el === 'FIRE'
+                  ? !isFinalPersistentWave
+                  : undefined,
+            },
           );
           addDamageCounter(targetIdx, waveTickDmg, elVis.secondaryColor, 'WAVE');
           if (!tutorialActiveRef.current && liveTargetHp <= 0) {
@@ -3231,7 +3289,9 @@ export default function App() {
             effectiveSurged ? 'SURGE +35%' : effectiveBreached ? 'BREACHED' : undefined,
           );
           queueEffectTexts(targetIdx, scaledStatuses, stage1StunSec, effectiveSurged);
-          await playElementalReaction(targetIdx, el, stage1StunSec, effectiveSurged, stage1Form);
+          await playElementalReaction(targetIdx, el, stage1StunSec, effectiveSurged, stage1Form, {
+            skipWipeout: Boolean(spawnedStage2 && stage2Form),
+          });
         } else {
           setWizardReaction(targetIdx, 'idle');
           pushFloatingText(targetIdx, 'BLOCKED', '#60a5fa');
@@ -3249,9 +3309,25 @@ export default function App() {
       }
 
       if (spawnedStage2 && stage2Form) {
-        // 1. Charge floor rune directly beneath the target, then erupt Form 2 straight UP out of the arena floor!
+        // 1. Trigger form-specific Stage 2 summon & attack (e.g. Overhead Compress drop, Flash Dash slash, Piercing Condense lance, or Floor Whirl vortex)
+        const s2CaptionPrefix =
+          stage2Form === 'compress'
+            ? 'Overhead Drop'
+            : stage2Form === 'dash'
+              ? 'Flash Slash'
+              : stage2Form === 'condense'
+                ? 'Piercing Lance'
+                : 'Floor Vortex';
+        const s2CounterTag =
+          stage2Form === 'compress'
+            ? 'OVERHEAD COMPRESS'
+            : stage2Form === 'dash'
+              ? 'FLASH SLASH'
+              : stage2Form === 'condense'
+                ? 'PIERCING LANCE'
+                : 'VORTEX SURGE';
         retroAudio.playSpellActivation(el, stage2Form, false);
-        showTransientCaption(`Floor Eruption · ${spawnedStage2.blueprint.name}`, 1250);
+        showTransientCaption(`${s2CaptionPrefix} · ${spawnedStage2.blueprint.name}`, 1250);
         setActionVisual((prev) =>
           prev
             ? { ...prev, phase: 'stage2-approach', surged: effectiveSurged }
@@ -3269,11 +3345,12 @@ export default function App() {
               },
         );
         const isWhirlS2 = stage2Form === 'whirl';
-        await sleep(280);
+        await sleep(560);
         retroAudio.playSpellAttack(el, stage2Form, false);
-        await sleep(isWhirlS2 ? 860 : 520);
+        triggerCameraShake('normal');
+        await sleep(isWhirlS2 ? 880 : 480);
 
-        // 2. Floor Beam Impact! Deal Stage 2 damage & add live to the cumulative damage counter
+        // 2. Stage 2 Impact! Deal Stage 2 damage & add live to the cumulative damage counter
         retroAudio.playSpellHit(el, stage2Form, { surged: effectiveSurged, isStage2: true });
         setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2' } : null));
 
@@ -3318,7 +3395,7 @@ export default function App() {
         window.setTimeout(() => setFlashArena(false), 260);
         triggerCameraShake('heavy');
         triggerHit(targetIdx, 760);
-        addDamageCounter(targetIdx, s2Raw, elVis.secondaryColor, 'FLOOR BEAM');
+        addDamageCounter(targetIdx, s2Raw, elVis.secondaryColor, s2CounterTag);
         queueEffectTexts(targetIdx, s2Statuses, s2StunSec, effectiveSurged);
         await playElementalReaction(targetIdx, el, s2StunSec, effectiveSurged, stage2Form);
         setHitPlayer(null);
@@ -3336,7 +3413,7 @@ export default function App() {
         setActionVisual(null);
       }
 
-      const dotDealt = tickStatusesForFighter(
+      const dotDealt = await tickStatusesForFighter(
         targetIdx,
         stage1Form === 'whirl' ? GAME_TICK_CONFIG.TICK_HZ * 2 : GAME_TICK_CONFIG.TICK_HZ,
       );
@@ -3349,12 +3426,15 @@ export default function App() {
       }
 
       // All direct, wave, Stage 2, and DOT damage is now dealt — end active status effects & animations cleanly
+      // (Keep Water floor wipeout & Lightning ambient shock active until beginTurnForPlayer starts the next round!)
       setFighters((prev) => {
         const next: [ArenaFighterState, ArenaFighterState] = [{ ...prev[0] }, { ...prev[1] }];
         next[targetIdx] = { ...next[targetIdx], statuses: [] };
         return next;
       });
-      setWizardReaction(targetIdx, 'idle');
+      if (el !== 'WATER' && el !== 'LIGHTNING' && el !== 'FIRE') {
+        setWizardReaction(targetIdx, 'idle');
+      }
       setHitPlayer(null);
       return { dealtDamage: true, lethal: false };
     },
@@ -3738,6 +3818,10 @@ export default function App() {
           counter: contender,
           resolution,
           phase: 'counter-manifest',
+          incomingStartU:
+            activeCounter.incomingContender.mode === 'PROJECTILE'
+              ? (activeCounter.incomingPausedU ?? lastReactionPausedURef.current)
+              : undefined,
         });
       });
       retroAudio.playSpellActivation(
@@ -4072,10 +4156,10 @@ export default function App() {
     const actionId = `act-${Date.now()}`;
     const recoilPx = Math.round(casterRecoilImpulse.x * 0.9);
 
-    // Deliberate Phenomenon Spawning Animation at the active caster's side edge
+    // Deliberate Phenomenon Spawning Animation at the active caster's side edge (summon -> tight anticipation pull -> snappy release)
     setCastingPlayer(me);
     retroAudio.playSpellActivation(el, stage1Form, resolved.movementMode === 'STATIONARY');
-    showTransientCaption(`Conjuring ${blueprintSummary.spellName}…`, 2150);
+    showTransientCaption(`Conjuring ${blueprintSummary.spellName}…`, 1220);
     setActionVisual({
       id: actionId,
       caster: me,
@@ -4088,7 +4172,7 @@ export default function App() {
       recoilOffset: 0,
       strokes: castStrokes,
     });
-    await sleep(2200);
+    await sleep(1280);
     setCastingPlayer(null);
 
     if (resolved.movementMode === 'STATIONARY') {
@@ -4132,7 +4216,11 @@ export default function App() {
       clearTurnTimers();
       timeoutGuardRef.current = false;
       const counterSec = matchSettingsRef.current.counterTimeSec;
-      setCounterContext(incomingCtx);
+      setCounterContext({
+        ...incomingCtx,
+        incomingPausedU:
+          resolved.movementMode === 'PROJECTILE' ? lastReactionPausedURef.current : undefined,
+      });
       setActionVisual(null);
       setCardSlamming(false);
       setCardBreaking(false);

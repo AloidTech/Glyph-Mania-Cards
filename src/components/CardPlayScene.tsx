@@ -1034,40 +1034,44 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const [showImpactBurst, setShowImpactBurst] = useState(false);
   const [morphStarted, setMorphStarted] = useState(false);
 
-  // Fresh random 3D raise & slam tilt angles for every single played card
+  // Fresh random 3D slam tilt angles for every single played card:
+  // Reduced X/Y out-of-plane tilt prevents clipping through the landing pad; increased in-plane Z rotation keeps the slam dramatic.
   const slamPose: RandomSlamPose = useMemo(() => {
     const dir: 1 | -1 = Math.random() < 0.5 ? -1 : 1;
     const rand = (min: number, max: number) => min + Math.random() * (max - min);
+    const impactRotX = (Math.random() - 0.5) * 4.5; // [-2.25°, +2.25°] (was ±7°)
+    const impactRotY = -dir * rand(1.5, 4.5); // [±1.5°, ±4.5°] (was ±12°)
+    const impactRotZ = dir * rand(12, 24); // Increased in-plane twist (was 5..16°) — zero pad clipping!
     return {
       dir,
-      entryX: dir * rand(42, 78),
-      entryY: rand(52, 86),
-      entryZ: rand(215, 255),
-      entryRotX: -rand(30, 46),
-      entryRotY: -dir * rand(24, 44),
-      entryRotZ: dir * rand(16, 34),
-      liftX: dir * rand(12, 34),
-      liftY: -rand(112, 152),
-      liftZ: rand(220, 265),
-      liftRotX: -rand(18, 34),
-      liftRotY: -dir * rand(14, 30),
-      liftRotZ: dir * rand(12, 28),
-      apexX: dir * rand(6, 22),
-      apexY: -rand(128, 168),
-      apexZ: rand(236, 282),
-      apexRotX: -rand(12, 26),
-      apexRotY: -dir * rand(10, 24),
-      apexRotZ: dir * rand(9, 24),
-      impactRotX: (Math.random() - 0.5) * 14,
-      impactRotY: -dir * rand(4, 12),
-      impactRotZ: dir * rand(5, 16),
-      restRotZ: dir * rand(0.6, 2.4),
-      camLiftRotX: rand(50, 62),
-      camLiftRotY: -dir * rand(24, 38),
-      camLiftRotZ: dir * rand(12, 24),
-      camImpactRotX: rand(26, 38),
-      camImpactRotY: -dir * rand(12, 24),
-      camImpactRotZ: dir * rand(6, 14),
+      entryX: dir * rand(28, 52),
+      entryY: -rand(34, 58),
+      entryZ: rand(140, 175),
+      entryRotX: impactRotX - rand(4, 9),
+      entryRotY: impactRotY - dir * rand(4, 9),
+      entryRotZ: impactRotZ + dir * rand(6, 12),
+      liftX: 0,
+      liftY: 0,
+      liftZ: 0,
+      liftRotX: 0,
+      liftRotY: 0,
+      liftRotZ: 0,
+      apexX: 0,
+      apexY: 0,
+      apexZ: 0,
+      apexRotX: 0,
+      apexRotY: 0,
+      apexRotZ: 0,
+      impactRotX,
+      impactRotY,
+      impactRotZ,
+      restRotZ: impactRotZ,
+      camLiftRotX: rand(22, 32),
+      camLiftRotY: -dir * rand(12, 20),
+      camLiftRotZ: dir * rand(6, 12),
+      camImpactRotX: rand(20, 28),
+      camImpactRotY: -dir * rand(10, 18),
+      camImpactRotZ: -impactRotZ * 0.65,
     };
   }, [data?.id]);
   const [leaving, setLeaving] = useState(false);
@@ -1174,7 +1178,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     };
   }, []);
 
-  // Timeline: entry (Normal card) -> lift (two halves of Preview card slide in from left & right) -> morph-hold -> slam-impact -> zoom-in -> preview-ready (with HudTimerBar)
+  // Snappy slam-only timeline (build-up lift/morph animations removed for instant, lag-free response)
   useEffect(() => {
     if (leaveTimerRef.current !== null) {
       window.clearTimeout(leaveTimerRef.current);
@@ -1189,7 +1193,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       setLeaving(false);
       setHasLanded(false);
       setShowImpactBurst(false);
-      setMorphStarted(false);
+      setMorphStarted(true);
       setStage('entry');
       return;
     }
@@ -1198,7 +1202,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     setLeaving(false);
     setHasLanded(Boolean(data.skipToPreview));
     setShowImpactBurst(false);
-    setMorphStarted(Boolean(data.skipToPreview || data.originFace === 'sealed-back'));
+    setMorphStarted(true);
     setLocalRemainingMs(lockTotalSec * 1000);
     setAutoSkipRemainingMs(autoSkipTotalSec * 1000);
 
@@ -1208,7 +1212,6 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if ((prefersReducedMotion || data.skipToPreview) && !data.shattered) {
-      setMorphStarted(true);
       setHasLanded(true);
       setStage('preview-ready');
       return;
@@ -1223,36 +1226,19 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
 
     if (prefersReducedMotion && data.shattered) {
       retroAudio.playShatter();
-      setMorphStarted(true);
       setHasLanded(true);
       setStage('shattered');
-      schedule(() => onShatterCompleteRef.current?.(), 1900);
+      schedule(() => onShatterCompleteRef.current?.(), 1700);
       return () => timers.forEach((t) => window.clearTimeout(t));
     }
 
-    // Frame 0: Normal Draft Card enters at randomized steep hand angle
+    // Drop straight into the slam from above (no slow entry -> lift -> morph-hold buildup)
     setStage('entry');
     raf1 = window.requestAnimationFrame(() => {
       raf2 = window.requestAnimationFrame(() => {
-        retroAudio.playCardShuffle();
-        setStage('lift');
+        setStage('slam-impact');
       });
     });
-
-    // While the card is rising aloft, cleanly slide-transition from Normal Card -> Preview Card
-    schedule(() => {
-      setMorphStarted(true);
-    }, 520);
-
-    // Pause briefly at the elevated apex before slamming down
-    schedule(() => {
-      setStage('morph-hold');
-    }, 1020);
-
-    // Slam the Preview Card powerfully onto the Card Stand
-    schedule(() => {
-      setStage('slam-impact');
-    }, 1520);
 
     // Exact touch-down moment: ignite card text in its element's color & emit shockwave
     schedule(() => {
@@ -1260,25 +1246,25 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       setHasLanded(true);
       setImpactShakeKey((k) => k + 1);
       setShowImpactBurst(true);
-    }, 1750);
+    }, 240);
 
     if (data.shattered) {
       schedule(() => {
         retroAudio.playShatter();
         setImpactShakeKey((k) => k + 1);
         setStage('shattered');
-      }, 1960);
+      }, 460);
       schedule(() => {
         onShatterCompleteRef.current?.();
-      }, 4010);
+      }, 2400);
     } else {
       schedule(() => {
         setShowImpactBurst(false);
         setStage('zoom-in');
-      }, 2040);
+      }, 520);
       schedule(() => {
         setStage('preview-ready');
-      }, 2540);
+      }, 940);
     }
 
     return () => {
@@ -1513,52 +1499,41 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
           ? 1
           : clamp(0.16 + (1 - timeProgressPct / 100) * 0.84, 0.16, 1);
 
-  // Dramatic 3D camera turn matching the randomized card angle -> lift -> slam -> zoomed tabletop read
-  let cameraTransform = `rotateX(68deg) rotateY(${(-slamPose.dir * 38).toFixed(1)}deg) rotateZ(${(slamPose.dir * 21).toFixed(
+  // Dramatic 3D camera turn: starts angled over the landing pad, drops with the slam,
+  // then turns to face the card's landed slam direction (card stays put instead of snapping upright).
+  let cameraTransform = `rotateX(${slamPose.camLiftRotX.toFixed(1)}deg) rotateY(${slamPose.camLiftRotY.toFixed(
     1,
-  )}deg) translate3d(${(-slamPose.dir * 28).toFixed(1)}px, 48px, -85px) scale(${(0.73 * sceneFitScale).toFixed(3)})`;
-  let cameraTransition = 'transform 880ms cubic-bezier(0.22, 1, 0.36, 1)';
+  )}deg) rotateZ(${slamPose.camLiftRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 12).toFixed(
+    1,
+  )}px, 24px, -32px) scale(${(0.84 * sceneFitScale).toFixed(3)})`;
+  let cameraTransition = 'none';
 
-  if (stage === 'entry') {
-    cameraTransition = 'none';
-  } else if (stage === 'lift') {
-    cameraTransform = `rotateX(${slamPose.camLiftRotX.toFixed(1)}deg) rotateY(${slamPose.camLiftRotY.toFixed(
-      1,
-    )}deg) rotateZ(${slamPose.camLiftRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 16).toFixed(
-      1,
-    )}px, 30px, -48px) scale(${(0.79 * sceneFitScale).toFixed(3)})`;
-    cameraTransition = 'transform 960ms cubic-bezier(0.22, 1, 0.36, 1)';
-  } else if (stage === 'morph-hold') {
-    cameraTransform = `rotateX(${(slamPose.camLiftRotX - 6).toFixed(1)}deg) rotateY(${(
-      slamPose.camLiftRotY * 0.78
-    ).toFixed(1)}deg) rotateZ(${(slamPose.camLiftRotZ * 0.78).toFixed(1)}deg) translate3d(${(
-      -slamPose.dir * 10
-    ).toFixed(1)}px, 22px, -32px) scale(${(0.82 * sceneFitScale).toFixed(3)})`;
-    cameraTransition = 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)';
-  } else if (stage === 'slam-impact') {
+  if (stage === 'slam-impact') {
     cameraTransform = `rotateX(${slamPose.camImpactRotX.toFixed(1)}deg) rotateY(${slamPose.camImpactRotY.toFixed(
       1,
-    )}deg) rotateZ(${slamPose.camImpactRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 7).toFixed(
+    )}deg) rotateZ(${slamPose.camImpactRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 6).toFixed(
       1,
-    )}px, 16px, -20px) scale(${(0.85 * sceneFitScale).toFixed(3)})`;
-    cameraTransition = 'transform 280ms cubic-bezier(0.32, 0, 0.67, 0)';
+    )}px, 14px, -16px) scale(${(0.87 * sceneFitScale).toFixed(3)})`;
+    cameraTransition = 'transform 220ms cubic-bezier(0.32, 0, 0.67, 0)';
   } else if (stage === 'shattered' || stage === 'zoom-in' || stage === 'preview-ready') {
-    const restRotX = isMobileLandscape ? 10 : 16;
-    const restY = isMobileLandscape ? 6 : 14;
-    cameraTransform = `rotateX(${restRotX}deg) rotateY(${(-slamPose.dir * 1.8).toFixed(
+    const restRotX = isMobileLandscape ? 6 : 10;
+    const restY = isMobileLandscape ? 6 : 12;
+    // Counter-rotate camera to align directly with the card's landed slam direction
+    cameraTransform = `rotateX(${(restRotX - slamPose.impactRotX).toFixed(1)}deg) rotateY(${(-slamPose.impactRotY).toFixed(
       1,
-    )}deg) rotateZ(${(slamPose.dir * 0.8).toFixed(1)}deg) translate3d(0, ${restY}px, 0px) scale(${effectiveTabletopScale.toFixed(
+    )}deg) rotateZ(${(-slamPose.impactRotZ).toFixed(1)}deg) translate3d(0, ${restY}px, 0px) scale(${effectiveTabletopScale.toFixed(
       3,
     )})`;
     cameraTransition =
       stage === 'shattered'
-        ? 'transform 760ms cubic-bezier(0.16, 1, 0.3, 1)'
+        ? 'transform 560ms cubic-bezier(0.16, 1, 0.3, 1)'
         : stage === 'preview-ready'
           ? 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)'
-          : 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)';
+          : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
   }
 
-  // Randomized 3D card raise -> elevated apex -> randomized slam -> settle -> free 360° swipe drag
+  // Card drops cleanly straight down onto the raised plane (translateZ(26px) vs pad at -24px -> 50px clearance, zero clipping!)
+  // After impact, the card stays permanently at its landed slam angle while the camera turns to face it.
   let cardTransform = `translate3d(${slamPose.entryX.toFixed(1)}px, ${slamPose.entryY.toFixed(
     1,
   )}px, ${slamPose.entryZ.toFixed(1)}px) rotateX(${slamPose.entryRotX.toFixed(1)}deg) rotateY(${(
@@ -1568,41 +1543,21 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
 
   const dragDist = Math.hypot(dragOffset.x, dragOffset.y);
 
-  if (stage === 'lift') {
-    cardTransform = `translate3d(${slamPose.liftX.toFixed(1)}px, ${slamPose.liftY.toFixed(
-      1,
-    )}px, ${slamPose.liftZ.toFixed(1)}px) rotateX(${slamPose.liftRotX.toFixed(
-      1,
-    )}deg) rotateY(${slamPose.liftRotY.toFixed(1)}deg) rotateZ(${slamPose.liftRotZ.toFixed(
-      1,
-    )}deg) scale(1.05)`;
-    cardTransition = 'transform 940ms cubic-bezier(0.22, 1, 0.36, 1)';
-  } else if (stage === 'morph-hold') {
-    cardTransform = `translate3d(${slamPose.apexX.toFixed(1)}px, ${slamPose.apexY.toFixed(
-      1,
-    )}px, ${slamPose.apexZ.toFixed(1)}px) rotateX(${slamPose.apexRotX.toFixed(
-      1,
-    )}deg) rotateY(${slamPose.apexRotY.toFixed(1)}deg) rotateZ(${slamPose.apexRotZ.toFixed(
-      1,
-    )}deg) scale(1.07)`;
-    cardTransition = 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)';
-  } else if (stage === 'slam-impact' || stage === 'shattered') {
-    cardTransform = `translate3d(0, -10px, 6px) rotateX(${slamPose.impactRotX.toFixed(
+  if (stage === 'slam-impact' || stage === 'shattered' || stage === 'zoom-in') {
+    cardTransform = `translate3d(0, -10px, 26px) rotateX(${slamPose.impactRotX.toFixed(
       1,
     )}deg) rotateY(${slamPose.impactRotY.toFixed(1)}deg) rotateZ(${slamPose.impactRotZ.toFixed(
       1,
-    )}deg) scale(0.90)`;
-    cardTransition = 'transform 240ms cubic-bezier(0.55, 0.02, 0.96, 0.42)';
-  } else if (stage === 'zoom-in') {
-    cardTransform = `translate3d(0, -10px, 6px) rotateX(0deg) rotateY(0deg) rotateZ(${slamPose.restRotZ.toFixed(
-      1,
-    )}deg) scale(1)`;
-    cardTransition = 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)';
+    )}deg) scale(${stage === 'zoom-in' ? '1' : '0.94'})`;
+    cardTransition =
+      stage === 'zoom-in'
+        ? 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)'
+        : 'transform 220ms cubic-bezier(0.55, 0.02, 0.96, 0.42)';
   } else if (stage === 'preview-ready') {
     if (leaving) {
-      const flingRotX = clamp(-launchVec.uy * 28, -32, 32);
-      const flingRotY = clamp(launchVec.ux * 28, -32, 32);
-      const flingRotZ = clamp(launchVec.ux * 22, -24, 24);
+      const flingRotX = clamp(-launchVec.uy * 24, -28, 28);
+      const flingRotY = clamp(launchVec.ux * 24, -28, 28);
+      const flingRotZ = clamp(slamPose.impactRotZ + launchVec.ux * 20, -34, 34);
       cardTransform = `translate3d(${launchVec.x.toFixed(1)}px, ${launchVec.y.toFixed(
         1,
       )}px, 145px) rotateX(${flingRotX.toFixed(1)}deg) rotateY(${flingRotY.toFixed(
@@ -1610,19 +1565,21 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       )}deg) rotateZ(${flingRotZ.toFixed(1)}deg) scale(0.84)`;
       cardTransition = `transform ${SWIPE_FLING_MS}ms cubic-bezier(0.16, 1, 0.3, 1)`;
     } else if (isDragging) {
-      const liftZ = 7 + clamp(dragDist * 0.24, 0, 34);
-      const tiltX = clamp(-dragOffset.y * 0.075, -22, 22);
-      const tiltY = clamp(dragOffset.x * 0.085, -24, 24);
-      const tiltZ = -0.8 + clamp(dragOffset.x * 0.045, -16, 16);
+      const liftZ = 28 + clamp(dragDist * 0.24, 0, 34);
+      const tiltX = clamp(slamPose.impactRotX - dragOffset.y * 0.06, -18, 18);
+      const tiltY = clamp(slamPose.impactRotY + dragOffset.x * 0.06, -18, 18);
+      const tiltZ = slamPose.impactRotZ + clamp(dragOffset.x * 0.04, -14, 14);
       const dragScale = clamp(1 - dragDist * 0.00035, 0.92, 1.02);
       cardTransform = `translate3d(${dragOffset.x.toFixed(1)}px, ${(-10 + dragOffset.y).toFixed(
         1,
       )}px, ${liftZ.toFixed(1)}px) rotateX(${tiltX.toFixed(1)}deg) rotateY(${tiltY.toFixed(
         1,
-      )}deg) rotateZ(${tiltZ.toFixed(1)}deg) scale(${dragScale.toFixed(3)})`;
+      )}px) rotateZ(${tiltZ.toFixed(1)}deg) scale(${dragScale.toFixed(3)})`;
       cardTransition = 'none';
     } else {
-      cardTransform = `translate3d(0px, -10px, 7px) rotateX(0deg) rotateY(0deg) rotateZ(${slamPose.restRotZ.toFixed(
+      cardTransform = `translate3d(0px, -10px, 26px) rotateX(${slamPose.impactRotX.toFixed(
+        1,
+      )}deg) rotateY(${slamPose.impactRotY.toFixed(1)}deg) rotateZ(${slamPose.impactRotZ.toFixed(
         1,
       )}deg) scale(1)`;
       cardTransition = 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)';
@@ -1787,7 +1744,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
           <div
             className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[392px] h-[618px] rounded-[22px] border-[4px]"
             style={{
-              transform: 'translateZ(-16px)',
+              transform: 'translateZ(-24px)',
               borderColor: isStatic
                 ? vis.primaryColor
                 : isCrimsonCaster
@@ -2018,79 +1975,19 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
               willChange: 'transform',
             }}
           >
-            {/* Front Face: Normal Draft Card stays centered while Preview Card halves slide in from BOTH left & right sides to meet cleanly in the middle */}
+            {/* Front Face: Single unified Preview Card (eliminates 3 duplicate DOM/canvas card trees for smooth 60fps!) */}
             <div
-              className={`relative ${showNormalDraftOverlay ? 'overflow-hidden' : ''}`}
+              className="relative"
               style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
             >
-              {/* Base layout-sizing unified Preview Card (invisible during the split slide morph so card dimensions never jump on slam!) */}
               <PhenoPreviewCard
                 data={data}
                 tabletopMode
                 elementLit={hasLanded}
                 showFooter={false}
                 showProgressBar={false}
-                style={{ opacity: stage === 'shattered' || showNormalDraftOverlay ? 0 : 1 }}
+                style={{ opacity: stage === 'shattered' ? 0 : 1 }}
               />
-
-              {/* Stationary Normal Drafting Card + Two-Sided Inward Sliding Preview Card Halves */}
-              {showNormalDraftOverlay && (
-                <>
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 z-10"
-                  >
-                    <NormalDraftCardFace
-                      data={data}
-                      tabletopMode
-                      elementLit={false}
-                      className="h-full"
-                    />
-                  </div>
-
-                  {/* Left Half of Preview Card sliding inward from the left edge */}
-                  <div
-                    aria-hidden="true"
-                    className={`pointer-events-none absolute inset-0 z-20 ${
-                      isSideSlideMorphing ? 'animate-card-preview-slide-from-left' : ''
-                    }`}
-                    style={{
-                      clipPath: 'inset(0 49.6% 0 0)',
-                      transform: isSideSlideMorphing ? undefined : 'translate3d(-52%, 0, 0)',
-                      willChange: 'transform',
-                    }}
-                  >
-                    <PhenoPreviewCard
-                      data={data}
-                      tabletopMode
-                      elementLit={hasLanded}
-                      showFooter={false}
-                      showProgressBar={false}
-                    />
-                  </div>
-
-                  {/* Right Half of Preview Card sliding inward from the right edge */}
-                  <div
-                    aria-hidden="true"
-                    className={`pointer-events-none absolute inset-0 z-20 ${
-                      isSideSlideMorphing ? 'animate-card-preview-slide-from-right' : ''
-                    }`}
-                    style={{
-                      clipPath: 'inset(0 0 0 49.6%)',
-                      transform: isSideSlideMorphing ? undefined : 'translate3d(52%, 0, 0)',
-                      willChange: 'transform',
-                    }}
-                  >
-                    <PhenoPreviewCard
-                      data={data}
-                      tabletopMode
-                      elementLit={hasLanded}
-                      showFooter={false}
-                      showProgressBar={false}
-                    />
-                  </div>
-                </>
-              )}
             </div>
 
             {/* Static 3D Back Face for Online Opponent Unseal Flip */}

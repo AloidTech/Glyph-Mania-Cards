@@ -1331,8 +1331,10 @@ class ServerGlyphRecognizer {
     }
 
     const foundDirs = Object.keys(directionBoxes) as CardinalSlot[];
-    const maxCenterRadius = minDim * 0.34;
-    const defaultCenterHalf = minDim * 0.25;
+    // Match client tight center-effector bounds around SLOT_GUIDE_BOX.C (0.36..0.64)
+    // so diagonal form sigils (NW/NE/SW/SE) never leak into effectorBounds and squeeze C's crop.
+    const maxCenterRadius = minDim * 0.225;
+    const defaultCenterHalf = minDim * 0.205;
     const wallMargin = Math.max(4 * dpr, minDim * 0.025);
 
     let effMinX = directionBoxes.W
@@ -1350,12 +1352,12 @@ class ServerGlyphRecognizer {
 
     const minSpan = minDim * 0.14;
     if (effMaxX - effMinX < minSpan) {
-      effMinX = cx - minDim * 0.22;
-      effMaxX = cx + minDim * 0.22;
+      effMinX = cx - minDim * 0.19;
+      effMaxX = cx + minDim * 0.19;
     }
     if (effMaxY - effMinY < minSpan) {
-      effMinY = cy - minDim * 0.22;
-      effMaxY = cy + minDim * 0.22;
+      effMinY = cy - minDim * 0.19;
+      effMaxY = cy + minDim * 0.19;
     }
 
     const effectorBounds: SegBounds = {
@@ -1375,12 +1377,42 @@ class ServerGlyphRecognizer {
       globalNoiseThreshold,
     );
 
+    const globalBlobByLabel = new Map<number, SegBlob>();
+    for (const gb of allBlobs) {
+      globalBlobByLabel.set(gb.label, gb);
+    }
+    const cornerExclusionOffset = minDim * 0.185;
+
     const effectorCandidates = rawEffCandidates.filter((cb) => {
       const globals = originalLabelsForRegionBlob(effLabels, cb);
+      if (globals.size === 0) return false;
       for (const lbl of globals) {
         if (usedLabels.has(lbl)) return false;
       }
-      return globals.size > 0;
+
+      const localC = centroid(cb);
+      if (
+        Math.abs(localC.x - cx) > cornerExclusionOffset &&
+        Math.abs(localC.y - cy) > cornerExclusionOffset
+      ) {
+        return false;
+      }
+
+      if (cb.touchesBoundsEdge) {
+        for (const lbl of globals) {
+          const gb = globalBlobByLabel.get(lbl);
+          if (!gb) continue;
+          const gc = centroid(gb);
+          if (
+            Math.abs(gc.x - cx) > cornerExclusionOffset &&
+            Math.abs(gc.y - cy) > cornerExclusionOffset
+          ) {
+            return false;
+          }
+        }
+      }
+
+      return true;
     });
 
     if (effectorCandidates.length > 0) {

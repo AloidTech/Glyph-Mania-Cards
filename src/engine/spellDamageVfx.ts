@@ -8,6 +8,8 @@ import {
   buildMergedFacetedBoltsGeometry,
   buildOrbEnergyBladeShellGeometry,
   buildOrbitalArcSpecs,
+  buildSketchLightningLanceSpecs,
+  buildSketchLightningSpearheadGeometry,
   buildStylizedArcChainGeometry,
   createCrystallineLightningMaterial,
   createEarthRockMaterial,
@@ -248,8 +250,8 @@ export function createDamageEffectRig(
   let updateFn: DamageEffectRig['update'];
 
   // ═══════════════════════════════════════════════════════════════════════
-  // 0. LIGHTNING / ELECTRICITY CRYSTALLINE FANTASY DAMAGE ANIMATIONS
-  //    (Faceted electric-blue crystalline geometry + internal incandescent white-cyan glow + bold jagged arcs)
+  // 0. LIGHTNING / ELECTRICITY PURPLE DAMAGE ANIMATIONS
+  //    (Electric-purple crystalline geometry + white-lavender core glow + thick jagged forked bolts)
   // ═══════════════════════════════════════════════════════════════════════
   if (element === 'LIGHTNING') {
     const cCoreMat = createCrystallineLightningMaterial(noiseTex, 'core', false);
@@ -259,14 +261,14 @@ export function createDamageEffectRig(
     const crystalMats: THREE.ShaderMaterial[] = [cCoreMat, cGlassMat, cBloomMat];
 
     const coreMatA = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#f8fdff'),
+      color: new THREE.Color('#faf5ff'),
       transparent: true,
       opacity: 0.98,
       depthWrite: true,
       side: THREE.DoubleSide,
     });
     const coreMatB = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#e0f2fe'),
+      color: new THREE.Color('#f3e8ff'),
       transparent: true,
       opacity: 0.95,
       depthWrite: false,
@@ -274,7 +276,7 @@ export function createDamageEffectRig(
       side: THREE.DoubleSide,
     });
     const glowMatA = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#7dd3fc'),
+      color: new THREE.Color('#c084fc'),
       transparent: true,
       opacity: 0.92,
       depthWrite: false,
@@ -282,9 +284,9 @@ export function createDamageEffectRig(
       side: THREE.DoubleSide,
     });
     const glowMatB = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#0ea5e9'),
+      color: new THREE.Color('#7e22ce'),
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.86,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
@@ -294,10 +296,16 @@ export function createDamageEffectRig(
     const boltGroups: THREE.Group[] = [new THREE.Group(), new THREE.Group(), new THREE.Group()];
     for (const bg of boltGroups) group.add(bg);
 
-    const addDamageBolts = (target: THREE.Group, specs: BoltPathSpec[], isBright = true) => {
+    const addDamageBolts = (
+      target: THREE.Group,
+      specs: BoltPathSpec[],
+      isBright = true,
+      coreMult = 0.56,
+      glowMult = 1.48,
+    ) => {
       if (specs.length === 0) return;
-      const cGeo = trackGeo(buildMergedFacetedBoltsGeometry(specs.map((s) => ({ ...s, radius: s.radius * 0.56 }))));
-      const gGeo = trackGeo(buildMergedFacetedBoltsGeometry(specs.map((s) => ({ ...s, radius: s.radius * 1.48 }))));
+      const cGeo = trackGeo(buildMergedFacetedBoltsGeometry(specs.map((s) => ({ ...s, radius: s.radius * coreMult }))));
+      const gGeo = trackGeo(buildMergedFacetedBoltsGeometry(specs.map((s) => ({ ...s, radius: s.radius * glowMult }))));
       const gMesh = new THREE.Mesh(gGeo, isBright ? glowMatA : glowMatB);
       gMesh.renderOrder = 14;
       const cMesh = new THREE.Mesh(cGeo, isBright ? coreMatA : coreMatB);
@@ -318,16 +326,17 @@ export function createDamageEffectRig(
 
     const sparkGeo = trackGeo(new THREE.OctahedronGeometry(0.088, 0));
     sparkGeo.scale(0.42, 2.5, 0.42);
-    const sparkCount = form === 'compress' ? 24 : 16;
+    const sparkCount = form === 'compress' ? 16 : form === 'condense' ? 6 : 12;
     const sparks = new THREE.InstancedMesh(sparkGeo, rimBasic, sparkCount);
     sparks.frustumCulled = false;
     sparks.renderOrder = 17;
     group.add(sparks);
 
     const shardGeo = trackGeo(buildCrystalShardGeometry(0.145));
-    const shardCount = form === 'compress' ? 14 : 10;
-    const crystalShards = new THREE.InstancedMesh(shardGeo, cGlassMat, shardCount);
+    const shardCount = form === 'compress' ? 10 : form === 'condense' ? 0 : 8;
+    const crystalShards = new THREE.InstancedMesh(shardGeo, cGlassMat, Math.max(1, shardCount));
     crystalShards.frustumCulled = false;
+    crystalShards.visible = shardCount > 0;
     crystalShards.renderOrder = 16;
     group.add(crystalShards);
 
@@ -343,15 +352,15 @@ export function createDamageEffectRig(
         u.uOpacity.value = alive;
         u.uSurge.value = surgeVal;
       }
-      coreMatA.color.set('#f8fdff');
-      coreMatB.color.set('#e0f2fe');
-      glowMatA.color.set('#7dd3fc');
-      glowMatB.color.set('#2563eb');
+      coreMatA.color.set('#faf5ff');
+      coreMatB.color.set('#f3e8ff');
+      glowMatA.color.set('#c084fc');
+      glowMatB.color.set('#7e22ce');
       coreMatA.opacity = alive;
       coreMatB.opacity = alive * strobe;
       glowMatA.opacity = alive * (0.72 + strobe * 0.24);
       glowMatB.opacity = alive * (0.58 + strobe * 0.26);
-      rimBasic.color.set(surged ? '#fde047' : '#bae6fd');
+      rimBasic.color.set(surged ? '#fde047' : '#d8b4fe');
       rimBasic.opacity = alive * 0.95;
     };
 
@@ -405,25 +414,25 @@ export function createDamageEffectRig(
 
       const bins: [BoltPathSpec[], BoltPathSpec[], BoltPathSpec[]] = [[], [], []];
       const arcBins: [StylizedArcChainSpec[], StylizedArcChainSpec[], StylizedArcChainSpec[]] = [[], [], []];
-      const orbital = buildOrbitalArcSpecs(1.18, 3, 17);
+      const orbital = buildOrbitalArcSpecs(1.18, 2, 17);
       for (let i = 0; i < orbital.loops.length; i++) arcBins[i % 3].push(orbital.loops[i]);
       for (let i = 0; i < orbital.spurs.length; i++) bins[i % 3].push(orbital.spurs[i]);
 
-      // 6 massive pure sky-blue discharge arcs radiating outward across the burst sphere
+      // 3 massive thick purple discharge bolts radiating outward across the burst sphere
       const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-      for (let i = 0; i < 6; i++) {
-        const y = 1 - (i / 5) * 2;
+      for (let i = 0; i < 3; i++) {
+        const y = 1 - (i / 2) * 2 * 0.65;
         const rp = Math.sqrt(Math.max(0, 1 - y * y));
-        const th = goldenAngle * i;
-        const d = new THREE.Vector3(Math.cos(th) * rp, y, Math.sin(th) * rp);
+        const th = goldenAngle * (i * 2 + 1);
+        const d = new THREE.Vector3(Math.cos(th) * rp, y, Math.sin(th) * rp).normalize();
         bins[i % 3].push({
           start: d.clone().multiplyScalar(0.35),
-          end: d.clone().multiplyScalar(2.65 + (i % 2) * 0.45),
+          end: d.clone().multiplyScalar(2.75 + (i % 2) * 0.45),
           segments: 6,
-          jitter: 0.3,
-          radius: i % 2 === 0 ? 0.118 : 0.088,
-          seed: 880 + i * 29.7,
-          forkCount: 0,
+          jitter: 0.46,
+          radius: i % 2 === 0 ? 0.165 : 0.135,
+          seed: 880 + i * 31.7,
+          forkCount: 1,
           taperEnds: false,
         });
       }
@@ -472,19 +481,20 @@ export function createDamageEffectRig(
         updateSparks(simTime, easeOutExpo(blastU), scBase * 1.15);
       };
     } else if (form === 'condense') {
-      // Image 1 Crystal Lance piercing straight through the wizard's midsection + spiraling arcs & exit discharge!
+      // Sketch-remodeled Barbed Lightning Spearhead piercing straight through the wizard's midsection!
       const lancePivot = new THREE.Group();
       lancePivot.position.y = -0.14;
       group.add(lancePivot);
       for (const bg of boltGroups) lancePivot.add(bg);
 
-      const lanceLen = 4.2;
-      const crystalLanceGeo = trackGeo(buildCrystalLightningLanceGeometry(0.68, lanceLen, 7));
+      const lanceLen = 5.4;
+      const lanceRadius = 0.94;
+      const crystalLanceGeo = trackGeo(buildSketchLightningSpearheadGeometry(lanceRadius, lanceLen));
       crystalLanceGeo.translate(0, 0, -lanceLen * 0.52);
       crystalLanceGeo.rotateY(Math.PI / 2);
 
-      const innerLanceGeo = trackGeo(buildCrystalLightningLanceGeometry(0.35, lanceLen * 0.88, 7));
-      innerLanceGeo.translate(0, 0, -lanceLen * 0.44);
+      const innerLanceGeo = trackGeo(buildSketchLightningSpearheadGeometry(lanceRadius * 0.52, lanceLen * 0.94));
+      innerLanceGeo.translate(0, 0, -lanceLen * 0.48);
       innerLanceGeo.rotateY(Math.PI / 2);
 
       const innerLance = new THREE.Mesh(innerLanceGeo, cCoreMat);
@@ -496,39 +506,31 @@ export function createDamageEffectRig(
       lancePivot.add(bloomLance, innerLance, outerLance);
 
       const bins: [BoltPathSpec[], BoltPathSpec[], BoltPathSpec[]] = [[], [], []];
-      const arcBins: [StylizedArcChainSpec[], StylizedArcChainSpec[], StylizedArcChainSpec[]] = [[], [], []];
-      // 2 bold sweeping helical arcs gripping the piercing lance
-      for (let s = 0; s < 2; s++) {
-        const pts: THREE.Vector3[] = [];
-        const steps = 12;
-        const baseTheta = (s / 2) * Math.PI * 2;
-        for (let i = 0; i <= steps; i++) {
-          const f = i / steps;
-          const x = -lanceLen * 0.42 + f * lanceLen * 0.92;
-          const rCone = 0.8 * Math.pow(Math.max(0.08, 1 - f), 1.1) + 0.08;
-          const zig = i > 0 && i < steps ? (i % 2 === 0 ? 1 : -1) * 0.1 : 0;
-          const th = baseTheta + f * Math.PI * 2.6 + zig * 1.6;
-          pts.push(new THREE.Vector3(x, Math.cos(th) * (rCone + Math.abs(zig) * 0.4), Math.sin(th) * (rCone + Math.abs(zig) * 0.4)));
+      const rotY = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+      for (let p = 0; p < 3; p++) {
+        const specs = buildSketchLightningLanceSpecs(lanceRadius, lanceLen, 75 + p * 59, p * 0.65);
+        for (const sp of specs) {
+          const s = sp.start.clone().add(new THREE.Vector3(0, 0, -lanceLen * 0.52)).applyQuaternion(rotY);
+          const e = sp.end.clone().add(new THREE.Vector3(0, 0, -lanceLen * 0.52)).applyQuaternion(rotY);
+          bins[p].push({ ...sp, start: s, end: e });
         }
-        arcBins[s % 3].push({ points: pts, radius: 0.096, taperBothEnds: true });
       }
-      // 5 bold exit wound discharge arcs shooting out behind
-      for (let i = 0; i < 5; i++) {
-        const a = ((i / 4) - 0.5) * Math.PI * 1.05;
+      // 2 thick exit-wound discharge bolts shooting out along the rear side
+      for (let i = 0; i < 2; i++) {
+        const a = (i === 0 ? -1 : 1) * 0.58;
         bins[i % 3].push({
-          start: new THREE.Vector3(0.35, 0, 0),
-          end: new THREE.Vector3(1.85 + Math.cos(a) * 1.55, Math.sin(a) * 1.75, Math.sin(i * 1.7) * 0.75),
-          segments: 6,
-          jitter: 0.28,
-          radius: 0.09,
-          seed: 550 + i * 19,
+          start: new THREE.Vector3(0.45, 0, 0),
+          end: new THREE.Vector3(2.15 + Math.cos(a) * 1.45, Math.sin(a) * 1.65, Math.sin(i * 1.9) * 0.6),
+          segments: 5,
+          jitter: 0.42,
+          radius: 0.24,
+          seed: 550 + i * 29,
           forkCount: 0,
           taperEnds: false,
         });
       }
       for (let p = 0; p < 3; p++) {
-        addStylizedArcs(boltGroups[p], arcBins[p], p !== 2);
-        addDamageBolts(boltGroups[p], bins[p], p !== 2);
+        addDamageBolts(boltGroups[p], bins[p], p !== 2, 0.78, 1.78);
       }
 
       const rawRing = new THREE.TorusGeometry(0.68, 0.065, 4, 8);
@@ -557,8 +559,9 @@ export function createDamageEffectRig(
         entryRing.scale.setScalar(0.55 + pierce * 1.35);
         exitRing.scale.setScalar(0.45 + easeOutExpo(Math.max(0, u - 0.06)) * 1.85);
         exitRing.position.x = 0.52 + u * 1.25;
+        const activeBoltIdx = Math.floor(simTime * 14) % 3;
         for (let p = 0; p < 3; p++) {
-          boltGroups[p].visible = p === 0 || Math.sin(simTime * 40 + p * 2.1) > -0.45;
+          boltGroups[p].visible = p === activeBoltIdx;
           boltGroups[p].rotation.x = Math.floor(simTime * 15 + p) * 0.65;
         }
         updateSparks(simTime, pierce, scBase);
@@ -579,18 +582,15 @@ export function createDamageEffectRig(
         { p0: new THREE.Vector3(-2.15, 0.12, 0.25), p1: new THREE.Vector3(2.2, -0.15, -0.25) },
       ];
       for (let s = 0; s < slashes.length; s++) {
-        for (let k = 0; k < 2; k++) {
-          const jitterOff = new THREE.Vector3((k === 0 ? -0.18 : 0.18), (k === 0 ? 0.14 : -0.14), (k - 0.5) * 0.12);
-          bins[(s + k) % 3].push({
-            start: slashes[s].p0.clone().add(jitterOff),
-            end: slashes[s].p1.clone().sub(jitterOff),
-            segments: 6,
-            jitter: 0.26,
-            radius: k === 0 ? 0.118 : 0.086,
-            seed: 600 + s * 41 + k * 13,
-            forkCount: 0,
-          });
-        }
+        bins[s % 3].push({
+          start: slashes[s].p0.clone(),
+          end: slashes[s].p1.clone(),
+          segments: 6,
+          jitter: 0.42,
+          radius: 0.155,
+          seed: 600 + s * 41,
+          forkCount: 1,
+        });
       }
       for (let p = 0; p < 3; p++) addDamageBolts(boltGroups[p], bins[p], p !== 2);
 
@@ -609,8 +609,8 @@ export function createDamageEffectRig(
         updateSparks(simTime, pop, scBase * 1.08);
       };
     } else if (form === 'whirl') {
-      // Swirling Crystalline Thunder-Maelstrom Torrent: faceted swirling vortex blades + helical lightning bolts
-      const vortexBladesGeo = trackGeo(buildOrbEnergyBladeShellGeometry(1.12, 6));
+      // Swirling Purple Thunder-Maelstrom Torrent: faceted swirling vortex blades + thick helical lightning bolts
+      const vortexBladesGeo = trackGeo(buildOrbEnergyBladeShellGeometry(1.12, 5));
       const vortexCoreGeo = trackGeo(new THREE.OctahedronGeometry(0.55, 1));
       const vortexCore = new THREE.Mesh(vortexCoreGeo, cCoreMat);
       vortexCore.renderOrder = 16;
@@ -621,19 +621,19 @@ export function createDamageEffectRig(
       group.add(vortexBloom, vortexCore, vortexBlades);
 
       const bins: [BoltPathSpec[], BoltPathSpec[], BoltPathSpec[]] = [[], [], []];
-      for (let i = 0; i < 6; i++) {
-        const ang0 = (i / 6) * Math.PI * 2;
-        const ang1 = ang0 + (i % 2 === 0 ? 1.5 : -1.3);
-        const r0 = 0.62 + (i % 2) * 0.32;
-        const r1 = 0.72 + ((i + 1) % 2) * 0.32;
+      for (let i = 0; i < 3; i++) {
+        const ang0 = (i / 3) * Math.PI * 2;
+        const ang1 = ang0 + (i % 2 === 0 ? 1.65 : -1.4);
+        const r0 = 0.66 + (i % 2) * 0.3;
+        const r1 = 0.76 + ((i + 1) % 2) * 0.3;
         bins[i % 3].push({
           start: new THREE.Vector3(-2.15, Math.cos(ang0) * r0, Math.sin(ang0) * r0),
           end: new THREE.Vector3(2.3, Math.cos(ang1) * r1, Math.sin(ang1) * r1),
           segments: 7,
-          jitter: 0.26,
-          radius: i % 2 === 0 ? 0.112 : 0.084,
-          seed: 710 + i * 19,
-          forkCount: 0,
+          jitter: 0.42,
+          radius: 0.15,
+          seed: 710 + i * 29,
+          forkCount: 1,
         });
       }
       for (let p = 0; p < 3; p++) addDamageBolts(boltGroups[p], bins[p], p !== 2);
@@ -655,13 +655,12 @@ export function createDamageEffectRig(
         updateSparks(simTime, sustain ? 0.85 : easeOutExpo(u), scBase * 1.1);
       };
     } else {
-      // BASE BOLT DAMAGE: Crashing faceted sky-to-ground crystal thunderbolt spire + multi-directional anime arcs!
-      const crashSpireGeo = trackGeo(buildCrystalLightningLanceGeometry(0.66, 3.65, 6));
-      // Orient from upper sky (+Y) crashing downward into target ground
+      // BASE BOLT DAMAGE: Crashing sky-to-ground purple thunderbolt spire + thick jagged forked bolts!
+      const crashSpireGeo = trackGeo(buildCrystalLightningLanceGeometry(0.58, 3.65, 6));
       crashSpireGeo.rotateX(Math.PI / 2);
       crashSpireGeo.translate(0, 2.55, 0);
 
-      const crashCoreGeo = trackGeo(buildCrystalLightningLanceGeometry(0.32, 3.2, 6));
+      const crashCoreGeo = trackGeo(buildCrystalLightningLanceGeometry(0.28, 3.2, 6));
       crashCoreGeo.rotateX(Math.PI / 2);
       crashCoreGeo.translate(0, 2.45, 0);
 
@@ -674,32 +673,32 @@ export function createDamageEffectRig(
       group.add(crashBloom, crashCore, crashCrystal);
 
       const bins: [BoltPathSpec[], BoltPathSpec[], BoltPathSpec[]] = [[], [], []];
-      // 3 massive crashing sky-blue thunderbolts down across the wizard into the ground
+      // 3 massive thick purple thunderbolts crashing from sky across wizard into floor
       for (let i = 0; i < 3; i++) {
         const xSpread = (i - 1) * 0.92;
-        const zSpread = (i === 1 ? 0.28 : -0.26);
+        const zSpread = i === 1 ? 0.28 : -0.26;
         bins[i % 3].push({
           start: new THREE.Vector3(xSpread * 1.15, 2.95 + (i % 2) * 0.45, zSpread),
           end: new THREE.Vector3(-xSpread * 0.32, FLOOR_OFFSET_Y, -zSpread * 0.5),
           segments: 7,
-          jitter: 0.38,
-          radius: i === 1 ? 0.148 : 0.112,
+          jitter: 0.52,
+          radius: i === 1 ? 0.21 : 0.165,
           seed: 100 + i * 31.3,
-          forkCount: 0,
+          forkCount: 2,
           taperEnds: false,
         });
       }
-      // 4 bold radial ground/impact discharge arcs
-      for (let i = 0; i < 4; i++) {
-        const ang = (i / 4) * Math.PI * 2 + 0.35;
+      // 3 bold radial ground/impact discharge bolts
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2 + 0.35;
         bins[i % 3].push({
           start: new THREE.Vector3(0, -0.15, 0),
           end: new THREE.Vector3(Math.cos(ang) * 2.45, -0.15 + Math.sin(ang) * 1.75, Math.sin(ang * 2) * 0.65),
           segments: 5,
-          jitter: 0.28,
-          radius: 0.098,
+          jitter: 0.42,
+          radius: 0.135,
           seed: 350 + i * 23.7,
-          forkCount: 0,
+          forkCount: 1,
           taperEnds: false,
         });
       }
@@ -1474,13 +1473,13 @@ export function createFloorBeamRig(
     lightningExtraMats.push(fbCoreMat, fbGlassMat, fbBloomMat);
 
     lCoreMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#f8fdff'),
+      color: new THREE.Color('#faf5ff'),
       transparent: true,
       opacity: 0.98,
       depthWrite: true,
     });
     lGlowMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#38bdf8'),
+      color: new THREE.Color('#a855f7'),
       transparent: true,
       opacity: 0.85,
       depthWrite: false,
@@ -1488,11 +1487,11 @@ export function createFloorBeamRig(
     });
     lightningExtraMats.push(lCoreMat, lGlowMat);
 
-    // Towering vertically oriented Image-1 style fluted faceted crystal pillar erupting from floorY
+    // Towering vertically oriented purple crystal spire erupting from floorY
     lightningCrystalGroup = new THREE.Group();
-    const pillarCrystalGeo = buildCrystalLightningLanceGeometry(0.95, pillarHeight * 1.04, 7);
+    const pillarCrystalGeo = buildCrystalLightningLanceGeometry(0.84, pillarHeight * 1.04, 7);
     pillarCrystalGeo.rotateX(-Math.PI / 2);
-    const pillarCoreGeo = buildCrystalLightningLanceGeometry(0.46, pillarHeight * 0.94, 7);
+    const pillarCoreGeo = buildCrystalLightningLanceGeometry(0.4, pillarHeight * 0.94, 7);
     pillarCoreGeo.rotateX(-Math.PI / 2);
     lightningExtraGeos.push(pillarCrystalGeo, pillarCoreGeo);
 
@@ -1516,38 +1515,38 @@ export function createFloorBeamRig(
     bins[0].push({
       start: new THREE.Vector3(0, 0, 0),
       end: new THREE.Vector3(0, pillarHeight * 1.06, 0),
-      segments: 11,
-      jitter: 0.24,
-      radius: 0.11,
+      segments: 10,
+      jitter: 0.36,
+      radius: 0.165,
       seed: 91,
       forkCount: 3,
       taperEnds: false,
     });
-    for (let i = 0; i < 18; i++) {
-      const ang = (i / 18) * Math.PI * 2;
-      const rad0 = 0.2 + (i % 3) * 0.24;
-      const rad1 = 0.26 + (i % 4) * 0.26;
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const rad0 = 0.24 + (i % 2) * 0.24;
+      const rad1 = 0.32 + (i % 3) * 0.26;
       bins[i % 3].push({
         start: new THREE.Vector3(Math.cos(ang) * rad0, 0.08, Math.sin(ang) * rad0),
-        end: new THREE.Vector3(Math.cos(ang + 0.65) * rad1, pillarHeight * (0.88 + (i % 3) * 0.08), Math.sin(ang + 0.65) * rad1),
-        segments: 10,
-        jitter: 0.28 + (i % 3) * 0.08,
-        radius: i % 3 === 0 ? 0.064 : 0.038,
-        seed: 240 + i * 29.1,
-        forkCount: i % 2 === 0 ? 2 : 1,
+        end: new THREE.Vector3(Math.cos(ang + 0.72) * rad1, pillarHeight * (0.9 + (i % 3) * 0.08), Math.sin(ang + 0.72) * rad1),
+        segments: 9,
+        jitter: 0.44 + (i % 2) * 0.1,
+        radius: i % 2 === 0 ? 0.14 : 0.108,
+        seed: 240 + i * 31.1,
+        forkCount: 2,
         taperEnds: false,
       });
     }
-    // 12 radial ground fissure bolts crackling across the arena floor around the strike base
-    for (let i = 0; i < 12; i++) {
-      const ang = (i / 12) * Math.PI * 2;
+    // 6 thick radial ground fissure bolts crackling across the arena floor around the strike base
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
       bins[i % 3].push({
         start: new THREE.Vector3(0, 0.08, 0),
-        end: new THREE.Vector3(Math.cos(ang) * 2.1, 0.12 + (i % 2) * 0.24, Math.sin(ang) * 2.1),
+        end: new THREE.Vector3(Math.cos(ang) * 2.25, 0.14 + (i % 2) * 0.24, Math.sin(ang) * 2.25),
         segments: 6,
-        jitter: 0.2,
-        radius: 0.04,
-        seed: 520 + i * 17,
+        jitter: 0.34,
+        radius: 0.098,
+        seed: 520 + i * 23,
         forkCount: 1,
         taperEnds: false,
       });
@@ -1632,8 +1631,8 @@ export function createFloorBeamRig(
             lightningShards.instanceMatrix.needsUpdate = true;
           }
         }
-        lCoreMat.color.set('#f8fdff');
-        lGlowMat.color.set('#38bdf8');
+        lCoreMat.color.set('#faf5ff');
+        lGlowMat.color.set('#a855f7');
         lCoreMat.opacity = aliveAlpha;
         lGlowMat.opacity = aliveAlpha * (0.72 + strobe * 0.22);
         for (let p = 0; p < lightningBoltGroups.length; p++) {

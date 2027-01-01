@@ -112,6 +112,8 @@ export interface ArenaClashVisual {
     | 'resolve-breach'
     | 'resolve-surge'
     | 'resolve-standoff';
+  /** Normalized runway fraction [0..1] where the incoming projectile paused before entering Counter Clash. */
+  incomingStartU?: number;
 }
 
 export interface FloatingTextEvent {

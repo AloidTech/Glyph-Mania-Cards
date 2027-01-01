@@ -550,12 +550,12 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
             <div className="space-y-1.5">
               <div className="font-px text-[8px] text-[#5e4730]">COUNTER DRAW TIME</div>
               <div className="flex flex-wrap gap-1.5">
-                {([6, 8, 10, 12, 15, 20] as const).map((sec) => {
-                  const activeCounter = ([6, 8, 10, 12, 15, 20] as readonly number[]).includes(
+                {([15, 20, 30, 45] as const).map((sec) => {
+                  const activeCounter = ([15, 20, 30, 45] as readonly number[]).includes(
                     settings.counterTimeSec,
                   )
                     ? settings.counterTimeSec
-                    : 15;
+                    : 30;
                   return (
                     <button
                       key={sec}

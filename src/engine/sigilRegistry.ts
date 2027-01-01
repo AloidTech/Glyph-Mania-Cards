@@ -353,9 +353,9 @@ export const ELEMENT_VISUALS: Record<ElementId, ElementVisualData> = {
   LIGHTNING: {
     elementId: 'LIGHTNING',
     name: 'Electricity',
-    primaryColor: '#0284c7',
-    secondaryColor: '#38bdf8',
-    palette: ['#0284c7', '#38bdf8', '#7dd3fc', '#e0f2fe'],
+    primaryColor: '#9333ea',
+    secondaryColor: '#c084fc',
+    palette: ['#7e22ce', '#9333ea', '#c084fc', '#f3e8ff'],
     particleVfxKey: 'vfx_lightning_bolt',
   },
 };

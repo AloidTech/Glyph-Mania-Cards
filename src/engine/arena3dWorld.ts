@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { buildMergedFacetedBoltsGeometry, type BoltPathSpec } from './spellStudioVfx';
 import type { ActiveStatusEffect, ElementId, WizardReactionState } from './types';
 
 /** Shared 3D Arena World Constants (X axis = duel runway, Y = up, Z = camera depth). */
@@ -13,6 +14,8 @@ export interface Wizard3DRig {
   bodyGroup: THREE.Group;
   leftArmPivot: THREE.Group;
   rightArmPivot: THREE.Group;
+  leftLegPivot: THREE.Group;
+  rightLegPivot: THREE.Group;
   capeMesh: THREE.Mesh;
   staffCrystal: THREE.Mesh;
   crystalMat: THREE.MeshStandardMaterial;
@@ -21,6 +24,27 @@ export interface Wizard3DRig {
   stunOrbitGroup: THREE.Group;
   statusRingMesh: THREE.Mesh;
   statusRingMat: THREE.MeshBasicMaterial;
+  dampFloorGroup: THREE.Group;
+  dampPuddleMat: THREE.MeshStandardMaterial;
+  dampStainMat: THREE.MeshStandardMaterial;
+  dampRippleRings: THREE.Mesh[];
+  dampRippleMats: THREE.MeshBasicMaterial[];
+  dampPuddleDrops: THREE.InstancedMesh;
+  dampClothesDrops: THREE.InstancedMesh;
+  dampDropMat: THREE.MeshBasicMaterial;
+  electricAuraGroup: THREE.Group;
+  electricBoltFrames: THREE.Group[];
+  electricCoreMat: THREE.MeshBasicMaterial;
+  electricGlowMat: THREE.MeshBasicMaterial;
+  electricSparks: THREE.InstancedMesh;
+  electricSparkMat: THREE.MeshBasicMaterial;
+  fireAuraGroup: THREE.Group;
+  fireFlameFrames: THREE.Group[];
+  fireCoreMat: THREE.MeshBasicMaterial;
+  fireMidMat: THREE.MeshBasicMaterial;
+  fireEdgeMat: THREE.MeshBasicMaterial;
+  fireEmbers: THREE.InstancedMesh;
+  fireEmberMat: THREE.MeshBasicMaterial;
   baseX: number;
   facingDir: 1 | -1;
   dispose: () => void;
@@ -875,6 +899,40 @@ export function createWizard3DModel(playerIndex: 0 | 1): Wizard3DRig {
   rightHand.position.set(0, -0.56, 0.04);
   rightArmPivot.add(rightHand);
 
+  // 7b. Left & Right Leg Pivots + Stylized Boots (tucked inside robe hem at idle; splay out when knocked flat)
+  const legUpperGeo = trackGeo(new THREE.CylinderGeometry(0.095, 0.08, 0.42, 8));
+  legUpperGeo.translate(0, -0.21, 0);
+  const bootGeo = trackGeo(new THREE.BoxGeometry(0.18, 0.14, 0.28));
+  const bootCuffGeo = trackGeo(new THREE.BoxGeometry(0.2, 0.06, 0.2));
+
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.15, 0.56, 0.02);
+  bodyGroup.add(leftLegPivot);
+  const leftLegMesh = new THREE.Mesh(legUpperGeo, trimMat);
+  leftLegMesh.castShadow = true;
+  leftLegPivot.add(leftLegMesh);
+  const leftBootCuff = new THREE.Mesh(bootCuffGeo, goldMat);
+  leftBootCuff.position.set(0, -0.42, 0.01);
+  leftLegPivot.add(leftBootCuff);
+  const leftBoot = new THREE.Mesh(bootGeo, leatherMat);
+  leftBoot.position.set(0, -0.48, 0.05);
+  leftBoot.castShadow = true;
+  leftLegPivot.add(leftBoot);
+
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.position.set(0.15, 0.56, 0.02);
+  bodyGroup.add(rightLegPivot);
+  const rightLegMesh = new THREE.Mesh(legUpperGeo, trimMat);
+  rightLegMesh.castShadow = true;
+  rightLegPivot.add(rightLegMesh);
+  const rightBootCuff = new THREE.Mesh(bootCuffGeo, goldMat);
+  rightBootCuff.position.set(0, -0.42, 0.01);
+  rightLegPivot.add(rightBootCuff);
+  const rightBoot = new THREE.Mesh(bootGeo, leatherMat);
+  rightBoot.position.set(0, -0.48, 0.05);
+  rightBoot.castShadow = true;
+  rightLegPivot.add(rightBoot);
+
   const staffGroup = new THREE.Group();
   staffGroup.position.set(0.05, -0.54, 0.14);
   staffGroup.rotation.x = 0.32;
@@ -954,6 +1012,268 @@ export function createWizard3DModel(playerIndex: 0 | 1): Wizard3DRig {
   statusRingMesh.visible = false;
   root.add(statusRingMesh);
 
+  // 12. Water Damp Floor Stain, Glossy Puddles, Ripples, Puddle Splashes & Clothes Drip Droplets
+  const dampFloorGroup = new THREE.Group();
+  dampFloorGroup.visible = false;
+  dampFloorGroup.position.set(0, 0.025, 0);
+  root.add(dampFloorGroup);
+
+  const dampStainMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#0b1623',
+      roughness: 0.24,
+      metalness: 0.14,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    }),
+  );
+  const dampPuddleMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#1d6fa5',
+      emissive: '#072a45',
+      emissiveIntensity: 0.36,
+      roughness: 0.06,
+      metalness: 0.44,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  );
+
+  const puddleCircleGeo = trackGeo(new THREE.CircleGeometry(1.0, 18));
+  const stainDiscSpecs: Array<[number, number, number, number]> = [
+    [0, -0.24, 1.52, 1.72],
+    [0.42, 0.38, 0.88, 0.76],
+    [-0.92, -0.45, 0.84, 0.72],
+    [0.92, -0.42, 0.82, 0.74],
+  ];
+  for (const [sx, sz, rx, rz] of stainDiscSpecs) {
+    const stain = new THREE.Mesh(puddleCircleGeo, dampStainMat);
+    stain.rotation.x = -Math.PI / 2;
+    stain.position.set(sx, 0.002, sz);
+    stain.scale.set(rx, rz, 1);
+    stain.renderOrder = 2;
+    dampFloorGroup.add(stain);
+  }
+
+  const puddlePoolSpecs: Array<[number, number, number, number, number]> = [
+    [0, -0.22, 1.12, 1.32, 0.15],
+    [0.44, 0.42, 0.56, 0.48, -0.35],
+    [-0.88, -0.46, 0.54, 0.44, 0.42],
+    [0.88, -0.44, 0.52, 0.46, -0.48],
+    [-0.32, -1.16, 0.62, 0.52, 0.2],
+    [0.36, -1.12, 0.58, 0.48, -0.22],
+  ];
+  for (const [px, pz, rx, rz, rotZ] of puddlePoolSpecs) {
+    const pool = new THREE.Mesh(puddleCircleGeo, dampPuddleMat);
+    pool.rotation.set(-Math.PI / 2, 0, rotZ);
+    pool.position.set(px, 0.012, pz);
+    pool.scale.set(rx, rz, 1);
+    pool.renderOrder = 3;
+    dampFloorGroup.add(pool);
+  }
+
+  const dampRippleGeo = trackGeo(new THREE.RingGeometry(0.42, 0.5, 20));
+  const dampRippleRings: THREE.Mesh[] = [];
+  const dampRippleMats: THREE.MeshBasicMaterial[] = [];
+  for (let i = 0; i < 2; i++) {
+    const rMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#bae6fd',
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const rMesh = new THREE.Mesh(dampRippleGeo, rMat);
+    rMesh.rotation.x = -Math.PI / 2;
+    rMesh.position.set(i === 0 ? 0 : -0.45, 0.02, i === 0 ? -0.22 : -0.58);
+    rMesh.renderOrder = 4;
+    dampFloorGroup.add(rMesh);
+    dampRippleRings.push(rMesh);
+    dampRippleMats.push(rMat);
+  }
+
+  const dampDropGeo = trackGeo(new THREE.OctahedronGeometry(0.055, 0));
+  dampDropGeo.scale(0.68, 1.55, 0.68);
+  const dampDropMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#bae6fd',
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    }),
+  );
+  const DAMP_DROP_COUNT = 14;
+  const dampPuddleDrops = new THREE.InstancedMesh(dampDropGeo, dampDropMat, DAMP_DROP_COUNT);
+  dampPuddleDrops.frustumCulled = false;
+  dampPuddleDrops.renderOrder = 15;
+  dampFloorGroup.add(dampPuddleDrops);
+
+  const dampClothesDrops = new THREE.InstancedMesh(dampDropGeo, dampDropMat, DAMP_DROP_COUNT);
+  dampClothesDrops.frustumCulled = false;
+  dampClothesDrops.visible = false;
+  dampClothesDrops.renderOrder = 15;
+  bodyGroup.add(dampClothesDrops);
+
+  // 13. Persistent Ambient Purple Electricity Cage & Crackling Sparks (active while Lightning-shocked until next round)
+  const electricAuraGroup = new THREE.Group();
+  electricAuraGroup.visible = false;
+  root.add(electricAuraGroup);
+
+  const electricGlowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#a855f7',
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const electricCoreMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#faf5ff',
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const electricSparkMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#e9d5ff',
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+
+  const electricBoltFrames: THREE.Group[] = [];
+  for (let f = 0; f < 3; f++) {
+    const frameGrp = new THREE.Group();
+    const specs: BoltPathSpec[] = [];
+    for (let b = 0; b < 5; b++) {
+      const a0 = (b / 5) * Math.PI * 2 + f * 0.72;
+      const a1 = a0 + 0.95 + (b % 2 === 0 ? 0.35 : -0.35);
+      const r0 = 0.56 + ((b + f) % 2) * 0.16;
+      const r1 = 0.62 + ((b + f + 1) % 2) * 0.22;
+      const y0 = b === 4 ? 0.12 : 0.24 + (b % 3) * 0.55;
+      const y1 = b === 4 ? 0.08 : 0.85 + ((b + 1) % 3) * 0.52;
+      specs.push({
+        start: new THREE.Vector3(Math.cos(a0) * r0, y0, Math.sin(a0) * r0),
+        end: new THREE.Vector3(Math.cos(a1) * r1, y1, Math.sin(a1) * r1),
+        segments: 5,
+        jitter: 0.36,
+        radius: b % 2 === 0 ? 0.095 : 0.078,
+        seed: 210 + f * 43 + b * 17,
+        forkCount: b < 2 ? 1 : 0,
+        taperEnds: false,
+      });
+    }
+    const coreBoltGeo = trackGeo(
+      buildMergedFacetedBoltsGeometry(specs.map((s) => ({ ...s, radius: s.radius * 0.52 }))),
+    );
+    const glowBoltGeo = trackGeo(
+      buildMergedFacetedBoltsGeometry(specs.map((s) => ({ ...s, radius: s.radius * 1.48 }))),
+    );
+    const glowBoltMesh = new THREE.Mesh(glowBoltGeo, electricGlowMat);
+    glowBoltMesh.renderOrder = 15;
+    const coreBoltMesh = new THREE.Mesh(coreBoltGeo, electricCoreMat);
+    coreBoltMesh.renderOrder = 16;
+    frameGrp.add(glowBoltMesh, coreBoltMesh);
+    frameGrp.visible = f === 0;
+    electricAuraGroup.add(frameGrp);
+    electricBoltFrames.push(frameGrp);
+  }
+
+  const electricSparkGeo = trackGeo(new THREE.OctahedronGeometry(0.068, 0));
+  electricSparkGeo.scale(0.45, 2.2, 0.45);
+  const electricSparks = new THREE.InstancedMesh(electricSparkGeo, electricSparkMat, 12);
+  electricSparks.frustumCulled = false;
+  electricSparks.renderOrder = 17;
+  electricAuraGroup.add(electricSparks);
+
+  // 14. Persistent Burning DoT Flames & Rising Embers (active while burning/charred until next round)
+  const fireAuraGroup = new THREE.Group();
+  fireAuraGroup.visible = false;
+  bodyGroup.add(fireAuraGroup);
+
+  const fireEdgeMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#dc2626',
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const fireMidMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#f97316',
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const fireCoreMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#fde047',
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const fireEmberMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#fde047',
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    }),
+  );
+
+  const flameBladeGeo = trackGeo(new THREE.ConeGeometry(0.16, 0.62, 5));
+  flameBladeGeo.translate(0, 0.3, 0);
+  const fireFlameFrames: THREE.Group[] = [];
+  for (let f = 0; f < 3; f++) {
+    const frameGrp = new THREE.Group();
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2 + f * 0.42;
+      const rad = i % 2 === 0 ? 0.38 : 0.48;
+      const yBase = 0.25 + ((i + f) % 4) * 0.34;
+      const mat = i % 3 === 0 ? fireCoreMat : i % 3 === 1 ? fireMidMat : fireEdgeMat;
+      const tongue = new THREE.Mesh(flameBladeGeo, mat);
+      const hScale = (i % 3 === 0 ? 0.92 : i % 3 === 1 ? 1.15 : 1.28) + ((f + i) % 2) * 0.16;
+      tongue.position.set(Math.cos(ang) * rad, yBase, Math.sin(ang) * rad);
+      tongue.rotation.set(Math.sin(ang) * 0.18, ang, -Math.cos(ang) * 0.18);
+      tongue.scale.set(0.85, hScale, 0.62);
+      tongue.renderOrder = i % 3 === 0 ? 17 : 15;
+      frameGrp.add(tongue);
+    }
+    frameGrp.visible = f === 0;
+    fireAuraGroup.add(frameGrp);
+    fireFlameFrames.push(frameGrp);
+  }
+
+  const fireEmberGeo = trackGeo(new THREE.OctahedronGeometry(0.055, 0));
+  const fireEmbers = new THREE.InstancedMesh(fireEmberGeo, fireEmberMat, 14);
+  fireEmbers.frustumCulled = false;
+  fireEmbers.renderOrder = 18;
+  fireAuraGroup.add(fireEmbers);
+
   const baseX = isP1 ? -ARENA_3D_WIZARD_X : ARENA_3D_WIZARD_X;
   const facingDir: 1 | -1 = isP1 ? 1 : -1;
   root.position.set(baseX, ARENA_3D_GROUND_Y, 0);
@@ -964,6 +1284,8 @@ export function createWizard3DModel(playerIndex: 0 | 1): Wizard3DRig {
     bodyGroup,
     leftArmPivot,
     rightArmPivot,
+    leftLegPivot,
+    rightLegPivot,
     capeMesh,
     staffCrystal,
     crystalMat,
@@ -972,6 +1294,27 @@ export function createWizard3DModel(playerIndex: 0 | 1): Wizard3DRig {
     stunOrbitGroup,
     statusRingMesh,
     statusRingMat,
+    dampFloorGroup,
+    dampPuddleMat,
+    dampStainMat,
+    dampRippleRings,
+    dampRippleMats,
+    dampPuddleDrops,
+    dampClothesDrops,
+    dampDropMat,
+    electricAuraGroup,
+    electricBoltFrames,
+    electricCoreMat,
+    electricGlowMat,
+    electricSparks,
+    electricSparkMat,
+    fireAuraGroup,
+    fireFlameFrames,
+    fireCoreMat,
+    fireMidMat,
+    fireEdgeMat,
+    fireEmbers,
+    fireEmberMat,
     baseX,
     facingDir,
     dispose: () => {
@@ -984,6 +1327,14 @@ export function createWizard3DModel(playerIndex: 0 | 1): Wizard3DRig {
 /** Animates a 3D Wizard Rig every frame from combat reaction, cast state, statuses, and recoil. */
 const koStartByRig = new WeakMap<Wizard3DRig, { seq: number; startSec: number }>();
 const hitStartByRig = new WeakMap<Wizard3DRig, { seq: number; startSec: number }>();
+const waterHitStartByRig = new WeakMap<Wizard3DRig, { seq: number; startSec: number }>();
+const dampLevelByRig = new WeakMap<Wizard3DRig, { level: number; startSec: number }>();
+const charLevelByRig = new WeakMap<Wizard3DRig, { level: number; startSec: number }>();
+const _dampDummy = new THREE.Object3D();
+const _dampBaseColor = new THREE.Color();
+const _dampWetColor = new THREE.Color('#0c4a6e');
+const _charSootColor = new THREE.Color('#231814');
+const _hitRedColor = new THREE.Color('#dc2626');
 
 export function updateWizard3DAnimation(
   rig: Wizard3DRig,
@@ -1010,6 +1361,11 @@ export function updateWizard3DAnimation(
   let rightArmX = -0.45 + Math.cos(elapsedSec * 2.1) * 0.08;
   let leftArmZ = 0;
   let rightArmZ = 0;
+  let leftLegX = 0;
+  let rightLegX = 0;
+  let leftLegZ = 0;
+  let rightLegZ = 0;
+  let legScaleY = 1;
   let crystalPulse = 1.25 + Math.sin(elapsedSec * 4.0) * 0.35;
 
   const hasBurning =
@@ -1063,10 +1419,17 @@ export function updateWizard3DAnimation(
     posX -= rig.facingDir * (0.28 + fallEase * 0.58);
     tiltBackX = -1.52 * fallEase;
     swayZ = (rig.facingDir * 0.24) * fallEase;
-    rig.bodyGroup.position.y = Math.max(0.14, 0.26 - fallEase * 0.1 + bounce);
+    rig.bodyGroup.position.y = Math.max(0.28, 0.42 - fallEase * 0.06 + bounce);
     rig.capeMesh.rotation.x = 0.12 + fallEase * 0.45;
-    leftArmX = -0.35 - fallEase * 1.45;
-    rightArmX = -0.5 - fallEase * 1.15;
+    leftArmX = 0.06 * fallEase - 0.35 * (1 - fallEase);
+    rightArmX = 0.06 * fallEase - 0.5 * (1 - fallEase);
+    leftArmZ = -1.1 * fallEase;
+    rightArmZ = 1.1 * fallEase;
+    leftLegZ = -0.52 * fallEase;
+    rightLegZ = 0.52 * fallEase;
+    leftLegX = -0.14 * fallEase;
+    rightLegX = -0.14 * fallEase;
+    legScaleY = 1 + 0.28 * fallEase;
     crystalPulse = Math.max(0.08, 1.4 * (1 - fallEase));
   } else if (reaction.kind === 'victory') {
     koStartByRig.delete(rig);
@@ -1123,6 +1486,9 @@ export function updateWizard3DAnimation(
         rightArmX = -1.72;
         leftArmZ = -0.68;
         rightArmZ = 0.68;
+        leftLegZ = -0.45;
+        rightLegZ = 0.45;
+        legScaleY = 1.22;
       }
     } else if (hitForm === 'dash') {
       // Razor cross-slash whip-spin & stagger back
@@ -1154,60 +1520,140 @@ export function updateWizard3DAnimation(
       rightArmX = -0.82;
     }
 
-    // 2. Elemental Status / Knockdown Blend
-    if (reaction.kind === 'stun-knockdown') {
+    // 2. Elemental Status / Knockdown Blend (Earth/boosted stun topples flat; Lightning has its own electrocution arc stagger)
+    if (reaction.kind === 'stun-knockdown' && !isElectricHit) {
       // Let form signature opening hit (0..0.34s gut-pierce / whole-body fling) play, then topple cleanly to the stone floor
       const kdStart = hitForm === 'condense' || hitForm === 'compress' ? 0.34 : 0.04;
       const kdFrac = Math.max(0, Math.min(1, (hitElapsed - kdStart) / 0.24));
       if (kdFrac > 0) {
         const kdEase = 1 - Math.pow(1 - kdFrac, 2);
-        tiltBackX = THREE.MathUtils.lerp(tiltBackX, -1.28, kdEase);
-        rig.bodyGroup.position.y = THREE.MathUtils.lerp(rig.bodyGroup.position.y, 0.22, kdEase);
+        tiltBackX = THREE.MathUtils.lerp(tiltBackX, -1.36, kdEase);
+        rig.bodyGroup.position.y = THREE.MathUtils.lerp(rig.bodyGroup.position.y, 0.36, kdEase);
         posY = THREE.MathUtils.lerp(posY, ARENA_3D_GROUND_Y, kdEase);
-        leftArmX = THREE.MathUtils.lerp(leftArmX, -1.6, kdEase);
-        rightArmX = THREE.MathUtils.lerp(rightArmX, -1.3, kdEase);
-        leftArmZ *= 1 - kdEase;
-        rightArmZ *= 1 - kdEase;
+        leftArmX = THREE.MathUtils.lerp(leftArmX, -0.25, kdEase);
+        rightArmX = THREE.MathUtils.lerp(rightArmX, -0.25, kdEase);
+        leftArmZ = THREE.MathUtils.lerp(leftArmZ, -0.95, kdEase);
+        rightArmZ = THREE.MathUtils.lerp(rightArmZ, 0.95, kdEase);
+        leftLegZ = THREE.MathUtils.lerp(leftLegZ, -0.48, kdEase);
+        rightLegZ = THREE.MathUtils.lerp(rightLegZ, 0.48, kdEase);
+        leftLegX = THREE.MathUtils.lerp(leftLegX, -0.14, kdEase);
+        rightLegX = THREE.MathUtils.lerp(rightLegX, -0.14, kdEase);
+        legScaleY = THREE.MathUtils.lerp(legScaleY, 1.24, kdEase);
         rotY *= 1 - kdEase;
       }
     } else if (reaction.kind === 'wind-pushback') {
       posX -= rig.facingDir * 0.28 * boost;
       rig.capeMesh.rotation.x = 0.95;
     } else if (reaction.kind === 'burn-flail') {
-      rig.bodyGroup.position.y += Math.abs(Math.sin(elapsedSec * 16)) * 0.16;
-      swayZ += Math.sin(elapsedSec * 22) * 0.16;
-      leftArmX = Math.min(leftArmX, -1.5) + Math.sin(elapsedSec * 24) * 0.45;
-      rightArmX = Math.min(rightArmX, -1.4) + Math.cos(elapsedSec * 24) * 0.45;
+      // Dedicated Fire DoT animation: frantic flailing burst on impact, then smoldering/singed coughing shiver until next round
+      const settleU = Math.max(0, Math.min(1, (hitElapsed - 0.65) / 0.45));
+      const settleEase = 1 - Math.pow(1 - settleU, 2);
+      const flailAmp = THREE.MathUtils.lerp(1.0, 0.28, settleEase);
+      const burnHop = Math.abs(Math.sin(elapsedSec * (16 - settleEase * 8))) * 0.16 * flailAmp;
+      rig.bodyGroup.position.y += burnHop - settleEase * 0.08;
+      swayZ += Math.sin(elapsedSec * (22 - settleEase * 10)) * 0.16 * flailAmp;
+      tiltBackX = THREE.MathUtils.lerp(tiltBackX, -0.14 + Math.sin(elapsedSec * 9.5) * 0.06, settleEase);
+      leftArmX = THREE.MathUtils.lerp(
+        Math.min(leftArmX, -1.5) + Math.sin(elapsedSec * 24) * 0.45,
+        -0.82 + Math.sin(elapsedSec * 11) * 0.16,
+        settleEase,
+      );
+      rightArmX = THREE.MathUtils.lerp(
+        Math.min(rightArmX, -1.4) + Math.cos(elapsedSec * 24) * 0.45,
+        -0.74 + Math.cos(elapsedSec * 11) * 0.16,
+        settleEase,
+      );
     } else if (reaction.kind === 'soaked-shiver') {
       rig.bodyGroup.position.x += Math.sin(elapsedSec * 46) * 0.065;
     }
 
-    // High-voltage electric suspension & spasm (lifts player mid-air with arched back & splayed arms, then sets back down)
+    // Lightning electric suspension on hit, then persistent backward-leaning electrified convulsion until the next round
     if (isElectricHit) {
-      const liftT = Math.min(1, hitElapsed / 0.11);
+      const dropU = Math.max(0, Math.min(1, (hitElapsed - 0.36) / 0.24));
+      const dropEase = 1 - Math.pow(1 - dropU, 2);
+      const elecPeak = Math.min(1, hitElapsed / 0.1);
+      const elecEase = 1 - Math.pow(1 - elecPeak, 3);
+      const shockPulse = Math.sin(elapsedSec * 7.4 + (rig.facingDir > 0 ? 0 : 1.7)) > 0.68 ? 1.0 : 0.0;
+      const tremorScale = THREE.MathUtils.lerp(1.0, 0.45 + shockPulse * 0.55, dropEase);
+
+      const shockLiftY = ARENA_3D_GROUND_Y + (0.46 * boost + Math.sin(elapsedSec * 36) * 0.06) * elecEase;
+      posY = THREE.MathUtils.lerp(shockLiftY, ARENA_3D_GROUND_Y + shockPulse * 0.04, dropEase);
+      rig.bodyGroup.position.y = THREE.MathUtils.lerp(rig.bodyGroup.position.y, -0.04, dropEase);
+      rig.bodyGroup.position.x += Math.sin(elapsedSec * 52) * 0.042 * tremorScale;
+
+      tiltBackX = THREE.MathUtils.lerp(-0.58 * boost, -0.46 - shockPulse * 0.14, dropEase);
+      swayZ += Math.sin(elapsedSec * 54) * 0.16 * tremorScale;
+      rotY += Math.cos(elapsedSec * 44) * 0.12 * tremorScale;
+      leftArmX = THREE.MathUtils.lerp(-1.55, -0.95, dropEase) + Math.sin(elapsedSec * 42) * 0.22 * tremorScale;
+      rightArmX = THREE.MathUtils.lerp(-1.45, -0.88, dropEase) + Math.cos(elapsedSec * 42) * 0.22 * tremorScale;
+      leftArmZ = THREE.MathUtils.lerp(-0.62, -0.42 - shockPulse * 0.22, dropEase);
+      rightArmZ = THREE.MathUtils.lerp(0.62, 0.42 + shockPulse * 0.22, dropEase);
+      leftLegX = THREE.MathUtils.lerp(leftLegX, -0.16, dropEase);
+      rightLegX = THREE.MathUtils.lerp(rightLegX, -0.16, dropEase);
+      leftLegZ = THREE.MathUtils.lerp(leftLegZ, -0.18, dropEase);
+      rightLegZ = THREE.MathUtils.lerp(rightLegZ, 0.18, dropEase);
+    }
+
+    // Water hit: ALWAYS float slightly on initial impact, then whip out flat on the floor with hands & legs spread wide
+    // (Skipped on Stage 1 when a 2-stage spell still has a Stage 2 attack coming; triggers on the final Water attack!)
+    const isWaterWipeout = reaction.element === 'WATER' && !reaction.skipWipeout;
+    if (isWaterWipeout) {
+      let wTrack = waterHitStartByRig.get(rig);
+      if (!wTrack || wTrack.seq !== reaction.seq) {
+        wTrack = { seq: reaction.seq, startSec: elapsedSec };
+        waterHitStartByRig.set(rig, wTrack);
+      }
+      const waterElapsed = Math.max(0, elapsedSec - wTrack.startSec);
+
+      const liftT = Math.min(1, waterElapsed / 0.12);
       const liftEase = 1 - Math.pow(1 - liftT, 3);
-      const dropT = Math.max(0, Math.min(1, (hitElapsed - 0.68) / 0.28));
-      const dropEase = dropT * dropT;
-      const hangAmt =
-        reaction.kind === 'stun-knockdown' && hitElapsed > 0.34
-          ? liftEase * Math.max(0, 1 - (hitElapsed - 0.34) / 0.24)
-          : liftEase * (1 - dropEase);
-      const hoverH = (0.76 * boost) + Math.sin(elapsedSec * 30) * 0.055;
-      posY = Math.max(posY, ARENA_3D_GROUND_Y + hoverH * hangAmt);
+      const dropT = Math.max(0, Math.min(1, (waterElapsed - 0.32) / 0.22));
+      const floatHang = liftEase * (1 - dropT * dropT);
+      const waterHoverH = 0.52 * boost + Math.sin(elapsedSec * 24) * 0.04;
 
-      // Blend into wide-armed arched-back electrocution pose while suspended (letting condense keep its opening gut crunch)
-      const poseBlend = hitForm === 'condense' ? Math.max(0, Math.min(1, (hitElapsed - 0.14) / 0.12)) * hangAmt : hangAmt;
-      tiltBackX = THREE.MathUtils.lerp(tiltBackX, -0.34 * boost, poseBlend);
-      leftArmX = THREE.MathUtils.lerp(leftArmX, -1.28, poseBlend);
-      rightArmX = THREE.MathUtils.lerp(rightArmX, -1.28, poseBlend);
-      leftArmZ = THREE.MathUtils.lerp(leftArmZ, -0.94, poseBlend);
-      rightArmZ = THREE.MathUtils.lerp(rightArmZ, 0.94, poseBlend);
-      rig.capeMesh.rotation.x = Math.max(rig.capeMesh.rotation.x, 0.56 * hangAmt);
+      const whipT = Math.max(0, Math.min(1, (waterElapsed - 0.3) / 0.22));
+      const whipEase =
+        whipT < 0.5 ? 2 * whipT * whipT : 1 - Math.pow(-2 * whipT + 2, 2) / 2;
+      const slamBounce =
+        whipT > 0.84 && whipT < 1.0
+          ? Math.sin(((whipT - 0.84) / 0.16) * Math.PI) * 0.06
+          : 0;
+      const settleTremble = Math.max(0, 1 - Math.max(0, waterElapsed - 0.95) / 0.65);
 
-      rig.bodyGroup.position.x += Math.sin(elapsedSec * 76) * 0.082;
-      swayZ += Math.cos(elapsedSec * 64) * 0.095;
+      // Float up smoothly while getting hit, then slam cleanly down to ground on whip-out and stay flat until next round
+      posY = ARENA_3D_GROUND_Y + waterHoverH * floatHang;
+      posX = THREE.MathUtils.lerp(posX, rig.baseX - rig.facingDir * 0.52 * boost, whipEase);
+      rig.bodyGroup.position.y = THREE.MathUtils.lerp(
+        rig.bodyGroup.position.y,
+        0.44 + slamBounce,
+        whipEase,
+      );
+
+      // Lean back slightly while floating, then whip flat onto their back with arms & legs splayed wide
+      const floatTilt = THREE.MathUtils.lerp(tiltBackX, -0.42, liftEase);
+      tiltBackX = THREE.MathUtils.lerp(floatTilt, -1.52, whipEase);
+      rotY = THREE.MathUtils.lerp(rotY, 0, whipEase);
+      swayZ = THREE.MathUtils.lerp(
+        swayZ + Math.sin(elapsedSec * 18) * 0.12 * liftEase,
+        Math.sin(elapsedSec * 42) * 0.025 * settleTremble + Math.sin(elapsedSec * 2.6) * 0.012,
+        whipEase,
+      );
+
+      leftArmX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(leftArmX, -0.85, liftEase), 0.08, whipEase);
+      rightArmX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rightArmX, -0.85, liftEase), 0.08, whipEase);
+      leftArmZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(leftArmZ, -0.78, liftEase), -1.42, whipEase);
+      rightArmZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rightArmZ, 0.78, liftEase), 1.42, whipEase);
+
+      leftLegX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(leftLegX, -0.06, liftEase), -0.18, whipEase);
+      rightLegX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rightLegX, -0.06, liftEase), -0.18, whipEase);
+      leftLegZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(leftLegZ, -0.32, liftEase), -0.78, whipEase);
+      rightLegZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(rightLegZ, 0.32, liftEase), 0.78, whipEase);
+      legScaleY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(legScaleY, 1.12, liftEase), 1.38, whipEase);
+    } else {
+      waterHitStartByRig.delete(rig);
     }
   } else if (isCasting) {
+    waterHitStartByRig.delete(rig);
     // Heroic conjuration stance: hops slightly and thrusts arcane staff forward!
     rig.bodyGroup.position.y = 0.12 + Math.abs(Math.sin(elapsedSec * 7.5)) * 0.16;
     tiltBackX = 0.14;
@@ -1215,58 +1661,196 @@ export function updateWizard3DAnimation(
     rightArmX = -1.48;
     crystalPulse = 2.6 + Math.sin(elapsedSec * 14.0) * 0.65;
   } else if (hasBurning) {
+    waterHitStartByRig.delete(rig);
     swayZ = Math.sin(elapsedSec * 12) * 0.08;
   } else if (hasSoaked) {
+    waterHitStartByRig.delete(rig);
     rig.bodyGroup.position.x = Math.sin(elapsedSec * 28) * 0.03;
+  } else {
+    waterHitStartByRig.delete(rig);
   }
 
   rig.root.position.set(posX, posY, 0);
   rig.bodyGroup.rotation.set(tiltBackX, rotY, swayZ);
   rig.leftArmPivot.rotation.set(leftArmX, 0, leftArmZ);
   rig.rightArmPivot.rotation.set(rightArmX, 0, rightArmZ);
+  rig.leftLegPivot.rotation.set(leftLegX, 0, leftLegZ);
+  rig.rightLegPivot.rotation.set(rightLegX, 0, rightLegZ);
+  rig.leftLegPivot.scale.set(1, legScaleY, 1);
+  rig.rightLegPivot.scale.set(1, legScaleY, 1);
 
   // Spinning luminous staff crystal
   rig.staffCrystal.rotation.y = elapsedSec * (isCasting ? 5.2 : 1.8);
   rig.staffCrystal.rotation.x = elapsedSec * 1.1;
   rig.crystalMat.emissiveIntensity = crystalPulse;
 
-  // Hit / KO / status emissive feedback tint on robe (with brief dark shadow-silhouette flash for Whirl opening frame)
+  // Hit / KO / status emissive & damp cloth feedback on robe and mantle/cape
   if (typeof rig.robeMat.userData.baseColorHex !== 'number') {
     rig.robeMat.userData.baseColorHex = rig.robeMat.color.getHex();
+    rig.robeMat.userData.baseRoughness = rig.robeMat.roughness;
+    rig.robeMat.userData.baseEnvIntensity = rig.robeMat.envMapIntensity ?? 1.0;
+  }
+  if (typeof rig.trimMat.userData.baseColorHex !== 'number') {
+    rig.trimMat.userData.baseColorHex = rig.trimMat.color.getHex();
+    rig.trimMat.userData.baseRoughness = rig.trimMat.roughness;
+    rig.trimMat.userData.baseEnvIntensity = rig.trimMat.envMapIntensity ?? 1.0;
   }
   const baseRobeHex = rig.robeMat.userData.baseColorHex as number;
+  const baseTrimHex = rig.trimMat.userData.baseColorHex as number;
+  const isDampTarget =
+    hasSoaked ||
+    reaction.element === 'WATER' ||
+    (reaction.kind === 'ko' && (dampLevelByRig.get(rig)?.level ?? 0) > 0.1);
+  let dampTracker = dampLevelByRig.get(rig);
+  if (isDampTarget) {
+    if (!dampTracker) {
+      dampTracker = { level: 0, startSec: elapsedSec };
+      dampLevelByRig.set(rig, dampTracker);
+    }
+    const dampAge = Math.max(0, elapsedSec - dampTracker.startSec);
+    dampTracker.level = Math.min(1, dampAge / 0.24);
+  } else {
+    dampLevelByRig.delete(rig);
+    dampTracker = undefined;
+  }
+  const dampAmt = dampTracker?.level ?? 0;
+
+  // Persistent charred/blackened robe state after a Fire hit (lasts until the next round / KO reset)
+  const isCharTarget =
+    hasBurning ||
+    (reaction.kind !== 'idle' && reaction.kind !== 'victory' && reaction.element === 'FIRE') ||
+    (reaction.kind === 'ko' && (charLevelByRig.get(rig)?.level ?? 0) > 0.1);
+  let charTracker = charLevelByRig.get(rig);
+  if (isCharTarget) {
+    if (!charTracker) {
+      charTracker = { level: 0, startSec: elapsedSec };
+      charLevelByRig.set(rig, charTracker);
+    }
+    const charAge = Math.max(0, elapsedSec - charTracker.startSec);
+    charTracker.level = Math.min(1, charAge / 0.28);
+  } else {
+    charLevelByRig.delete(rig);
+    charTracker = undefined;
+  }
+  const charAmt = charTracker?.level ?? 0;
+
   const isWhirlShadowFlash =
     isHitReaction && reaction.form === 'whirl' && hitElapsed < 0.2;
+
+  // Explicit true-red damage flash on diffuse albedo so blue wizards flash crisp RED instead of pink/magenta
+  // and Water hits flash RED on initial impact instead of turning neon blue
+  const isDamageRedFlash =
+    reaction.kind !== 'ko' &&
+    reaction.kind !== 'victory' &&
+    ((isHit && reaction.kind !== 'burn-flail') ||
+      (isHitReaction &&
+        hitElapsed < 0.34 &&
+        reaction.element !== 'LIGHTNING' &&
+        !(reaction.element === 'WATER' && hitElapsed > 0.22)));
 
   if (isWhirlShadowFlash) {
     rig.robeMat.color.set('#08070d');
     rig.robeMat.emissive.set('#140d21');
     rig.robeMat.emissiveIntensity = 0.28;
   } else {
-    if (rig.robeMat.color.getHex() !== baseRobeHex) {
-      rig.robeMat.color.setHex(baseRobeHex);
+    // Compute base diffuse color (damp darkened OR charred/blackened OR original)
+    _dampBaseColor.setHex(baseRobeHex);
+    if (charAmt > 0.02) {
+      _dampBaseColor.multiplyScalar(1 - charAmt * 0.56);
+      _dampBaseColor.lerp(_charSootColor, charAmt * 0.48);
+    } else if (dampAmt > 0.02) {
+      _dampBaseColor.multiplyScalar(1 - dampAmt * 0.42);
+      _dampBaseColor.lerp(_dampWetColor, dampAmt * 0.14);
     }
+    if (isDamageRedFlash) {
+      _dampBaseColor.lerp(_hitRedColor, 0.78);
+    }
+    rig.robeMat.color.copy(_dampBaseColor);
+
+    _dampBaseColor.setHex(baseTrimHex);
+    if (charAmt > 0.02) {
+      _dampBaseColor.multiplyScalar(1 - charAmt * 0.56);
+      _dampBaseColor.lerp(_charSootColor, charAmt * 0.44);
+    } else if (dampAmt > 0.02) {
+      _dampBaseColor.multiplyScalar(1 - dampAmt * 0.42);
+      _dampBaseColor.lerp(_dampWetColor, dampAmt * 0.12);
+    }
+    if (isDamageRedFlash) {
+      _dampBaseColor.lerp(_hitRedColor, 0.78);
+    }
+    rig.trimMat.color.copy(_dampBaseColor);
+
+    if (charAmt > 0.02) {
+      rig.robeMat.roughness = THREE.MathUtils.lerp(
+        rig.robeMat.userData.baseRoughness as number,
+        0.96,
+        charAmt,
+      );
+      rig.robeMat.envMapIntensity = THREE.MathUtils.lerp(
+        rig.robeMat.userData.baseEnvIntensity as number,
+        0.45,
+        charAmt,
+      );
+      rig.trimMat.roughness = THREE.MathUtils.lerp(
+        rig.trimMat.userData.baseRoughness as number,
+        0.94,
+        charAmt,
+      );
+      rig.trimMat.envMapIntensity = THREE.MathUtils.lerp(
+        rig.trimMat.userData.baseEnvIntensity as number,
+        0.48,
+        charAmt,
+      );
+    } else if (dampAmt > 0.02) {
+      rig.robeMat.roughness = THREE.MathUtils.lerp(
+        rig.robeMat.userData.baseRoughness as number,
+        0.22,
+        dampAmt,
+      );
+      rig.robeMat.envMapIntensity = THREE.MathUtils.lerp(
+        rig.robeMat.userData.baseEnvIntensity as number,
+        1.75,
+        dampAmt,
+      );
+      rig.trimMat.roughness = THREE.MathUtils.lerp(
+        rig.trimMat.userData.baseRoughness as number,
+        0.24,
+        dampAmt,
+      );
+      rig.trimMat.envMapIntensity = THREE.MathUtils.lerp(
+        rig.trimMat.userData.baseEnvIntensity as number,
+        1.65,
+        dampAmt,
+      );
+    } else {
+      rig.robeMat.roughness = rig.robeMat.userData.baseRoughness as number;
+      rig.robeMat.envMapIntensity = rig.robeMat.userData.baseEnvIntensity as number;
+      rig.trimMat.roughness = rig.trimMat.userData.baseRoughness as number;
+      rig.trimMat.envMapIntensity = rig.trimMat.userData.baseEnvIntensity as number;
+    }
+
     if (reaction.kind === 'ko') {
       rig.robeMat.emissive.set('#450a0a');
       rig.robeMat.emissiveIntensity = 0.35;
     } else if (reaction.kind === 'victory') {
       rig.robeMat.emissive.set('#facc15');
       rig.robeMat.emissiveIntensity = 0.22 + Math.sin(elapsedSec * 6.5) * 0.1;
+    } else if (isDamageRedFlash) {
+      // Pure crimson hit flash with matching diffuse override so neither blue nor red robes turn pink/blue
+      rig.robeMat.emissive.set('#dc2626');
+      rig.robeMat.emissiveIntensity = 0.42;
     } else if (isHitReaction && reaction.element === 'LIGHTNING') {
-      // Rapid pure sky-blue/white electric arc flash across struck wizard's robes!
+      // Restrained vivid violet electric arc flash so red robes don't wash out into bright pink
+      const joltPeak = hitElapsed < 0.65 || Math.sin(elapsedSec * 7.4 + (rig.facingDir > 0 ? 0 : 1.7)) > 0.68;
       const shockBlink = Math.sin(elapsedSec * 52) > 0;
-      rig.robeMat.emissive.set(shockBlink ? '#f0f9ff' : '#38bdf8');
-      rig.robeMat.emissiveIntensity = shockBlink ? 0.92 : 0.62;
-    } else if (isHit || reaction.kind === 'hit-stagger' || reaction.kind === 'stun-knockdown') {
-      rig.robeMat.emissive.set('#ef4444');
-      rig.robeMat.emissiveIntensity = 0.55;
-    } else if (hasBurning) {
-      rig.robeMat.emissive.set('#f97316');
-      rig.robeMat.emissiveIntensity = 0.32 + Math.sin(elapsedSec * 12) * 0.14;
-    } else if (hasSoaked) {
-      rig.robeMat.emissive.set('#0284c7');
-      rig.robeMat.emissiveIntensity = 0.25;
+      rig.robeMat.emissive.set(joltPeak && shockBlink ? '#e9d5ff' : joltPeak ? '#9333ea' : '#6b21a8');
+      rig.robeMat.emissiveIntensity = joltPeak ? (shockBlink ? 0.56 : 0.38) : 0.22 + Math.sin(elapsedSec * 20) * 0.08;
+    } else if (hasBurning || charAmt > 0.02) {
+      // Subtle smoldering ember glow flickering on charred robes
+      rig.robeMat.emissive.set('#ea580c');
+      rig.robeMat.emissiveIntensity = (0.14 + Math.sin(elapsedSec * 12) * 0.08) * Math.max(charAmt, hasBurning ? 1 : 0);
     } else {
+      // Keep damp robes realistically wet & dark without flooding them with neon blue emissive
       rig.robeMat.emissive.set('#000000');
       rig.robeMat.emissiveIntensity = 0;
     }
@@ -1283,18 +1867,152 @@ export function updateWizard3DAnimation(
     rig.stunOrbitGroup.rotation.y = elapsedSec * 4.4;
   }
 
+  // Ground water puddles, damp floor stain, ripples & dripping droplets from soaked clothes
+  const isWipedOutFlat =
+    (reaction.element === 'WATER' && !reaction.skipWipeout) ||
+    (reaction.kind === 'ko' && dampAmt > 0.1);
+  if (dampAmt > 0.02) {
+    const grow = 0.35 + dampAmt * 0.65;
+    rig.dampFloorGroup.visible = true;
+    rig.dampFloorGroup.position.set(
+      0,
+      0.024 - (posY - ARENA_3D_GROUND_Y),
+      isWipedOutFlat ? -0.32 : 0,
+    );
+    rig.dampFloorGroup.scale.setScalar(grow);
+    rig.dampStainMat.opacity = 0.48 * dampAmt;
+    rig.dampPuddleMat.opacity = 0.78 * dampAmt;
+    rig.dampPuddleMat.emissiveIntensity = 0.3 + Math.sin(elapsedSec * 4.2) * 0.08;
+    rig.dampDropMat.opacity = 0.88 * dampAmt;
+
+    for (let i = 0; i < rig.dampRippleRings.length; i++) {
+      const cyc = (elapsedSec * 0.72 + i * 0.5) % 1;
+      const ring = rig.dampRippleRings[i];
+      const rMat = rig.dampRippleMats[i];
+      ring.scale.setScalar(0.45 + cyc * 1.95);
+      rMat.opacity = (1 - cyc) * 0.68 * dampAmt;
+    }
+
+    const puddleDropCount = rig.dampPuddleDrops.count;
+    for (let i = 0; i < puddleDropCount; i++) {
+      const cyc = (elapsedSec * (1.25 + (i % 3) * 0.25) + i / puddleDropCount) % 1;
+      const ang = i * 2.39996 + Math.floor(elapsedSec + i) * 0.05;
+      const rad = 0.35 + (i % 4) * 0.32 + cyc * 0.25;
+      const arcY = Math.sin(cyc * Math.PI) * (0.18 + (i % 3) * 0.08);
+      _dampDummy.position.set(Math.cos(ang) * rad, 0.03 + arcY, -0.2 + Math.sin(ang) * rad);
+      _dampDummy.rotation.set(0, ang, 0);
+      _dampDummy.scale.setScalar((0.65 + (i % 3) * 0.25) * (1 - cyc * 0.45) * dampAmt);
+      _dampDummy.updateMatrix();
+      rig.dampPuddleDrops.setMatrixAt(i, _dampDummy.matrix);
+    }
+    rig.dampPuddleDrops.instanceMatrix.needsUpdate = true;
+
+    rig.dampClothesDrops.visible = true;
+    const clothesDropCount = rig.dampClothesDrops.count;
+    for (let i = 0; i < clothesDropCount; i++) {
+      const cyc = (elapsedSec * (1.35 + (i % 4) * 0.22) + i / clothesDropCount) % 1;
+      const ang = i * 1.93;
+      const spread = 0.36 + (i % 3) * 0.18;
+      const startY = 0.55 + (i % 4) * 0.36;
+      const fallY = startY * (1 - cyc * cyc);
+      _dampDummy.position.set(Math.cos(ang) * spread, Math.max(0.04, fallY), Math.sin(ang) * spread);
+      _dampDummy.rotation.set(0, ang, 0);
+      _dampDummy.scale.setScalar((0.72 + (i % 3) * 0.22) * (1 - cyc * 0.3) * dampAmt);
+      _dampDummy.updateMatrix();
+      rig.dampClothesDrops.setMatrixAt(i, _dampDummy.matrix);
+    }
+    rig.dampClothesDrops.instanceMatrix.needsUpdate = true;
+  } else {
+    rig.dampFloorGroup.visible = false;
+    rig.dampClothesDrops.visible = false;
+  }
+
+  // Persistent Ambient Purple Electricity Aura & Crackling Sparks around Lightning-shocked wizard
+  const isElectricAuraActive =
+    reaction.kind !== 'ko' &&
+    reaction.kind !== 'victory' &&
+    reaction.kind !== 'idle' &&
+    reaction.element === 'LIGHTNING';
+  rig.electricAuraGroup.visible = isElectricAuraActive;
+  if (isElectricAuraActive) {
+    const joltSurge = hitElapsed < 0.65 || Math.sin(elapsedSec * 7.4 + (rig.facingDir > 0 ? 0 : 1.7)) > 0.68;
+    const activeFrame = Math.floor(elapsedSec * (joltSurge ? 22 : 13)) % rig.electricBoltFrames.length;
+    for (let f = 0; f < rig.electricBoltFrames.length; f++) {
+      rig.electricBoltFrames[f].visible = f === activeFrame;
+    }
+    const flicker = Math.sin(elapsedSec * 46) > -0.75 ? 1 : 0.35;
+    rig.electricCoreMat.opacity = (joltSurge ? 0.96 : 0.78) * flicker;
+    rig.electricGlowMat.opacity = (joltSurge ? 0.84 : 0.62) * flicker;
+    rig.electricSparkMat.opacity = (joltSurge ? 0.96 : 0.8) * flicker;
+    rig.electricAuraGroup.rotation.y = Math.floor(elapsedSec * 10) * 0.45 * rig.facingDir;
+
+    const sparkCount = rig.electricSparks.count;
+    for (let i = 0; i < sparkCount; i++) {
+      const cyc = (elapsedSec * (1.8 + (i % 3) * 0.45) + i / sparkCount) % 1;
+      const ang = i * 2.399 + Math.floor(elapsedSec * 12) * 0.25;
+      const rad = 0.45 + (i % 4) * 0.16 + Math.sin(cyc * Math.PI) * 0.22;
+      const yPos = 0.15 + ((i * 0.31 + cyc * 1.1) % 1.85);
+      const blink = Math.sin(elapsedSec * 42 + i * 2.1) > -0.35 ? 1 : 0.01;
+      _dampDummy.position.set(Math.cos(ang) * rad, yPos, Math.sin(ang) * rad);
+      _dampDummy.rotation.set(elapsedSec * 12 + i, ang, i * 0.7);
+      _dampDummy.scale.setScalar((0.7 + (i % 3) * 0.26) * blink * (joltSurge ? 1.25 : 0.95));
+      _dampDummy.updateMatrix();
+      rig.electricSparks.setMatrixAt(i, _dampDummy.matrix);
+    }
+    rig.electricSparks.instanceMatrix.needsUpdate = true;
+  }
+
+  // Persistent Ambient Flames & Rising Embers around burning/charred wizard until next round
+  const isFireAuraActive =
+    reaction.kind !== 'ko' &&
+    reaction.kind !== 'victory' &&
+    (hasBurning || (reaction.kind !== 'idle' && reaction.element === 'FIRE'));
+  rig.fireAuraGroup.visible = isFireAuraActive;
+  if (isFireAuraActive) {
+    const activeFireFrame = Math.floor(elapsedSec * 14) % rig.fireFlameFrames.length;
+    for (let f = 0; f < rig.fireFlameFrames.length; f++) {
+      rig.fireFlameFrames[f].visible = f === activeFireFrame;
+    }
+    const flicker = 0.88 + Math.sin(elapsedSec * 28) * 0.12;
+    rig.fireCoreMat.opacity = 0.96 * flicker;
+    rig.fireMidMat.opacity = 0.92 * flicker;
+    rig.fireEdgeMat.opacity = 0.86 * flicker;
+    rig.fireEmberMat.opacity = 0.92 * flicker;
+    rig.fireAuraGroup.rotation.y = Math.sin(elapsedSec * 6.0) * 0.22;
+
+    const emberCount = rig.fireEmbers.count;
+    for (let i = 0; i < emberCount; i++) {
+      const cyc = (elapsedSec * (0.95 + (i % 3) * 0.32) + i / emberCount) % 1;
+      const ang = i * 2.399 + elapsedSec * 1.4;
+      const rad = 0.34 + (i % 4) * 0.13 + Math.sin(cyc * Math.PI) * 0.16;
+      const yPos = 0.2 + cyc * 2.35;
+      _dampDummy.position.set(Math.cos(ang) * rad, yPos, Math.sin(ang) * rad);
+      _dampDummy.rotation.set(elapsedSec * 5 + i, ang, i * 0.7);
+      _dampDummy.scale.setScalar((0.85 - cyc * 0.52) * (0.78 + (i % 3) * 0.2));
+      _dampDummy.updateMatrix();
+      rig.fireEmbers.setMatrixAt(i, _dampDummy.matrix);
+    }
+    rig.fireEmbers.instanceMatrix.needsUpdate = true;
+  }
+
   // Ground status aura ring
-  const anyStatus = hasBurning || hasSoaked || hasWind || hasBleed;
+  const anyStatus = hasBurning || hasSoaked || hasWind || hasBleed || isElectricAuraActive || isFireAuraActive;
   rig.statusRingMesh.visible = anyStatus;
   if (anyStatus) {
-    const col = hasBurning
-      ? '#f97316'
-      : hasSoaked
-        ? '#38bdf8'
-        : hasWind
-          ? '#06b6d4'
-          : '#dc2626';
-    rig.statusRingMesh.position.y = 0.04 - (posY - ARENA_3D_GROUND_Y);
+    const col = isElectricAuraActive
+      ? '#a855f7'
+      : hasBurning
+        ? '#f97316'
+        : hasSoaked
+          ? '#38bdf8'
+          : hasWind
+            ? '#06b6d4'
+            : '#dc2626';
+    rig.statusRingMesh.position.set(
+      0,
+      0.04 - (posY - ARENA_3D_GROUND_Y),
+      isWipedOutFlat ? -0.45 : 0,
+    );
     rig.statusRingMat.color.set(col);
     rig.statusRingMat.opacity = 0.62 + Math.sin(elapsedSec * 7.0) * 0.18;
     rig.statusRingMesh.rotation.z = elapsedSec * 1.8;

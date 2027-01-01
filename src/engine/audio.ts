@@ -763,7 +763,29 @@ class RetroAudioEngine {
       return;
     }
 
-    // 1. Element Attack / Launch Foley
+    // 1. Sharp Launch Frame Transient (t = 0): punchy sub-bass thump + crisp air-snap to sell release boom
+    this.tone({
+      type: 'sine',
+      startFreq: 195,
+      endFreq: 44,
+      durationSec: 0.095,
+      delaySec: 0,
+      gainVal: 0.17,
+      attackSec: 0.001,
+    });
+    this.noise({
+      kind: 'white',
+      durationSec: 0.036,
+      delaySec: 0,
+      filterType: 'highpass',
+      startFreq: 2400,
+      endFreq: 950,
+      q: 1.5,
+      gainVal: 0.17,
+      attackSec: 0.001,
+    });
+
+    // 2. Element Attack / Launch Foley
     switch (element) {
       case 'FIRE': {
         // Crisp anime jet-flame ignition whoosh + punchy air-pop

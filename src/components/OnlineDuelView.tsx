@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Wifi } from 'lucide-react';
-import { ARENA_LAUNCH_MS, ARENA_RESUME_MS } from '../engine/arenaRunway';
+import {
+  ARENA_LAUNCH_MS,
+  ARENA_RESUME_MS,
+  ARENA_SLOWMO_START_U,
+  evalSlowMoFlightU,
+} from '../engine/arenaRunway';
 import { retroAudio } from '../engine/audio';
 import type { GlyphRecognizer } from '../engine/glyphRecognizer';
 import { resolveGlyph, shouldPopupErrorLive } from '../engine/glyphResolver';
@@ -309,6 +314,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
   ]);
   const liveMatchRef = useRef(match);
   liveMatchRef.current = match;
+  const lastReactionPausedURef = useRef<number>(ARENA_SLOWMO_START_U);
 
   const clearDamageCounters = useCallback(() => {
     for (const idx of [0, 1] as const) {
@@ -604,6 +610,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         element: CastRevealEvent['element'],
         boosted: boolean,
         form: FormKey | 'base' = 'base',
+        skipWipeout = false,
       ) => {
         setHitPlayer(targetIdx);
         setHitSeq((n) => n + 1);
@@ -627,19 +634,22 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             seq: Date.now(),
             form,
             element: element ?? undefined,
+            skipWipeout,
           };
           return next;
         });
+        const keepWaterWipeout = element === 'WATER' && !skipWipeout;
         schedule(() => {
           setFlashArena(false);
           setHitPlayer(null);
+          if (keepWaterWipeout) return;
           setWizardReactions((prev) => {
             if (prev[targetIdx].kind === 'ko' || prev[targetIdx].kind === 'victory') return prev;
             const next: [WizardReactionState, WizardReactionState] = [...prev];
             next[targetIdx] = { kind: 'idle', intensity: 'normal', seq: Date.now() };
             return next;
           });
-        }, 1200);
+        }, element === 'WATER' ? 1050 : 1200);
       };
 
       // Wait for the 2-panel Arena pan (820ms transition) to land cleanly before starting shatter/clash/launch timers
@@ -727,6 +737,8 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             counter: { ...c, strokes: ev.strokes },
             resolution: clash,
             phase: 'counter-manifest',
+            incomingStartU:
+              incoming.mode === 'PROJECTILE' ? lastReactionPausedURef.current : undefined,
           });
           schedule(() => {
             retroAudio.playSpellAttack(
@@ -850,16 +862,14 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
               setFrozenFighters(null);
               setReactionControlsReady(true);
               setArenaPlaybackActive(false);
-            }, 1500);
+            }, 2260);
           });
           return;
         }
         startAfterPan(() => {
           setCastingPlayer(ev.casterSeat);
           retroAudio.playSpellActivation(c.element, c.stage1Form, false);
-          schedule(() => {
-            retroAudio.playSpellAttack(c.element, c.stage1Form, false);
-          }, 140);
+          setTransientCaption(`Conjuring ${c.spellName}…`);
           setActionVisual({
             id: `act-${ev.seq}`,
             caster: ev.casterSeat,
@@ -868,17 +878,22 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             mode: c.mode,
             stage1Form: c.stage1Form,
             stage2Form: c.stage2Form,
-            phase: 'launching',
+            phase: 'spawning',
             recoilOffset: 0,
             strokes: ev.strokes,
           });
           schedule(() => {
-            setActionVisual((prev) => (prev ? { ...prev, phase: 'hover' } : null));
+            setTransientCaption(null);
             setCastingPlayer(null);
-            setFrozenFighters(null);
-            setReactionControlsReady(true);
-            setArenaPlaybackActive(false);
-          }, ARENA_LAUNCH_MS + 40);
+            retroAudio.playSpellAttack(c.element, c.stage1Form, false);
+            setActionVisual((prev) => (prev ? { ...prev, phase: 'launching' } : null));
+            schedule(() => {
+              setActionVisual((prev) => (prev ? { ...prev, phase: 'hover' } : null));
+              setFrozenFighters(null);
+              setReactionControlsReady(true);
+              setArenaPlaybackActive(false);
+            }, ARENA_LAUNCH_MS + 40);
+          }, 2260);
         });
         return;
       }
@@ -1121,6 +1136,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     const triggerDefenderHitReaction = (
       nowId: number,
       form: FormKey | 'base' = ev.contender.stage1Form,
+      skipWipeout = false,
     ) => {
       setHitPlayer(ev.defenderSeat);
       setHitSeq((n) => n + 1);
@@ -1142,12 +1158,15 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           seq: nowId,
           form,
           element: ev.contender.element,
+          skipWipeout,
         };
         return next;
       });
+      const keepWaterWipeout = ev.contender.element === 'WATER' && !skipWipeout;
       schedule(() => {
         setFlashArena(false);
         setHitPlayer(null);
+        if (keepWaterWipeout) return;
         setWizardReactions((prev) => {
           if (
             prev[ev.defenderSeat].kind === 'ko' ||
@@ -1159,7 +1178,7 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
           next[ev.defenderSeat] = { kind: 'idle', intensity: 'normal', seq: Date.now() };
           return next;
         });
-      }, 1450);
+      }, ev.contender.element === 'WATER' ? 1050 : 1450);
     };
 
     // Frame from attacker's perspective so the struck defender wizard (or erected wall) is visible on screen!
@@ -1330,11 +1349,12 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         );
         if (!hasStage2) {
           setFrozenFighters(null);
-          triggerDefenderHitReaction(Date.now(), ev.contender.stage1Form);
+          const skipInitialWhirlWipeout = isWhirlS1 && ev.contender.element === 'WATER';
+          triggerDefenderHitReaction(Date.now(), ev.contender.stage1Form, skipInitialWhirlWipeout);
           return;
         }
-        // When Stage 2 is present, show Stage 1 damage + reaction first, then erupt Form 2 out of the floor!
-        triggerDefenderHitReaction(Date.now(), ev.contender.stage1Form);
+        // When Stage 2 is present, skip Water wipeout on Stage 1 and trigger wipeout only on the final Stage 2 attack!
+        triggerDefenderHitReaction(Date.now(), ev.contender.stage1Form, true);
       }, impactAt);
 
       if (isWhirlS1 && !hasStage2) {
@@ -1343,26 +1363,46 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             surged: false,
             isWaveTick: true,
           });
+          if (ev.contender.element === 'WATER') {
+            triggerDefenderHitReaction(Date.now(), 'whirl', false);
+          }
         }, impactAt + 720);
       }
 
       if (hasStage2) {
-        const isWhirlS2 = ev.contender.stage2Form === 'whirl';
+        const s2Form = ev.contender.stage2Form!;
+        const isWhirlS2 = s2Form === 'whirl';
         const s2ApproachMs = isWhirlS2 ? 1140 : 800;
         const s2Delay = isWhirlS1 ? 920 : 560;
+        const s2CaptionPrefix =
+          s2Form === 'compress'
+            ? 'Overhead Drop'
+            : s2Form === 'dash'
+              ? 'Flash Slash'
+              : s2Form === 'condense'
+                ? 'Piercing Lance'
+                : 'Floor Vortex';
+        const s2BadgeTag =
+          s2Form === 'compress'
+            ? 'OVERHEAD COMPRESS'
+            : s2Form === 'dash'
+              ? 'FLASH SLASH'
+              : s2Form === 'condense'
+                ? 'PIERCING LANCE'
+                : 'VORTEX SURGE';
         schedule(() => {
-          retroAudio.playSpellActivation(ev.contender.element, ev.contender.stage2Form!, false);
+          retroAudio.playSpellActivation(ev.contender.element, s2Form, false);
           setTransientCaption(
-            `Floor Eruption · ${FORM_SPECS[ev.contender.stage2Form!].displayLabel}`,
+            `${s2CaptionPrefix} · ${FORM_SPECS[s2Form].displayLabel}`,
           );
           setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2-approach' } : null));
         }, impactAt + s2Delay);
         schedule(() => {
-          retroAudio.playSpellAttack(ev.contender.element, ev.contender.stage2Form!, false);
+          retroAudio.playSpellAttack(ev.contender.element, s2Form, false);
         }, impactAt + s2Delay + 280);
         schedule(() => {
           setFrozenFighters(null);
-          retroAudio.playSpellHit(ev.contender.element, ev.contender.stage2Form!, {
+          retroAudio.playSpellHit(ev.contender.element, s2Form, {
             isStage2: true,
           });
           setActionVisual((prev) => (prev ? { ...prev, phase: 'stage2' } : null));
@@ -1370,11 +1410,12 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
             ev.defenderSeat,
             stage2Share,
             elVis.secondaryColor,
-            ev.stunSec > 0 ? `STUN -${formatSecondsShort(ev.stunSec)}` : 'FLOOR BEAM',
+            ev.stunSec > 0 ? `STUN -${formatSecondsShort(ev.stunSec)}` : s2BadgeTag,
           );
           triggerDefenderHitReaction(
             Date.now(),
-            ev.contender.stage2Form ?? ev.contender.stage1Form,
+            s2Form,
+            false,
           );
         }, impactAt + s2Delay + s2ApproachMs);
         schedule(() => {
@@ -1553,6 +1594,17 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
     !effectiveFlipEvent &&
     !isCardPlayHolding &&
     !arenaPlaybackActive;
+
+  // Track exact live paused runway fraction while reaction-window slow-mo is active
+  useEffect(() => {
+    if (match.phase === 'reaction-window') {
+      const totalMs = Math.max(1000, snapshot.settings.reactionWindowSec * 1000);
+      const prog = reactionControlsReady
+        ? Math.min(1, Math.max(0, 1 - match.timerRemainingMs / totalMs))
+        : 0;
+      lastReactionPausedURef.current = evalSlowMoFlightU(prog);
+    }
+  }, [match.phase, match.timerRemainingMs, reactionControlsReady, snapshot.settings.reactionWindowSec]);
 
   // If a player reconnects straight into reaction-window (no active flip/preview), open controls right away
   useEffect(() => {

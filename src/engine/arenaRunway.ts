@@ -3,17 +3,17 @@ import type { MovementMode } from './types';
 /** Total horizontal span of the side-scrolling arena runway as a multiple of viewport width. */
 export const ARENA_RUNWAY_SPAN = 1.76;
 
-/** Initial fast launch duration (ms) from caster portal until cinematic time-slow begins at mid-runway. */
-export const ARENA_LAUNCH_MS = 1080;
+/** Initial fast launch duration (ms) from caster portal until cinematic time-slow begins past mid-runway. */
+export const ARENA_LAUNCH_MS = 820;
 
 /** Final charge duration (ms) snapping back to full speed from slow-motion into the defending wizard. */
 export const ARENA_RESUME_MS = 520;
 
-/** Normalized flight fraction [0..1] where cinematic time-slow kicks in (exact runway midpoint 0.50). */
-export const ARENA_SLOWMO_START_U = 0.5;
+/** Normalized flight fraction [0..1] where cinematic time-slow & counter timer begin (past runway midpoint 0.50). */
+export const ARENA_SLOWMO_START_U = 0.58;
 
-/** Normalized flight fraction [0..1] reached as the reaction window expires (past midpoint 0.50). */
-export const ARENA_SLOWMO_END_U = 0.74;
+/** Normalized flight fraction [0..1] reached as the reaction window expires (well into defender's half). */
+export const ARENA_SLOWMO_END_U = 0.8;
 
 /** Shared mutable camera state synchronized across DOM, PixiJS, and Three.js layers. */
 export interface ArenaCameraState {
@@ -182,14 +182,10 @@ export function getClashRunwayPoints(
   };
 }
 
-/** Shared launch progression curve: brief snap-back coil on first 8%, then smooth cubic deceleration into bullet-time. */
+/** Shared launch progression curve: immediate high-velocity ease-out burst out of the portal that decays cleanly without floatiness. */
 export function evalLaunchSurgeU(elapsedMs: number, durationMs = ARENA_LAUNCH_MS): number {
   const u = Math.max(0, Math.min(1, elapsedMs / Math.max(1, durationMs)));
-  if (u < 0.08) {
-    return -(u / 0.08) * 0.03;
-  }
-  const t = (u - 0.08) / 0.92;
-  return 1 - Math.pow(1 - t, 3);
+  return 1 - Math.pow(1 - u, 3.8);
 }
 
 /** Normalized full-runway position [0 .. ARENA_SLOWMO_START_U] during initial fast launch. */

@@ -172,12 +172,12 @@ export const ElementPixelIcon: React.FC<{ element: ElementId; className?: string
   if (element === 'LIGHTNING') {
     return (
       <svg viewBox="0 0 10 10" aria-hidden="true" className={className}>
-        <rect x="5" y="0" width="3" height="2" fill="#0284c7" />
-        <rect x="4" y="2" width="3" height="2" fill="#38bdf8" />
-        <rect x="2" y="4" width="6" height="2" fill="#7dd3fc" />
-        <rect x="4" y="4" width="2" height="2" fill="#f0f9ff" />
-        <rect x="4" y="6" width="3" height="2" fill="#38bdf8" />
-        <rect x="3" y="8" width="2" height="2" fill="#0284c7" />
+        <rect x="5" y="0" width="3" height="2" fill="#7e22ce" />
+        <rect x="4" y="2" width="3" height="2" fill="#a855f7" />
+        <rect x="2" y="4" width="6" height="2" fill="#d8b4fe" />
+        <rect x="4" y="4" width="2" height="2" fill="#faf5ff" />
+        <rect x="4" y="6" width="3" height="2" fill="#a855f7" />
+        <rect x="3" y="8" width="2" height="2" fill="#7e22ce" />
       </svg>
     );
   }

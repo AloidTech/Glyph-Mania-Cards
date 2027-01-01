@@ -169,12 +169,12 @@ const ELEMENT_LANDED_TEXT: Record<
     darkGlow: '0 0 12px rgba(45,212,191,0.94), 0 0 26px rgba(15,118,110,0.78), 2px 2px 0 #134e4a',
   },
   LIGHTNING: {
-    lightColor: '#0284c7',
-    lightSub: '#0369a1',
-    lightGlow: '0 0 10px rgba(56,189,248,0.82), 0 0 22px rgba(125,211,252,0.56), 1.5px 1.5px 0 rgba(224,242,254,0.95)',
-    darkColor: '#e0f2fe',
-    darkSub: '#7dd3fc',
-    darkGlow: '0 0 12px rgba(56,189,248,0.96), 0 0 26px rgba(2,132,199,0.84), 2px 2px 0 #0c4a6e',
+    lightColor: '#7e22ce',
+    lightSub: '#6b21a8',
+    lightGlow: '0 0 10px rgba(168,85,247,0.84), 0 0 22px rgba(192,132,252,0.58), 1.5px 1.5px 0 rgba(243,232,255,0.95)',
+    darkColor: '#f3e8ff',
+    darkSub: '#d8b4fe',
+    darkGlow: '0 0 12px rgba(168,85,247,0.96), 0 0 26px rgba(126,34,206,0.86), 2px 2px 0 #3b0764',
   },
 };
 

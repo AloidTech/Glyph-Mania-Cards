@@ -337,5 +337,6 @@ export interface WizardReactionState {
   seq: number;
   form?: FormKey | 'base';
   element?: ElementId;
+  skipWipeout?: boolean;
 }
 

@@ -361,21 +361,17 @@ function normalizeSettings(
     next.castTimeSec = patch.castTimeSec;
   }
   if (
-    patch.counterTimeSec === 6 ||
-    patch.counterTimeSec === 8 ||
-    patch.counterTimeSec === 10 ||
-    patch.counterTimeSec === 12 ||
     patch.counterTimeSec === 15 ||
-    patch.counterTimeSec === 20
+    patch.counterTimeSec === 20 ||
+    patch.counterTimeSec === 30 ||
+    patch.counterTimeSec === 45
   ) {
     next.counterTimeSec = patch.counterTimeSec;
   } else if (
-    next.counterTimeSec !== 6 &&
-    next.counterTimeSec !== 8 &&
-    next.counterTimeSec !== 10 &&
-    next.counterTimeSec !== 12 &&
     next.counterTimeSec !== 15 &&
-    next.counterTimeSec !== 20
+    next.counterTimeSec !== 20 &&
+    next.counterTimeSec !== 30 &&
+    next.counterTimeSec !== 45
   ) {
     next.counterTimeSec = DEFAULT_LOBBY_SETTINGS.counterTimeSec;
   }

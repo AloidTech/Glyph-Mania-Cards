@@ -423,7 +423,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                     maxPlayers: hostMaxPlayers,
                     maxHp: hostHp,
                     castTimeSec: hostCastTime,
-                    counterTimeSec: 15,
+                    counterTimeSec: 30,
                     reactionWindowSec: 5,
                     stampMode: hostStampMode,
                   });

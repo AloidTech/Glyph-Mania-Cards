@@ -406,6 +406,7 @@ export function resolveGlyph(
         id: `err-low-conf-${sg.slot}`,
         code: 'LOW_CONFIDENCE',
         severity: 'error',
+        popupTiming: sg.slot === 'C' ? 'live' : 'on-play',
         slots: [sg.slot],
         userMessage: `${SLOT_DISPLAY_NAME[sg.slot]} (${sg.displayLabel}) only reached ${pct}% confidence (needs ${minPct}%+). Erase and redraw it more cleanly.`,
         devMessage: `[LOW_CONFIDENCE] Solidity gate blocked: Slot ${sg.slot} (${sg.systemKey}, mlLabel="${sg.mlLabel}") confidence=${sg.confidence.toFixed(3)} < ${MIN_SOLID_CONFIDENCE.toFixed(2)} minimum threshold.`,
