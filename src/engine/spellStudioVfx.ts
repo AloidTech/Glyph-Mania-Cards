@@ -1705,7 +1705,8 @@ export function createCrystallineLightningMaterial(
     vertexShader: CRYSTALLINE_LIGHTNING_VERTEX_SHADER,
     fragmentShader: CRYSTALLINE_LIGHTNING_FRAGMENT_SHADER,
     transparent: true,
-    depthWrite: layerMode === 'core',
+    // Keep depthWrite false so the Pass 2 depth-edge ink outline never draws black lines over lightning cores.
+    depthWrite: false,
     side: doubleSided || layerMode === 'crystal' ? THREE.DoubleSide : THREE.FrontSide,
     blending: layerMode === 'bloom' ? THREE.AdditiveBlending : THREE.NormalBlending,
     uniforms: {
@@ -3553,6 +3554,7 @@ export function createDualShellSpellRig(
       color: new THREE.Color('#faf5ff'),
       transparent: true,
       opacity: 0.98,
+      // Enable depthWrite so lightning bolts render crisp black depth-edge outlines.
       depthWrite: true,
       side: THREE.DoubleSide,
     });

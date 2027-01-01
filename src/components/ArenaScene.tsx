@@ -1583,7 +1583,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
       {winner && (
         <div className="absolute inset-0 z-40 bg-[#14100c]/65 flex items-center justify-center p-4 mland:p-2">
           <div
-            className={`w-full max-w-sm mland:max-w-xs border-[4px] mland:border-[3px] bg-[#efe0c2] p-6 mland:p-3.5 text-center space-y-4 mland:space-y-2 ${
+            className={`w-full max-w-md mland:max-w-sm border-[4px] mland:border-[3px] bg-[#efe0c2] p-5 sm:p-6 mland:p-3.5 text-center space-y-4 mland:space-y-2 ${
               winner.id === 0
                 ? 'border-[#b91c1c] pixel-shadow-red'
                 : 'border-[#1d4ed8] pixel-shadow-blue'
@@ -1604,12 +1604,12 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                   ? `${opponentStatus.nickname} left the room.`
                   : 'Both spellbooks are ready for a rematch.'}
             </p>
-            <div className="flex items-center gap-2.5 mland:gap-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center gap-2.5 mland:gap-2">
               {onReturnToRoom ? (
                 <button
                   type="button"
                   onClick={onReturnToRoom}
-                  className={`pixel-btn bg-[#faf3e2] text-[9.5px] mland:text-[8px] min-h-[50px] mland:min-h-[34px] px-3.5 mland:px-2.5 whitespace-nowrap cursor-pointer ${
+                  className={`pixel-btn min-w-0 sm:flex-1 text-[9px] mland:text-[7.5px] leading-snug min-h-[46px] mland:min-h-[34px] px-3 mland:px-2.5 py-2 mland:py-1 text-center whitespace-normal cursor-pointer bg-[#faf3e2] ${
                     winner.id === 0
                       ? 'text-[#7f1d1d] border-[#991b1b] hover:bg-[#f2e4c7]'
                       : 'text-[#1e3a8a] border-[#1e40af] hover:bg-[#f2e4c7]'
@@ -1621,7 +1621,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 <button
                   type="button"
                   onClick={onGoHome}
-                  className={`pixel-btn bg-[#faf3e2] text-[10px] mland:text-[8px] min-h-[50px] mland:min-h-[34px] px-4 mland:px-3 whitespace-nowrap cursor-pointer ${
+                  className={`pixel-btn min-w-0 sm:flex-1 text-[9.5px] mland:text-[7.5px] leading-snug min-h-[46px] mland:min-h-[34px] px-3.5 mland:px-2.5 py-2 mland:py-1 text-center whitespace-normal cursor-pointer bg-[#faf3e2] ${
                     winner.id === 0
                       ? 'text-[#7f1d1d] border-[#991b1b] hover:bg-[#f2e4c7]'
                       : 'text-[#1e3a8a] border-[#1e40af] hover:bg-[#f2e4c7]'
@@ -1634,7 +1634,7 @@ export const ArenaScene: React.FC<ArenaSceneProps> = ({
                 type="button"
                 disabled={rematchDisabled}
                 onClick={onRestart}
-                className={`pixel-btn flex-1 text-white text-[10.5px] mland:text-[8.5px] min-h-[50px] mland:min-h-[34px] px-4 mland:px-3 whitespace-nowrap cursor-pointer disabled:opacity-55 ${
+                className={`pixel-btn min-w-0 sm:flex-1 text-white text-[9.5px] mland:text-[7.5px] leading-snug min-h-[46px] mland:min-h-[34px] px-3.5 mland:px-2.5 py-2 mland:py-1 text-center whitespace-normal cursor-pointer disabled:opacity-55 ${
                   winner.id === 0
                     ? 'bg-[#d62828] hover:bg-[#b91c1c] border-[#7f1d1d]'
                     : 'bg-[#1d4ed8] hover:bg-[#1e40af] border-[#1e3a8a]'

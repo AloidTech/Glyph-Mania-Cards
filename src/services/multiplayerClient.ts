@@ -283,6 +283,7 @@ export class MultiplayerSocketClient {
       this.reconnectAttempt = 0;
       this.detachReconnectListeners();
       this.onStatusCb?.('connected');
+      this.flushPendingMessages();
       this.startHeartbeat();
     };
 
@@ -364,18 +365,41 @@ export class MultiplayerSocketClient {
     }, delay);
   }
 
-  public send(msg: ClientWsMessage): void {
+  private pendingMessages: ClientWsMessage[] = [];
+
+  private flushPendingMessages(): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    try {
-      this.ws.send(JSON.stringify(msg));
-    } catch {
-      // Ignore transient send error
+    if (this.pendingMessages.length === 0) return;
+    const queued = this.pendingMessages.splice(0);
+    for (const m of queued) {
+      try {
+        this.ws.send(JSON.stringify(m));
+      } catch {
+        // Ignore transient send error
+      }
+    }
+  }
+
+  public send(msg: ClientWsMessage): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify(msg));
+      } catch {
+        // Ignore transient send error
+      }
+      return;
+    }
+    if (this.ws && this.ws.readyState === WebSocket.CONNECTING && msg.type !== 'ping') {
+      if (this.pendingMessages.length < 24) {
+        this.pendingMessages.push(msg);
+      }
     }
   }
 
   public disconnect(silent = false): void {
     this.intentionalClose = true;
     this.activeTicket = null;
+    this.pendingMessages = [];
     this.detachReconnectListeners();
     this.stopHeartbeat();
     if (this.reconnectTimer !== null) {

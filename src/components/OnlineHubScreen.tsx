@@ -61,6 +61,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
   const [hostPrivacy, setHostPrivacy] = useState<RoomPrivacy>('public');
   const [hostMaxPlayers, setHostMaxPlayers] = useState<RoomMaxPlayers>(2);
   const [hostCastTime, setHostCastTime] = useState<15 | 20 | 30 | 45 | 60>(30);
+  const [hostCounterTime, setHostCounterTime] = useState<15 | 20 | 30 | 45>(20);
   const [hostHp, setHostHp] = useState<60 | 100 | 150>(150);
   const [hostStampMode, setHostStampMode] = useState<StampAssistMode>('stamp');
   const [nameDraft, setNameDraft] = useState(nickname);
@@ -386,6 +387,28 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
 
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
                   <span className="font-px text-[8px] text-[#5e4730] whitespace-nowrap">
+                    COUNTER DRAW
+                  </span>
+                  <div className="grid grid-cols-4 sm:flex gap-1">
+                    {([15, 20, 30, 45] as const).map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setHostCounterTime(sec)}
+                        className={`font-px text-[8px] px-2 py-1.5 sm:py-1 border-2 border-[#4f3a26] cursor-pointer whitespace-nowrap ${
+                          hostCounterTime === sec
+                            ? 'bg-[#201710] text-[#f4d18b]'
+                            : 'bg-[#fbf4e4] hover:bg-[#e5cfac] text-[#1f150d]'
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+                  <span className="font-px text-[8px] text-[#5e4730] whitespace-nowrap">
                     QUICK STAMPS
                   </span>
                   <div className="grid grid-cols-3 sm:flex gap-1">
@@ -423,7 +446,7 @@ export const OnlineHubScreen: React.FC<OnlineHubScreenProps> = ({
                     maxPlayers: hostMaxPlayers,
                     maxHp: hostHp,
                     castTimeSec: hostCastTime,
-                    counterTimeSec: 30,
+                    counterTimeSec: hostCounterTime,
                     reactionWindowSec: 5,
                     stampMode: hostStampMode,
                   });

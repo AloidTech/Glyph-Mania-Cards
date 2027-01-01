@@ -1449,6 +1449,20 @@ export class MultiplayerRoomManager {
     }
   }
 
+  private maybeAutoStartTwoPlayerRoom(room: InternalRoom): boolean {
+    if (room.settings.maxPlayers !== 2) return false;
+    if (room.members.size !== 2) return false;
+    const [m0, m1] = Array.from(room.members.values());
+    if (!m0 || !m1) return false;
+    if (!m0.connected || !m1.connected) return false;
+    if (!m0.ready || !m1.ready) return false;
+    if (m0.activeMatchId || m1.activeMatchId) return false;
+    if (m0.startingPairingId || m1.startingPairingId) return false;
+    const [p0, p1] = m0.isHost ? [m0, m1] : [m1, m0];
+    this.beginChallengePairing(room, p0, p1);
+    return true;
+  }
+
   private launchPairedMatch(room: InternalRoom, pairing: InternalPairing): void {
     const p0 = room.members.get(pairing.p0Id);
     const p1 = room.members.get(pairing.p1Id);
@@ -1562,7 +1576,6 @@ export class MultiplayerRoomManager {
     // ── Lobby-level actions (only when not currently inside an active match) ──
     if (msg.type === 'lobby:update-settings') {
       if (!member.isHost) return;
-      if (now - member.lastActionAt < 120) return;
       member.lastActionAt = now;
       const prevRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}:${room.settings.arenaTimeOfDay ?? 'random'}`;
       room.settings = normalizeSettings(room.settings, msg.settings, room.members.size);
@@ -1576,6 +1589,7 @@ export class MultiplayerRoomManager {
         }
         room.challenges.clear();
       }
+      if (this.maybeAutoStartTwoPlayerRoom(room)) return;
       this.broadcastRoomState(room);
       return;
     }
@@ -1601,6 +1615,8 @@ export class MultiplayerRoomManager {
             }
           }
         }
+      } else if (this.maybeAutoStartTwoPlayerRoom(room)) {
+        return;
       }
       this.broadcastRoomState(room);
       return;
@@ -2036,7 +2052,14 @@ export class MultiplayerRoomManager {
       match.playbackHoldUntil = 0;
       if (msg.choice === 'counter') {
         match.eventSeq += 1;
-        const totalMs = Math.max(6_000, match.settings.counterTimeSec * 1000);
+        const validCounterSec =
+          match.settings.counterTimeSec === 15 ||
+          match.settings.counterTimeSec === 20 ||
+          match.settings.counterTimeSec === 30 ||
+          match.settings.counterTimeSec === 45
+            ? match.settings.counterTimeSec
+            : DEFAULT_LOBBY_SETTINGS.counterTimeSec;
+        const totalMs = validCounterSec * 1000;
         match.phase = 'counter-draw';
         match.drawingSeat = mySeat;
         match.reactingSeat = null;

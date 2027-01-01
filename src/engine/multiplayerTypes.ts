@@ -32,7 +32,7 @@ export const DEFAULT_LOBBY_SETTINGS: LobbySettings = {
   maxPlayers: 2,
   maxHp: 150,
   castTimeSec: 30,
-  counterTimeSec: 30,
+  counterTimeSec: 20,
   reactionWindowSec: 5,
   stampMode: 'stamp',
   arenaTimeOfDay: 'random',

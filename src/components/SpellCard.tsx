@@ -518,8 +518,17 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', resize);
+      vv.addEventListener('scroll', resize);
+    }
     return () => {
       observer.disconnect();
+      if (vv) {
+        vv.removeEventListener('resize', resize);
+        vv.removeEventListener('scroll', resize);
+      }
       if (renderRafRef.current !== null) {
         window.cancelAnimationFrame(renderRafRef.current);
         renderRafRef.current = null;
@@ -561,9 +570,11 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
 
   const toNorm = (clientX: number, clientY: number, rect?: DOMRect | null) => {
     const r = rect ?? canvasRef.current!.getBoundingClientRect();
+    const w = r.width || 1;
+    const h = r.height || 1;
     return {
-      x: Math.max(0, Math.min(1, (clientX - r.left) / r.width)),
-      y: Math.max(0, Math.min(1, (clientY - r.top) / r.height)),
+      x: Math.max(0, Math.min(1, (clientX - r.left) / w)),
+      y: Math.max(0, Math.min(1, (clientY - r.top) / h)),
     };
   };
 
@@ -590,7 +601,11 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (disabled) return;
     onPadInteract();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture quirks on mobile WebKit
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     cachedRectRef.current = rect;
     const pt = toNorm(e.clientX, e.clientY, rect);
@@ -620,14 +635,18 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (drawTool === 'erase' && !disabled) {
-      const rect = erasingRef.current
-        ? (cachedRectRef.current ?? e.currentTarget.getBoundingClientRect())
-        : e.currentTarget.getBoundingClientRect();
+      // Always read a fresh bounding rect so iOS Safari toolbar collapse, scrolling,
+      // or layout shifts triggered on pointerdown never offset strokes vertically.
+      const rect = e.currentTarget.getBoundingClientRect();
+      cachedRectRef.current = rect;
       const pt = toNorm(e.clientX, e.clientY, rect);
       updateEraserCursorDom(pt, rect);
       if (erasingRef.current) {
         const native = e.nativeEvent as PointerEvent;
-        const events = native.getCoalescedEvents ? native.getCoalescedEvents() : [native];
+        const events =
+          e.pointerType !== 'touch' && native.getCoalescedEvents
+            ? native.getCoalescedEvents()
+            : [native];
         let prev = lastErasePtRef.current ?? pt;
         let anyChanged = false;
         for (let i = 0; i < events.length; i++) {
@@ -646,11 +665,15 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
 
     const current = activeStrokeRef.current;
     if (!current) return;
-    const rect = cachedRectRef.current ?? e.currentTarget.getBoundingClientRect();
+    const rect = e.currentTarget.getBoundingClientRect();
+    cachedRectRef.current = rect;
     const now = Date.now();
     const tDelta = Math.max(0, now - (current.startedAt ?? now));
     const native = e.nativeEvent as PointerEvent;
-    const events = native.getCoalescedEvents ? native.getCoalescedEvents() : [native];
+    const events =
+      e.pointerType !== 'touch' && native.getCoalescedEvents
+        ? native.getCoalescedEvents()
+        : [native];
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       const p = toNorm(ev.clientX, ev.clientY, rect);
@@ -1003,7 +1026,7 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
           <div className="p-2 pt-1.5 pb-0 mland:p-1.5 mland:pt-1 mland:pb-0">
             <div
               data-draw-pad="true"
-              className={`relative aspect-square w-full border-[3px] mland:border-2 bg-[#faf3e2] overflow-hidden transition-colors ${
+              className={`relative aspect-square w-full border-[3px] mland:border-2 bg-[#faf3e2] overflow-hidden touch-none overscroll-none transition-colors ${
                 drawTool === 'erase'
                   ? 'border-[#d62828]'
                   : isStationary

@@ -568,6 +568,18 @@ export default function App() {
   const [onlineBusy, setOnlineBusy] = useState<string | null>(null);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [onlineNotice, setOnlineNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!onlineNotice) return;
+    const timer = window.setTimeout(() => setOnlineNotice(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [onlineNotice]);
+
+  useEffect(() => {
+    if (!onlineError) return;
+    const timer = window.setTimeout(() => setOnlineError(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [onlineError]);
   const [latestCastReveal, setLatestCastReveal] = useState<CastRevealEvent | null>(null);
   const [latestPreviewRelease, setLatestPreviewRelease] = useState<{
     seq: number;
@@ -835,12 +847,11 @@ export default function App() {
               break;
             case 'room:timer-sync':
               setRoomSnapshot((prev) =>
-                prev && prev.match
+                prev && prev.match && prev.match.phase === msg.phase
                   ? {
                       ...prev,
                       match: {
                         ...prev.match,
-                        phase: msg.phase,
                         timerRemainingMs: msg.timerRemainingMs,
                         timerTotalMs: msg.timerTotalMs,
                         timerPaused: msg.timerPaused ?? false,
@@ -4708,9 +4719,11 @@ export default function App() {
           snapshot={roomSnapshot}
           connectionState={connectionState}
           noticeMessage={onlineNotice}
-          onUpdateSettings={(patch) =>
-            mpSocketRef.current?.send({ type: 'lobby:update-settings', settings: patch })
-          }
+          onClearNotice={() => setOnlineNotice(null)}
+          onUpdateSettings={(patch) => {
+            retroAudio.playToggle();
+            mpSocketRef.current?.send({ type: 'lobby:update-settings', settings: patch });
+          }}
           onToggleReady={(ready) => mpSocketRef.current?.send({ type: 'lobby:set-ready', ready })}
           onChallengeMember={(targetMemberId) => {
             retroAudio.playToggle();

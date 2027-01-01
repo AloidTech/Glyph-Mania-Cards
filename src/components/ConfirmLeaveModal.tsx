@@ -33,7 +33,7 @@ export const ConfirmLeaveModal: React.FC<ConfirmLeaveModalProps> = ({
       onClick={onCancel}
     >
       <div
-        className="w-full max-w-[380px] border-[4px] border-[#1f150d] outline outline-2 outline-[#8b7257] bg-[#efe0c2] p-5 pixel-shadow space-y-4 text-[#1f150d]"
+        className="w-full max-w-[420px] border-[4px] border-[#1f150d] outline outline-2 outline-[#8b7257] bg-[#efe0c2] p-4 sm:p-5 pixel-shadow space-y-4 text-[#1f150d]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">
@@ -48,18 +48,18 @@ export const ConfirmLeaveModal: React.FC<ConfirmLeaveModalProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-1">
+        <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-end gap-2 pt-1">
           <button
             type="button"
             onClick={onCancel}
-            className="pixel-btn text-[8.5px] px-3.5 py-2.5 bg-[#fbf4e4] hover:bg-[#e7d4b0] text-[#1f150d] cursor-pointer whitespace-nowrap"
+            className="pixel-btn min-w-0 text-[8.5px] leading-snug px-3.5 py-2.5 bg-[#fbf4e4] hover:bg-[#e7d4b0] text-[#1f150d] cursor-pointer text-center whitespace-normal"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`pixel-btn text-[8.5px] px-3.5 py-2.5 text-[#fbf4e4] cursor-pointer whitespace-nowrap ${
+            className={`pixel-btn min-w-0 text-[8.5px] leading-snug px-3.5 py-2.5 text-[#fbf4e4] cursor-pointer text-center whitespace-normal ${
               danger
                 ? 'bg-[#b91c1c] hover:bg-[#991b1b] pixel-shadow-red-sm'
                 : 'bg-[#241a11] hover:bg-[#34261a]'

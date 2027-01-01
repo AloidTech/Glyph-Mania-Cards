@@ -25,7 +25,7 @@ export interface MatchSettings {
 
 export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
   castTimeSec: 30,
-  counterTimeSec: 30,
+  counterTimeSec: 20,
   startingHp: 150,
   defendWindowSec: 5,
   stampMode: 'stamp',
