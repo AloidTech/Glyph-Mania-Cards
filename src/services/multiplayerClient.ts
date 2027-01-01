@@ -211,14 +211,32 @@ export async function leaveOnlineSessionHttp(): Promise<void> {
   }
 }
 
+export async function updateOnlineRoomSettingsHttp(
+  settings: Partial<LobbySettings>,
+): Promise<RoomSnapshot> {
+  const res = await fetch(`${getApiBaseUrl()}/api/multiplayer/settings`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildHeaders(true),
+    body: JSON.stringify({ settings }),
+  });
+  const data = (await res.json()) as { snapshot?: RoomSnapshot; error?: string };
+  if (!res.ok || !data.snapshot) {
+    throw new Error(data.error || 'Could not update room rules.');
+  }
+  return data.snapshot;
+}
+
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 export type ReconnectFailureReason = 'expired' | 'network';
 
 export class MultiplayerSocketClient {
   private ws: WebSocket | null = null;
   private heartbeatTimer: number | null = null;
+  private pongWatchdogTimer: number | null = null;
   private reconnectTimer: number | null = null;
   private reconnectAttempt = 0;
+  private lastServerMessageAt = 0;
   private intentionalClose = false;
   private activeTicket: string | null = null;
   private onMessageCb: ((msg: ServerWsMessage) => void) | null = null;
@@ -229,7 +247,10 @@ export class MultiplayerSocketClient {
   private readonly handleVisibilityOrOnline = () => {
     if (this.intentionalClose) return;
     if (document.hidden) return;
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) return;
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.verifyAliveOrReconnect();
+      return;
+    }
     if (this.ws && this.ws.readyState === WebSocket.CONNECTING) return;
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
@@ -271,6 +292,59 @@ export class MultiplayerSocketClient {
     this.openSocket(wsTicket, 'connecting');
   }
 
+  private forceDropDeadSocket(): void {
+    this.stopHeartbeat();
+    this.clearPongWatchdog();
+    const dead = this.ws;
+    this.ws = null;
+    if (dead) {
+      try {
+        dead.close();
+      } catch {
+        // Ignore close error on stale socket
+      }
+    }
+    if (!this.intentionalClose) {
+      this.scheduleReconnect();
+    }
+  }
+
+  private clearPongWatchdog(): void {
+    if (this.pongWatchdogTimer !== null) {
+      window.clearTimeout(this.pongWatchdogTimer);
+      this.pongWatchdogTimer = null;
+    }
+  }
+
+  /** Proactively verify an apparently OPEN socket responds to ping, else force-reconnect immediately. */
+  public verifyAliveOrReconnect(): void {
+    if (this.intentionalClose) return;
+    if (!this.ws) {
+      if (this.reconnectTimer === null) {
+        this.scheduleReconnect();
+      }
+      return;
+    }
+    if (this.ws.readyState !== WebSocket.OPEN) return;
+
+    const sentAt = Date.now();
+    try {
+      this.ws.send(JSON.stringify({ type: 'ping', clientTime: sentAt } satisfies ClientWsMessage));
+    } catch {
+      this.forceDropDeadSocket();
+      return;
+    }
+
+    this.clearPongWatchdog();
+    this.pongWatchdogTimer = window.setTimeout(() => {
+      this.pongWatchdogTimer = null;
+      if (this.intentionalClose) return;
+      if (this.lastServerMessageAt < sentAt) {
+        this.forceDropDeadSocket();
+      }
+    }, 2800);
+  }
+
   private openSocket(wsTicket: string, initialStatus: ConnectionState): void {
     this.activeTicket = wsTicket;
     this.onStatusCb?.(initialStatus);
@@ -281,7 +355,9 @@ export class MultiplayerSocketClient {
     ws.onopen = () => {
       if (this.ws !== ws) return;
       this.reconnectAttempt = 0;
-      this.detachReconnectListeners();
+      this.lastServerMessageAt = Date.now();
+      this.clearPongWatchdog();
+      this.attachReconnectListeners();
       this.onStatusCb?.('connected');
       this.flushPendingMessages();
       this.startHeartbeat();
@@ -289,6 +365,8 @@ export class MultiplayerSocketClient {
 
     ws.onmessage = (ev) => {
       if (this.ws !== ws) return;
+      this.lastServerMessageAt = Date.now();
+      this.clearPongWatchdog();
       try {
         const msg = JSON.parse(String(ev.data)) as ServerWsMessage;
         this.onMessageCb?.(msg);
@@ -300,6 +378,7 @@ export class MultiplayerSocketClient {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.stopHeartbeat();
+      this.clearPongWatchdog();
       this.ws = null;
       if (this.intentionalClose) {
         this.onStatusCb?.('disconnected');
@@ -316,8 +395,13 @@ export class MultiplayerSocketClient {
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.heartbeatTimer = window.setInterval(() => {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      if (Date.now() - this.lastServerMessageAt > 12_500) {
+        this.forceDropDeadSocket();
+        return;
+      }
       this.send({ type: 'ping', clientTime: Date.now() });
-    }, 4500);
+    }, 4000);
   }
 
   private stopHeartbeat(): void {
@@ -351,6 +435,7 @@ export class MultiplayerSocketClient {
 
   private scheduleReconnect(): void {
     if (this.intentionalClose) return;
+    if (this.reconnectTimer !== null) return;
     this.attachReconnectListeners();
     this.onStatusCb?.('reconnecting');
     const delay =
@@ -367,6 +452,28 @@ export class MultiplayerSocketClient {
 
   private pendingMessages: ClientWsMessage[] = [];
 
+  private queuePendingMessage(msg: ClientWsMessage): void {
+    if (msg.type === 'ping') return;
+    if (msg.type === 'lobby:update-settings') {
+      const existingIdx = this.pendingMessages.findIndex(
+        (m) => m.type === 'lobby:update-settings',
+      );
+      if (existingIdx !== -1) {
+        const existing = this.pendingMessages[existingIdx];
+        if (existing.type === 'lobby:update-settings') {
+          this.pendingMessages[existingIdx] = {
+            type: 'lobby:update-settings',
+            settings: { ...existing.settings, ...msg.settings },
+          };
+          return;
+        }
+      }
+    }
+    if (this.pendingMessages.length < 24) {
+      this.pendingMessages.push(msg);
+    }
+  }
+
   private flushPendingMessages(): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     if (this.pendingMessages.length === 0) return;
@@ -380,20 +487,27 @@ export class MultiplayerSocketClient {
     }
   }
 
-  public send(msg: ClientWsMessage): void {
+  public send(msg: ClientWsMessage): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       try {
         this.ws.send(JSON.stringify(msg));
+        return true;
       } catch {
-        // Ignore transient send error
-      }
-      return;
-    }
-    if (this.ws && this.ws.readyState === WebSocket.CONNECTING && msg.type !== 'ping') {
-      if (this.pendingMessages.length < 24) {
-        this.pendingMessages.push(msg);
+        if (msg.type !== 'ping') {
+          this.queuePendingMessage(msg);
+          this.forceDropDeadSocket();
+        }
+        return false;
       }
     }
+    if (
+      !this.intentionalClose &&
+      msg.type !== 'ping' &&
+      (!this.ws || this.ws.readyState === WebSocket.CONNECTING)
+    ) {
+      this.queuePendingMessage(msg);
+    }
+    return false;
   }
 
   public disconnect(silent = false): void {
@@ -402,6 +516,7 @@ export class MultiplayerSocketClient {
     this.pendingMessages = [];
     this.detachReconnectListeners();
     this.stopHeartbeat();
+    this.clearPongWatchdog();
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

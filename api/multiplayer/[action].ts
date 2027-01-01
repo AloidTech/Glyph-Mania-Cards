@@ -1,7 +1,7 @@
 import process from 'node:process';
 
 const ALLOWED_GET_ACTIONS = new Set(['rooms']);
-const ALLOWED_POST_ACTIONS = new Set(['create', 'join', 'resume', 'leave']);
+const ALLOWED_POST_ACTIONS = new Set(['create', 'join', 'resume', 'leave', 'settings']);
 
 function getUpstreamBase(): string {
   return (process.env.MULTIPLAYER_UPSTREAM_URL || '').trim().replace(/\/+$/, '');

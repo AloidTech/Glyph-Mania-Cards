@@ -104,12 +104,12 @@ export const WaitingLobbyScreen: React.FC<WaitingLobbyScreenProps> = ({
     const locked = rulesLocked || extraDisabled;
     if (locked) {
       return active
-        ? 'bg-[#2a2119] text-[#e5cfa1] border-2 border-[#6e5a44] cursor-not-allowed opacity-95'
-        : 'bg-[#e6d8be]/75 text-[#8a7257] border-2 border-dashed border-[#a68f74] cursor-not-allowed opacity-70';
+        ? 'bg-[#2a2119] text-[#e5cfa1] border-2 border-[#6e5a44] cursor-not-allowed opacity-95 touch-manipulation'
+        : 'bg-[#e6d8be]/75 text-[#8a7257] border-2 border-dashed border-[#a68f74] cursor-not-allowed opacity-70 touch-manipulation';
     }
     return active
-      ? 'bg-[#201710] text-[#f4d18b] border-2 border-[#4f3a26] cursor-pointer'
-      : 'bg-[#fbf4e4] hover:bg-[#e5cfac] text-[#1f150d] border-2 border-[#4f3a26] cursor-pointer';
+      ? 'bg-[#201710] text-[#f4d18b] border-2 border-[#4f3a26] cursor-pointer touch-manipulation'
+      : 'bg-[#fbf4e4] hover:bg-[#e5cfac] active:bg-[#d8be92] text-[#1f150d] border-2 border-[#4f3a26] cursor-pointer touch-manipulation';
   };
 
   const copyText = async (text: string, type: 'code' | 'link') => {

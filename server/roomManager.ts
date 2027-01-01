@@ -64,7 +64,7 @@ import {
 
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const DISCONNECT_GRACE_MS = 20_000;
-const HEARTBEAT_TIMEOUT_MS = 10_000;
+const HEARTBEAT_TIMEOUT_MS = 20_000;
 const ROOM_IDLE_TTL_MS = 30 * 60_000;
 const DRAFT_THROTTLE_MS = 550;
 const MAX_ACTIVE_ROOMS = 200;
@@ -813,6 +813,33 @@ export class MultiplayerRoomManager {
     this.handleMemberLeaveRoom(room, member.memberId);
   }
 
+  public updateSettingsBySession(
+    session: SignedSessionPayload | null,
+    patch: Partial<LobbySettings> | undefined,
+  ):
+    | { ok: true; snapshot: RoomSnapshot }
+    | { ok: false; error: string; statusCode: number } {
+    if (!session) {
+      return { ok: false, error: 'No active session.', statusCode: 401 };
+    }
+    const room = this.rooms.get(session.roomCode);
+    if (!room) {
+      return { ok: false, error: 'Room no longer exists.', statusCode: 404 };
+    }
+    const member = room.members.get(session.memberId);
+    if (!member) {
+      return { ok: false, error: 'Session no longer belongs to this room.', statusCode: 404 };
+    }
+    if (!member.isHost) {
+      return { ok: false, error: 'Only the room host can change room rules.', statusCode: 403 };
+    }
+    this.applyHostSettingsUpdate(room, member, patch);
+    return {
+      ok: true,
+      snapshot: this.buildSnapshot(room, member.memberId),
+    };
+  }
+
   public attachSocket(ticket: WsTicket, ws: WebSocket): boolean {
     const room = this.rooms.get(ticket.roomCode);
     if (!room) return false;
@@ -1449,6 +1476,30 @@ export class MultiplayerRoomManager {
     }
   }
 
+  private applyHostSettingsUpdate(
+    room: InternalRoom,
+    member: InternalMember,
+    patch: Partial<LobbySettings> | undefined,
+  ): void {
+    const now = Date.now();
+    member.lastActionAt = now;
+    room.lastActivityAt = now;
+    const prevRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}:${room.settings.arenaTimeOfDay ?? 'random'}`;
+    room.settings = normalizeSettings(room.settings, patch, room.members.size);
+    const nextRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}:${room.settings.arenaTimeOfDay ?? 'random'}`;
+    // If battle rules changed, unready idle lobby non-hosts so they review rules before accepting challenges
+    if (prevRulesKey !== nextRulesKey) {
+      for (const m of room.members.values()) {
+        if (!m.isHost && !m.activeMatchId && !m.startingPairingId) {
+          m.ready = false;
+        }
+      }
+      room.challenges.clear();
+    }
+    if (this.maybeAutoStartTwoPlayerRoom(room)) return;
+    this.broadcastRoomState(room);
+  }
+
   private maybeAutoStartTwoPlayerRoom(room: InternalRoom): boolean {
     if (room.settings.maxPlayers !== 2) return false;
     if (room.members.size !== 2) return false;
@@ -1576,21 +1627,7 @@ export class MultiplayerRoomManager {
     // ── Lobby-level actions (only when not currently inside an active match) ──
     if (msg.type === 'lobby:update-settings') {
       if (!member.isHost) return;
-      member.lastActionAt = now;
-      const prevRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}:${room.settings.arenaTimeOfDay ?? 'random'}`;
-      room.settings = normalizeSettings(room.settings, msg.settings, room.members.size);
-      const nextRulesKey = `${room.settings.maxHp}:${room.settings.castTimeSec}:${room.settings.counterTimeSec}:${room.settings.reactionWindowSec}:${room.settings.stampMode}:${room.settings.arenaTimeOfDay ?? 'random'}`;
-      // If battle rules changed, unready idle lobby non-hosts so they review rules before accepting challenges
-      if (prevRulesKey !== nextRulesKey) {
-        for (const m of room.members.values()) {
-          if (!m.isHost && !m.activeMatchId && !m.startingPairingId) {
-            m.ready = false;
-          }
-        }
-        room.challenges.clear();
-      }
-      if (this.maybeAutoStartTwoPlayerRoom(room)) return;
-      this.broadcastRoomState(room);
+      this.applyHostSettingsUpdate(room, member, msg.settings);
       return;
     }
 
@@ -3125,10 +3162,15 @@ export class MultiplayerRoomManager {
         if (m.connected) {
           anyConnected = true;
           if (m.socket && now - m.lastPongAt > HEARTBEAT_TIMEOUT_MS) {
+            const stale = m.socket;
             try {
-              m.socket.terminate();
+              stale.close(4000, 'Heartbeat timeout');
             } catch {
-              // Ignore
+              try {
+                stale.terminate();
+              } catch {
+                // Ignore
+              }
             }
             this.handleSocketDrop(room, m);
           }

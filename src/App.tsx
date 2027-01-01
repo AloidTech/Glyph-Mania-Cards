@@ -106,6 +106,7 @@ import {
   leaveOnlineSessionHttp,
   MultiplayerSocketClient,
   resumeOnlineSession,
+  updateOnlineRoomSettingsHttp,
 } from './services/multiplayerClient';
 import {
   buildStampStrokes,
@@ -808,18 +809,124 @@ export default function App() {
     }
   }, []);
 
-  const applyRoomSnapshot = useCallback((snap: RoomSnapshot) => {
-    setRoomSnapshot(snap);
-    setSavedReconnectRoomCode(snap.code);
-    if (snap.status === 'waiting') {
-      setLatestCastReveal(null);
-      setLatestPreviewRelease(null);
-      setLatestDirectHit(null);
-      setScreen('online-lobby');
-    } else {
-      setScreen('online-match');
+  const pendingSettingsPatchRef = useRef<Partial<LobbySettings> | null>(null);
+  const lastAuthoritativeSettingsRef = useRef<LobbySettings | null>(null);
+  const settingsFallbackTimerRef = useRef<number | null>(null);
+  const settingsMutationSeqRef = useRef(0);
+
+  const clearPendingSettingsSync = useCallback(() => {
+    pendingSettingsPatchRef.current = null;
+    if (settingsFallbackTimerRef.current !== null) {
+      window.clearTimeout(settingsFallbackTimerRef.current);
+      settingsFallbackTimerRef.current = null;
     }
   }, []);
+
+  const applyRoomSnapshot = useCallback(
+    (snap: RoomSnapshot) => {
+      lastAuthoritativeSettingsRef.current = snap.settings;
+      let nextSnap = snap;
+      const pending = pendingSettingsPatchRef.current;
+      if (pending) {
+        if (!snap.isHost || snap.status !== 'waiting') {
+          clearPendingSettingsSync();
+        } else {
+          const allConfirmed = (Object.keys(pending) as Array<keyof LobbySettings>).every(
+            (key) => snap.settings[key] === pending[key],
+          );
+          if (allConfirmed) {
+            clearPendingSettingsSync();
+          } else {
+            nextSnap = {
+              ...snap,
+              settings: {
+                ...snap.settings,
+                ...pending,
+              },
+            };
+          }
+        }
+      }
+      setRoomSnapshot(nextSnap);
+      setSavedReconnectRoomCode(nextSnap.code);
+      if (nextSnap.status === 'waiting') {
+        setLatestCastReveal(null);
+        setLatestPreviewRelease(null);
+        setLatestDirectHit(null);
+        setScreen('online-lobby');
+      } else {
+        setScreen('online-match');
+      }
+    },
+    [clearPendingSettingsSync],
+  );
+
+  const handleUpdateOnlineSettings = useCallback(
+    (patch: Partial<LobbySettings>) => {
+      retroAudio.playToggle();
+      const merged: Partial<LobbySettings> = {
+        ...(pendingSettingsPatchRef.current ?? {}),
+        ...patch,
+      };
+      pendingSettingsPatchRef.current = merged;
+      const seq = ++settingsMutationSeqRef.current;
+
+      setRoomSnapshot((prev) =>
+        prev && prev.isHost && prev.status === 'waiting'
+          ? {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                ...patch,
+              },
+            }
+          : prev,
+      );
+
+      if (settingsFallbackTimerRef.current !== null) {
+        window.clearTimeout(settingsFallbackTimerRef.current);
+        settingsFallbackTimerRef.current = null;
+      }
+
+      const sentOverWs =
+        mpSocketRef.current?.send({ type: 'lobby:update-settings', settings: patch }) ?? false;
+
+      settingsFallbackTimerRef.current = window.setTimeout(
+        () => {
+          settingsFallbackTimerRef.current = null;
+          if (settingsMutationSeqRef.current !== seq) return;
+          const pendingNow = pendingSettingsPatchRef.current;
+          if (!pendingNow) return;
+          const patchToSync = { ...pendingNow };
+          if (sentOverWs) {
+            mpSocketRef.current?.verifyAliveOrReconnect();
+          }
+          void updateOnlineRoomSettingsHttp(patchToSync)
+            .then((authSnap) => {
+              if (settingsMutationSeqRef.current === seq) {
+                clearPendingSettingsSync();
+              }
+              applyRoomSnapshot(authSnap);
+            })
+            .catch((err) => {
+              if (settingsMutationSeqRef.current === seq) {
+                clearPendingSettingsSync();
+                setRoomSnapshot((prev) =>
+                  prev && lastAuthoritativeSettingsRef.current
+                    ? { ...prev, settings: lastAuthoritativeSettingsRef.current }
+                    : prev,
+                );
+                setOnlineNotice(
+                  err instanceof Error ? err.message : 'Could not update room rules.',
+                );
+              }
+            });
+        },
+        sentOverWs ? 650 : 0,
+      );
+    },
+    [applyRoomSnapshot, clearPendingSettingsSync],
+  );
 
   const connectMultiplayerSocket = useCallback(
     (wsTicket: string) => {
@@ -925,6 +1032,7 @@ export default function App() {
               break;
             case 'room:kicked':
             case 'room:closed':
+              clearPendingSettingsSync();
               mpSocketRef.current?.disconnect();
               clearSavedSession();
               setSavedReconnectRoomCode(null);
@@ -941,6 +1049,7 @@ export default function App() {
           }
         },
         onReconnectFailed: (reason) => {
+          clearPendingSettingsSync();
           const saved = getSavedReconnectRoomCode();
           setSavedReconnectRoomCode(saved);
           setRoomSnapshot(null);
@@ -954,7 +1063,7 @@ export default function App() {
         },
       });
     },
-    [applyRoomSnapshot, syncPageUrl],
+    [applyRoomSnapshot, clearPendingSettingsSync, syncPageUrl],
   );
 
   // Auto-resume existing multiplayer session on page refresh + handle ?room=CODE invite deep-links
@@ -1080,6 +1189,7 @@ export default function App() {
   );
 
   const handleLeaveOnlineRoom = useCallback(() => {
+    clearPendingSettingsSync();
     mpSocketRef.current?.send({ type: 'lobby:leave' });
     mpSocketRef.current?.disconnect();
     void leaveOnlineSessionHttp();
@@ -1092,7 +1202,7 @@ export default function App() {
     syncPageUrl('/online', true);
     setScreen('online-hub');
     retroAudio.playToggle();
-  }, [syncPageUrl]);
+  }, [clearPendingSettingsSync, syncPageUrl]);
 
   const handleResumeOnlineRoom = useCallback(async () => {
     setOnlineBusy('resume');
@@ -4740,10 +4850,7 @@ export default function App() {
           connectionState={connectionState}
           noticeMessage={onlineNotice}
           onClearNotice={() => setOnlineNotice(null)}
-          onUpdateSettings={(patch) => {
-            retroAudio.playToggle();
-            mpSocketRef.current?.send({ type: 'lobby:update-settings', settings: patch });
-          }}
+          onUpdateSettings={handleUpdateOnlineSettings}
           onToggleReady={(ready) => mpSocketRef.current?.send({ type: 'lobby:set-ready', ready })}
           onChallengeMember={(targetMemberId) => {
             retroAudio.playToggle();

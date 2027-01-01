@@ -315,6 +315,21 @@ async function startServer(): Promise<void> {
     },
   );
 
+  app.post(
+    '/api/multiplayer/settings',
+    requireAllowedOriginMutation,
+    (req: Request, res: Response) => {
+      const session = getSessionFromReq(req);
+      const body = (req.body ?? {}) as { settings?: Record<string, unknown> };
+      const result = roomManager.updateSettingsBySession(session, body.settings);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ snapshot: result.snapshot });
+    },
+  );
+
   const server = http.createServer(app);
 
   // ── WebSocket Server on /ws/multiplayer ──
