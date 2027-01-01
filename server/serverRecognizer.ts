@@ -1420,17 +1420,76 @@ class ServerGlyphRecognizer {
       const ey0 = Math.min(...effectorCandidates.map((b) => b.minY));
       const ex1 = Math.max(...effectorCandidates.map((b) => b.maxX));
       const ey1 = Math.max(...effectorCandidates.map((b) => b.maxY));
+
+      const wWallX = directionBoxes.W
+        ? innermostPoint(directionBoxes.W).x + wallMargin
+        : -Infinity;
+      const eWallX = directionBoxes.E
+        ? innermostPoint(directionBoxes.E).x - wallMargin
+        : Infinity;
+      const nWallY = directionBoxes.N
+        ? innermostPoint(directionBoxes.N).y + wallMargin
+        : -Infinity;
+      const sWallY = directionBoxes.S
+        ? innermostPoint(directionBoxes.S).y - wallMargin
+        : Infinity;
+
+      const wallHitTol = 1.5 * dpr;
       const clippedEdges: string[] = [];
       if (foundDirs.length > 0) {
+        const leftWallActive = Boolean(
+          directionBoxes.W &&
+            wWallX > cx - maxCenterRadius &&
+            wWallX >= effMinX - wallHitTol,
+        );
+        const rightWallActive = Boolean(
+          directionBoxes.E &&
+            eWallX < cx + maxCenterRadius &&
+            eWallX <= effMaxX + wallHitTol,
+        );
+        const topWallActive = Boolean(
+          directionBoxes.N &&
+            nWallY > cy - maxCenterRadius &&
+            nWallY >= effMinY - wallHitTol,
+        );
+        const bottomWallActive = Boolean(
+          directionBoxes.S &&
+            sWallY < cy + maxCenterRadius &&
+            sWallY >= effMaxY - wallHitTol,
+        );
         for (const cb of effectorCandidates) {
-          if (directionBoxes.W && cb.touchedEdges.left && !clippedEdges.includes('left'))
+          if (
+            leftWallActive &&
+            (cb.touchedEdges.left || effMinX < wWallX - wallHitTol) &&
+            cb.minX <= wWallX + wallHitTol &&
+            !clippedEdges.includes('left')
+          ) {
             clippedEdges.push('left');
-          if (directionBoxes.E && cb.touchedEdges.right && !clippedEdges.includes('right'))
+          }
+          if (
+            rightWallActive &&
+            (cb.touchedEdges.right || effMaxX > eWallX + wallHitTol) &&
+            cb.maxX >= eWallX - wallHitTol &&
+            !clippedEdges.includes('right')
+          ) {
             clippedEdges.push('right');
-          if (directionBoxes.N && cb.touchedEdges.top && !clippedEdges.includes('top'))
+          }
+          if (
+            topWallActive &&
+            (cb.touchedEdges.top || effMinY < nWallY - wallHitTol) &&
+            cb.minY <= nWallY + wallHitTol &&
+            !clippedEdges.includes('top')
+          ) {
             clippedEdges.push('top');
-          if (directionBoxes.S && cb.touchedEdges.bottom && !clippedEdges.includes('bottom'))
+          }
+          if (
+            bottomWallActive &&
+            (cb.touchedEdges.bottom || effMaxY > sWallY + wallHitTol) &&
+            cb.maxY >= sWallY - wallHitTol &&
+            !clippedEdges.includes('bottom')
+          ) {
             clippedEdges.push('bottom');
+          }
         }
       }
 
@@ -1448,7 +1507,7 @@ class ServerGlyphRecognizer {
         errors.push({
           code: 'clipped',
           slot: 'C',
-          detail: `Center effector touched cardinal boundary (${clippedEdges.join(', ')}).`,
+          detail: `Center effector touched encroaching cardinal anchor wall(s): ${clippedEdges.join(', ')}.`,
         });
       }
 

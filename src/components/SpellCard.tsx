@@ -249,6 +249,17 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
   const eraserCursorElRef = useRef<HTMLDivElement | null>(null);
 
   const cardFrameRef = useRef<HTMLDivElement | null>(null);
+  const activeTouchIdRef = useRef<number | null>(null);
+  const lastNativeTouchMsRef = useRef<number>(0);
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+  const drawToolRef = useRef(drawTool);
+  drawToolRef.current = drawTool;
+  const onPadInteractRef = useRef(onPadInteract);
+  onPadInteractRef.current = onPadInteract;
+  const onStrokesChangeRef = useRef(onStrokesChange);
+  onStrokesChangeRef.current = onStrokesChange;
+
   const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
   const [shuffleGhostMode, setShuffleGhostMode] = useState<MovementMode | null>(null);
   const [shuffleSeq, setShuffleSeq] = useState(0);
@@ -598,19 +609,13 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
     return changed;
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (disabled) return;
-    onPadInteract();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore pointer capture quirks on mobile WebKit
-    }
-    const rect = e.currentTarget.getBoundingClientRect();
+  const beginStrokeAt = (clientX: number, clientY: number, rect: DOMRect) => {
+    if (disabledRef.current) return;
+    onPadInteractRef.current();
     cachedRectRef.current = rect;
-    const pt = toNorm(e.clientX, e.clientY, rect);
+    const pt = toNorm(clientX, clientY, rect);
 
-    if (drawTool === 'erase') {
+    if (drawToolRef.current === 'erase') {
       erasingRef.current = true;
       eraseDraftRef.current = [...strokesRef.current];
       eraseDidModifyRef.current = false;
@@ -633,25 +638,22 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
     scheduleLiveFrame();
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (drawTool === 'erase' && !disabled) {
-      // Always read a fresh bounding rect so iOS Safari toolbar collapse, scrolling,
-      // or layout shifts triggered on pointerdown never offset strokes vertically.
-      const rect = e.currentTarget.getBoundingClientRect();
-      cachedRectRef.current = rect;
-      const pt = toNorm(e.clientX, e.clientY, rect);
+  const extendStrokeAt = (
+    coords: ReadonlyArray<{ clientX: number; clientY: number }>,
+    rect: DOMRect,
+  ) => {
+    if (coords.length === 0) return;
+    cachedRectRef.current = rect;
+    const lastCoord = coords[coords.length - 1];
+
+    if (drawToolRef.current === 'erase' && !disabledRef.current) {
+      const pt = toNorm(lastCoord.clientX, lastCoord.clientY, rect);
       updateEraserCursorDom(pt, rect);
       if (erasingRef.current) {
-        const native = e.nativeEvent as PointerEvent;
-        const events =
-          e.pointerType !== 'touch' && native.getCoalescedEvents
-            ? native.getCoalescedEvents()
-            : [native];
         let prev = lastErasePtRef.current ?? pt;
         let anyChanged = false;
-        for (let i = 0; i < events.length; i++) {
-          const ev = events[i];
-          const cur = toNorm(ev.clientX, ev.clientY, rect);
+        for (let i = 0; i < coords.length; i++) {
+          const cur = toNorm(coords[i].clientX, coords[i].clientY, rect);
           if (applyEraseSweep(prev, cur)) anyChanged = true;
           prev = cur;
         }
@@ -665,18 +667,10 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
 
     const current = activeStrokeRef.current;
     if (!current) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    cachedRectRef.current = rect;
     const now = Date.now();
     const tDelta = Math.max(0, now - (current.startedAt ?? now));
-    const native = e.nativeEvent as PointerEvent;
-    const events =
-      e.pointerType !== 'touch' && native.getCoalescedEvents
-        ? native.getCoalescedEvents()
-        : [native];
-    for (let i = 0; i < events.length; i++) {
-      const ev = events[i];
-      const p = toNorm(ev.clientX, ev.clientY, rect);
+    for (let i = 0; i < coords.length; i++) {
+      const p = toNorm(coords[i].clientX, coords[i].clientY, rect);
       current.points.push({ x: p.x, y: p.y, t: tDelta });
     }
     current.endedAt = now;
@@ -699,7 +693,7 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
       lastErasePtRef.current = null;
       if (modified && finalDraft) {
         redrawCommitted(finalDraft);
-        onStrokesChange([...finalDraft]);
+        onStrokesChangeRef.current([...finalDraft]);
       }
       return;
     }
@@ -720,7 +714,114 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
     };
     const nextStrokes = [...strokesRef.current, immutableStroke];
     redrawCommitted(nextStrokes);
-    onStrokesChange(nextStrokes);
+    onStrokesChangeRef.current(nextStrokes);
+  };
+
+  // Native non-passive TouchEvent listeners on the drawing canvas:
+  // prevents iOS Safari scroll/zoom/toolbar-shift and synthetic PointerEvent coordinate drift on iPhone.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const findTrackedTouch = (list: TouchList, id: number): Touch | null => {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].identifier === id) return list[i];
+      }
+      return null;
+    };
+
+    const handleNativeTouchStart = (e: TouchEvent) => {
+      if (disabledRef.current) return;
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      lastNativeTouchMsRef.current = performance.now();
+      if (activeTouchIdRef.current !== null) return;
+      const touch = e.changedTouches[0];
+      if (!touch) return;
+      activeTouchIdRef.current = touch.identifier;
+      const rect = canvas.getBoundingClientRect();
+      beginStrokeAt(touch.clientX, touch.clientY, rect);
+    };
+
+    const handleNativeTouchMove = (e: TouchEvent) => {
+      if (activeTouchIdRef.current === null) return;
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      lastNativeTouchMsRef.current = performance.now();
+      const tracked =
+        findTrackedTouch(e.changedTouches, activeTouchIdRef.current) ??
+        findTrackedTouch(e.touches, activeTouchIdRef.current);
+      if (!tracked) return;
+      const rect = canvas.getBoundingClientRect();
+      extendStrokeAt([{ clientX: tracked.clientX, clientY: tracked.clientY }], rect);
+    };
+
+    const handleNativeTouchEnd = (e: TouchEvent) => {
+      if (activeTouchIdRef.current === null) return;
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      lastNativeTouchMsRef.current = performance.now();
+      const ended = findTrackedTouch(e.changedTouches, activeTouchIdRef.current);
+      if (!ended && e.touches.length > 0) return;
+      activeTouchIdRef.current = null;
+      finishStroke();
+    };
+
+    canvas.addEventListener('touchstart', handleNativeTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', handleNativeTouchMove, { passive: false });
+    canvas.addEventListener('touchend', handleNativeTouchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', handleNativeTouchEnd, { passive: false });
+
+    return () => {
+      canvas.removeEventListener('touchstart', handleNativeTouchStart);
+      canvas.removeEventListener('touchmove', handleNativeTouchMove);
+      canvas.removeEventListener('touchend', handleNativeTouchEnd);
+      canvas.removeEventListener('touchcancel', handleNativeTouchEnd);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const isTouchHandledNatively = (pointerType: string) =>
+    pointerType === 'touch' &&
+    (activeTouchIdRef.current !== null || performance.now() - lastNativeTouchMsRef.current < 1200);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (disabled || isTouchHandledNatively(e.pointerType)) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture quirks on mobile WebKit
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    beginStrokeAt(e.clientX, e.clientY, rect);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (isTouchHandledNatively(e.pointerType)) return;
+    if (drawTool === 'erase' && !disabled) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const native = e.nativeEvent as PointerEvent;
+      const events =
+        e.pointerType !== 'touch' && native.getCoalescedEvents
+          ? native.getCoalescedEvents()
+          : [native];
+      extendStrokeAt(events, rect);
+      return;
+    }
+
+    if (!activeStrokeRef.current) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const native = e.nativeEvent as PointerEvent;
+    const events =
+      e.pointerType !== 'touch' && native.getCoalescedEvents
+        ? native.getCoalescedEvents()
+        : [native];
+    extendStrokeAt(events, rect);
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (isTouchHandledNatively(e.pointerType)) return;
+    finishStroke();
   };
 
   const handlePointerLeave = () => {
@@ -1266,10 +1367,11 @@ const SpellCardInner: React.FC<SpellCardProps> = ({
               }
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
-              onPointerUp={finishStroke}
-              onPointerCancel={finishStroke}
+              onPointerUp={handlePointerEnd}
+              onPointerCancel={handlePointerEnd}
               onPointerLeave={handlePointerLeave}
-              className={`absolute inset-0 h-full w-full touch-none ${
+              style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
+              className={`absolute inset-0 h-full w-full touch-none select-none ${
                 drawTool === 'erase' ? 'cursor-none' : 'cursor-crosshair'
               }`}
             />

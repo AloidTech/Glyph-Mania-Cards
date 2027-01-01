@@ -4372,25 +4372,45 @@ export default function App() {
     turnMaxTimeSec > 0 ? Math.max(0, Math.min(100, (turnTimeLeftSec / turnMaxTimeSec) * 100)) : 0;
   const timerUrgent = turnTimeLeftSec <= 6 || Boolean(stunNotice);
 
+  const isFixedMatchShell =
+    screen !== 'home' &&
+    screen !== 'online-hub' &&
+    screen !== 'online-lobby' &&
+    screen !== 'admin' &&
+    screen !== 'admin-models';
+
+  useEffect(() => {
+    if (!isFixedMatchShell || typeof document === 'undefined') return;
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
+    body.style.overscrollBehavior = 'none';
+    window.scrollTo(0, 0);
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+    };
+  }, [isFixedMatchShell]);
+
   return (
     <div
       className={
-        screen === 'home' ||
-        screen === 'online-hub' ||
-        screen === 'online-lobby' ||
-        screen === 'admin' ||
-        screen === 'admin-models'
+        !isFixedMatchShell
           ? 'min-h-[100svh] w-full bg-[#14100c] text-[#1f150d]'
-          : 'fixed top-0 left-0 right-0 w-full overflow-clip bg-[#14100c] text-[#1f150d]'
+          : 'fixed left-0 right-0 w-full overflow-clip bg-[#14100c] text-[#1f150d]'
       }
       style={
-        screen === 'home' ||
-        screen === 'online-hub' ||
-        screen === 'online-lobby' ||
-        screen === 'admin' ||
-        screen === 'admin-models'
+        !isFixedMatchShell
           ? undefined
-          : { height: 'var(--app-h, 100%)' }
+          : { top: 'var(--app-top, 0px)', height: 'var(--app-h, 100%)' }
       }
     >
       {/* Universal Study Preloader (holds Home hidden until desk, fonts, and 3D tome draw cleanly) */}
@@ -4425,8 +4445,8 @@ export default function App() {
       <CardPlayScene
         data={screen === 'match' ? phenoFlash : null}
         canDismiss
-        unlockDelaySec={1.5}
-        autoSkipSec={5}
+        unlockDelaySec={3}
+        autoSkipSec={10}
         onDismiss={handleDismissPhenoFlash}
         onShatterComplete={handleDismissPhenoFlash}
       />

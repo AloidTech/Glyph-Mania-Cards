@@ -1083,21 +1083,75 @@ export class GlyphRecognizer {
       const ey1 = Math.max(...effectorCandidates.map((b) => b.maxY));
       const effPixelCount = effectorCandidates.reduce((s, b) => s + b.pixelCount, 0);
 
+      const wWallX = directionBoxes.W
+        ? innermostPoint(directionBoxes.W).x + wallMargin
+        : -Infinity;
+      const eWallX = directionBoxes.E
+        ? innermostPoint(directionBoxes.E).x - wallMargin
+        : Infinity;
+      const nWallY = directionBoxes.N
+        ? innermostPoint(directionBoxes.N).y + wallMargin
+        : -Infinity;
+      const sWallY = directionBoxes.S
+        ? innermostPoint(directionBoxes.S).y - wallMargin
+        : Infinity;
+
+      const wallHitTol = 1.5 * dpr;
       const clippedEdges: string[] = [];
       if (foundDirs.length > 0) {
-        const hasLeftWall = Boolean(directionBoxes.W);
-        const hasRightWall = Boolean(directionBoxes.E);
-        const hasTopWall = Boolean(directionBoxes.N);
-        const hasBottomWall = Boolean(directionBoxes.S);
+        const leftWallActive = Boolean(
+          directionBoxes.W &&
+            wWallX > cx - maxCenterRadius &&
+            wWallX >= effMinX - wallHitTol,
+        );
+        const rightWallActive = Boolean(
+          directionBoxes.E &&
+            eWallX < cx + maxCenterRadius &&
+            eWallX <= effMaxX + wallHitTol,
+        );
+        const topWallActive = Boolean(
+          directionBoxes.N &&
+            nWallY > cy - maxCenterRadius &&
+            nWallY >= effMinY - wallHitTol,
+        );
+        const bottomWallActive = Boolean(
+          directionBoxes.S &&
+            sWallY < cy + maxCenterRadius &&
+            sWallY >= effMaxY - wallHitTol,
+        );
         for (const cb of effectorCandidates) {
-          if (hasLeftWall && cb.touchedEdges.left && !clippedEdges.includes('left'))
+          if (
+            leftWallActive &&
+            (cb.touchedEdges.left || effMinX < wWallX - wallHitTol) &&
+            cb.minX <= wWallX + wallHitTol &&
+            !clippedEdges.includes('left')
+          ) {
             clippedEdges.push('left');
-          if (hasRightWall && cb.touchedEdges.right && !clippedEdges.includes('right'))
+          }
+          if (
+            rightWallActive &&
+            (cb.touchedEdges.right || effMaxX > eWallX + wallHitTol) &&
+            cb.maxX >= eWallX - wallHitTol &&
+            !clippedEdges.includes('right')
+          ) {
             clippedEdges.push('right');
-          if (hasTopWall && cb.touchedEdges.top && !clippedEdges.includes('top'))
+          }
+          if (
+            topWallActive &&
+            (cb.touchedEdges.top || effMinY < nWallY - wallHitTol) &&
+            cb.minY <= nWallY + wallHitTol &&
+            !clippedEdges.includes('top')
+          ) {
             clippedEdges.push('top');
-          if (hasBottomWall && cb.touchedEdges.bottom && !clippedEdges.includes('bottom'))
+          }
+          if (
+            bottomWallActive &&
+            (cb.touchedEdges.bottom || effMaxY > sWallY + wallHitTol) &&
+            cb.maxY >= sWallY - wallHitTol &&
+            !clippedEdges.includes('bottom')
+          ) {
             clippedEdges.push('bottom');
+          }
         }
       }
 
@@ -1116,7 +1170,7 @@ export class GlyphRecognizer {
         errors.push({
           code: 'clipped',
           slot: 'C',
-          detail: `Center effector touched artificial cardinal wall(s): ${clippedEdges.join(', ')}.`,
+          detail: `Center effector touched encroaching cardinal anchor wall(s): ${clippedEdges.join(', ')}.`,
         });
       }
 

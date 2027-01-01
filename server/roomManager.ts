@@ -68,11 +68,11 @@ const HEARTBEAT_TIMEOUT_MS = 10_000;
 const ROOM_IDLE_TTL_MS = 30 * 60_000;
 const DRAFT_THROTTLE_MS = 550;
 const MAX_ACTIVE_ROOMS = 200;
-const PREVIEW_INTRO_MS = 950;
-const PREVIEW_HOLD_SEC = 2;
+const PREVIEW_INTRO_MS = 1_900;
+const PREVIEW_HOLD_SEC = 4;
 const PREVIEW_LOCK_MS = PREVIEW_INTRO_MS + PREVIEW_HOLD_SEC * 1_000;
-// Auto-skip preview after 6 seconds (2s lock + 4s open window) regardless of caster input
-const PREVIEW_SAFETY_MS = PREVIEW_LOCK_MS + 4_000;
+// Auto-skip preview 10 seconds after landing regardless of caster input
+const PREVIEW_SAFETY_MS = PREVIEW_INTRO_MS + 10_000;
 const DEDUCTION_AUTO_RESOLVE_MS = 30_000;
 const MIN_STUNNED_TURN_SEC = 6;
 const MATCH_INTRO_DURATION_MS = 6_250;
@@ -652,7 +652,7 @@ export class MultiplayerRoomManager {
       nickname,
       uid,
       isHost: true,
-      ready: true,
+      ready: false,
       connected: false,
       socket: null,
       activeMatchId: null,

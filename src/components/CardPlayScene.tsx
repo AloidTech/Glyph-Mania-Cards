@@ -953,8 +953,8 @@ type SceneStage =
   | 'zoom-in'
   | 'preview-ready';
 
-const DEFAULT_UNLOCK_DELAY_SEC = 1.5;
-const DEFAULT_AUTO_SKIP_SEC = 5;
+const DEFAULT_UNLOCK_DELAY_SEC = 3;
+const DEFAULT_AUTO_SKIP_SEC = 10;
 const SWIPE_FLING_MS = 280;
 const TABLETOP_SCALE = 0.91;
 
@@ -1039,34 +1039,34 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
   const slamPose: RandomSlamPose = useMemo(() => {
     const dir: 1 | -1 = Math.random() < 0.5 ? -1 : 1;
     const rand = (min: number, max: number) => min + Math.random() * (max - min);
-    const impactRotX = (Math.random() - 0.5) * 4.5; // [-2.25°, +2.25°] (was ±7°)
-    const impactRotY = -dir * rand(1.5, 4.5); // [±1.5°, ±4.5°] (was ±12°)
-    const impactRotZ = dir * rand(12, 24); // Increased in-plane twist (was 5..16°) — zero pad clipping!
+    const impactRotX = (Math.random() - 0.5) * 4.5;
+    const impactRotY = -dir * rand(1.5, 4.5);
+    const impactRotZ = dir * rand(12, 24);
     return {
       dir,
-      entryX: dir * rand(28, 52),
-      entryY: -rand(34, 58),
-      entryZ: rand(140, 175),
-      entryRotX: impactRotX - rand(4, 9),
-      entryRotY: impactRotY - dir * rand(4, 9),
-      entryRotZ: impactRotZ + dir * rand(6, 12),
-      liftX: 0,
-      liftY: 0,
-      liftZ: 0,
-      liftRotX: 0,
-      liftRotY: 0,
-      liftRotZ: 0,
-      apexX: 0,
-      apexY: 0,
-      apexZ: 0,
-      apexRotX: 0,
-      apexRotY: 0,
-      apexRotZ: 0,
+      entryX: dir * rand(18, 34),
+      entryY: rand(112, 148),
+      entryZ: 14,
+      entryRotX: 16,
+      entryRotY: dir * rand(8, 14),
+      entryRotZ: -dir * rand(6, 12),
+      liftX: dir * rand(12, 24),
+      liftY: -rand(54, 78),
+      liftZ: rand(165, 205),
+      liftRotX: rand(14, 22),
+      liftRotY: -dir * rand(10, 18),
+      liftRotZ: -dir * rand(8, 14),
+      apexX: -dir * rand(8, 18),
+      apexY: -rand(78, 104),
+      apexZ: rand(218, 256),
+      apexRotX: rand(18, 28),
+      apexRotY: dir * rand(6, 14),
+      apexRotZ: impactRotZ + dir * rand(6, 12),
       impactRotX,
       impactRotY,
       impactRotZ,
       restRotZ: impactRotZ,
-      camLiftRotX: rand(22, 32),
+      camLiftRotX: rand(24, 34),
       camLiftRotY: -dir * rand(12, 20),
       camLiftRotZ: dir * rand(6, 12),
       camImpactRotX: rand(20, 28),
@@ -1178,7 +1178,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     };
   }, []);
 
-  // Snappy slam-only timeline (build-up lift/morph animations removed for instant, lag-free response)
+  // Dramatic card pull-up -> airborne morph -> tabletop slam -> camera alignment timeline
   useEffect(() => {
     if (leaveTimerRef.current !== null) {
       window.clearTimeout(leaveTimerRef.current);
@@ -1193,7 +1193,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       setLeaving(false);
       setHasLanded(false);
       setShowImpactBurst(false);
-      setMorphStarted(true);
+      setMorphStarted(false);
       setStage('entry');
       return;
     }
@@ -1202,7 +1202,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     setLeaving(false);
     setHasLanded(Boolean(data.skipToPreview));
     setShowImpactBurst(false);
-    setMorphStarted(true);
+    setMorphStarted(Boolean(data.skipToPreview));
     setLocalRemainingMs(lockTotalSec * 1000);
     setAutoSkipRemainingMs(autoSkipTotalSec * 1000);
 
@@ -1213,6 +1213,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
 
     if ((prefersReducedMotion || data.skipToPreview) && !data.shattered) {
       setHasLanded(true);
+      setMorphStarted(true);
       setStage('preview-ready');
       return;
     }
@@ -1227,44 +1228,57 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
     if (prefersReducedMotion && data.shattered) {
       retroAudio.playShatter();
       setHasLanded(true);
+      setMorphStarted(true);
       setStage('shattered');
       schedule(() => onShatterCompleteRef.current?.(), 1700);
       return () => timers.forEach((t) => window.clearTimeout(t));
     }
 
-    // Drop straight into the slam from above (no slow entry -> lift -> morph-hold buildup)
+    // 1. Entry at player's side of the desk -> dramatic pull-up into high 3D apex
     setStage('entry');
     raf1 = window.requestAnimationFrame(() => {
       raf2 = window.requestAnimationFrame(() => {
-        setStage('slam-impact');
+        retroAudio.playCardShuffle();
+        setStage('lift');
       });
     });
 
-    // Exact touch-down moment: ignite card text in its element's color & emit shockwave
+    // 2. Morph draft card into energized phenomenon card at airborne apex
+    schedule(() => {
+      setStage('morph-hold');
+      setMorphStarted(true);
+    }, 500);
+
+    // 3. Plunge downward onto the enlarged landing pad
+    schedule(() => {
+      setStage('slam-impact');
+    }, 960);
+
+    // 4. Exact touch-down moment: ignite card text in its element's color & emit shockwave
     schedule(() => {
       retroAudio.playCardSlam();
       setHasLanded(true);
       setImpactShakeKey((k) => k + 1);
       setShowImpactBurst(true);
-    }, 240);
+    }, 1170);
 
     if (data.shattered) {
       schedule(() => {
         retroAudio.playShatter();
         setImpactShakeKey((k) => k + 1);
         setStage('shattered');
-      }, 460);
+      }, 1400);
       schedule(() => {
         onShatterCompleteRef.current?.();
-      }, 2400);
+      }, 3250);
     } else {
       schedule(() => {
         setShowImpactBurst(false);
         setStage('zoom-in');
-      }, 520);
+      }, 1440);
       schedule(() => {
         setStage('preview-ready');
-      }, 940);
+      }, 1860);
     }
 
     return () => {
@@ -1479,11 +1493,11 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
 
   // Auto-fit the tabletop card stand + tall portrait card cleanly across desktop, portrait, and mobile landscape
   const isMobileLandscape = viewportSize.w > viewportSize.h && viewportSize.h <= 540;
-  const topReserve = isMobileLandscape ? 16 : 38;
+  const topReserve = isMobileLandscape ? 18 : 44;
   const rawFitScale = clamp(
-    Math.min((viewportSize.h - topReserve) / 628, (viewportSize.w - 20) / 412),
-    0.44,
-    1.02,
+    Math.min((viewportSize.h - topReserve) / 650, (viewportSize.w - 16) / 428),
+    0.45,
+    1.04,
   );
   const sceneFitScale = rawFitScale;
   const effectiveTabletopScale = (isMobileLandscape ? 0.985 : TABLETOP_SCALE) * sceneFitScale;
@@ -1499,25 +1513,39 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
           ? 1
           : clamp(0.16 + (1 - timeProgressPct / 100) * 0.84, 0.16, 1);
 
-  // Dramatic 3D camera turn: starts angled over the landing pad, drops with the slam,
-  // then turns to face the card's landed slam direction (card stays put instead of snapping upright).
-  let cameraTransform = `rotateX(${slamPose.camLiftRotX.toFixed(1)}deg) rotateY(${slamPose.camLiftRotY.toFixed(
+  // Dramatic 3D camera choreography: tracks the dramatic card pull-up into apex,
+  // drops with the tabletop slam, then aligns squarely with the landed card angle.
+  let cameraTransform = `rotateX(${(slamPose.camLiftRotX - 6).toFixed(1)}deg) rotateY(${slamPose.camLiftRotY.toFixed(
     1,
-  )}deg) rotateZ(${slamPose.camLiftRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 12).toFixed(
+  )}deg) rotateZ(${slamPose.camLiftRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 8).toFixed(
     1,
-  )}px, 24px, -32px) scale(${(0.84 * sceneFitScale).toFixed(3)})`;
+  )}px, 16px, -24px) scale(${(0.76 * sceneFitScale).toFixed(3)})`;
   let cameraTransition = 'none';
 
-  if (stage === 'slam-impact') {
+  if (stage === 'lift') {
+    cameraTransform = `rotateX(${(slamPose.camLiftRotX + 7).toFixed(1)}deg) rotateY(${(
+      slamPose.camLiftRotY * 1.1
+    ).toFixed(1)}deg) rotateZ(${(slamPose.camLiftRotZ * 0.8).toFixed(1)}deg) translate3d(${(
+      -slamPose.dir * 12
+    ).toFixed(1)}px, 28px, -42px) scale(${(0.72 * sceneFitScale).toFixed(3)})`;
+    cameraTransition = 'transform 490ms cubic-bezier(0.16, 1, 0.3, 1)';
+  } else if (stage === 'morph-hold') {
+    cameraTransform = `rotateX(${(slamPose.camLiftRotX + 12).toFixed(1)}deg) rotateY(${(
+      slamPose.camLiftRotY * 1.15
+    ).toFixed(1)}deg) rotateZ(${(slamPose.camLiftRotZ * 0.45).toFixed(1)}deg) translate3d(${(
+      -slamPose.dir * 14
+    ).toFixed(1)}px, 34px, -54px) scale(${(0.69 * sceneFitScale).toFixed(3)})`;
+    cameraTransition = 'transform 440ms cubic-bezier(0.22, 1, 0.36, 1)';
+  } else if (stage === 'slam-impact') {
     cameraTransform = `rotateX(${slamPose.camImpactRotX.toFixed(1)}deg) rotateY(${slamPose.camImpactRotY.toFixed(
       1,
     )}deg) rotateZ(${slamPose.camImpactRotZ.toFixed(1)}deg) translate3d(${(-slamPose.dir * 6).toFixed(
       1,
-    )}px, 14px, -16px) scale(${(0.87 * sceneFitScale).toFixed(3)})`;
+    )}px, 14px, -16px) scale(${(0.78 * sceneFitScale).toFixed(3)})`;
     cameraTransition = 'transform 220ms cubic-bezier(0.32, 0, 0.67, 0)';
   } else if (stage === 'shattered' || stage === 'zoom-in' || stage === 'preview-ready') {
     const restRotX = isMobileLandscape ? 6 : 10;
-    const restY = isMobileLandscape ? 6 : 12;
+    const restY = isMobileLandscape ? 6 : 14;
     // Counter-rotate camera to align directly with the card's landed slam direction
     cameraTransform = `rotateX(${(restRotX - slamPose.impactRotX).toFixed(1)}deg) rotateY(${(-slamPose.impactRotY).toFixed(
       1,
@@ -1532,18 +1560,31 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
           : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
   }
 
-  // Card drops cleanly straight down onto the raised plane (translateZ(26px) vs pad at -24px -> 50px clearance, zero clipping!)
-  // After impact, the card stays permanently at its landed slam angle while the camera turns to face it.
+  // Dramatic 3D card arc: starts low at the desk, pulls UP sharply into airborne apex, plunges onto the pad.
   let cardTransform = `translate3d(${slamPose.entryX.toFixed(1)}px, ${slamPose.entryY.toFixed(
     1,
   )}px, ${slamPose.entryZ.toFixed(1)}px) rotateX(${slamPose.entryRotX.toFixed(1)}deg) rotateY(${(
     (showBackFaceFlip ? 180 : 0) + slamPose.entryRotY
-  ).toFixed(1)}deg) rotateZ(${slamPose.entryRotZ.toFixed(1)}deg) scale(1.04)`;
+  ).toFixed(1)}deg) rotateZ(${slamPose.entryRotZ.toFixed(1)}deg) scale(0.88)`;
   let cardTransition = 'none';
 
   const dragDist = Math.hypot(dragOffset.x, dragOffset.y);
 
-  if (stage === 'slam-impact' || stage === 'shattered' || stage === 'zoom-in') {
+  if (stage === 'lift') {
+    cardTransform = `translate3d(${slamPose.liftX.toFixed(1)}px, ${slamPose.liftY.toFixed(
+      1,
+    )}px, ${slamPose.liftZ.toFixed(1)}px) rotateX(${slamPose.liftRotX.toFixed(1)}deg) rotateY(${slamPose.liftRotY.toFixed(
+      1,
+    )}deg) rotateZ(${slamPose.liftRotZ.toFixed(1)}deg) scale(1.08)`;
+    cardTransition = 'transform 490ms cubic-bezier(0.16, 1, 0.3, 1)';
+  } else if (stage === 'morph-hold') {
+    cardTransform = `translate3d(${slamPose.apexX.toFixed(1)}px, ${slamPose.apexY.toFixed(
+      1,
+    )}px, ${slamPose.apexZ.toFixed(1)}px) rotateX(${slamPose.apexRotX.toFixed(1)}deg) rotateY(${slamPose.apexRotY.toFixed(
+      1,
+    )}deg) rotateZ(${slamPose.apexRotZ.toFixed(1)}deg) scale(1.13)`;
+    cardTransition = 'transform 440ms cubic-bezier(0.22, 1, 0.36, 1)';
+  } else if (stage === 'slam-impact' || stage === 'shattered' || stage === 'zoom-in') {
     cardTransform = `translate3d(0, -10px, 26px) rotateX(${slamPose.impactRotX.toFixed(
       1,
     )}deg) rotateY(${slamPose.impactRotY.toFixed(1)}deg) rotateZ(${slamPose.impactRotZ.toFixed(
@@ -1588,25 +1629,27 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
 
   const shadowTransform =
     stage === 'entry'
-      ? 'translate3d(-24px, 54px, -12px) scale(0.88)'
-      : stage === 'lift' || stage === 'morph-hold'
-        ? 'translate3d(-12px, 34px, -12px) scale(0.90)'
-        : stage === 'preview-ready' && leaving
-          ? `translate3d(${(launchVec.x * 0.85).toFixed(1)}px, ${(launchVec.y * 0.85).toFixed(
-              1,
-            )}px, -12px) scale(0.92)`
-          : stage === 'preview-ready' && isDragging
-            ? `translate3d(${(dragOffset.x * 0.82).toFixed(1)}px, ${(-4 + dragOffset.y * 0.82).toFixed(
+      ? 'translate3d(12px, 84px, -12px) scale(0.84)'
+      : stage === 'lift'
+        ? 'translate3d(8px, 44px, -12px) scale(0.86)'
+        : stage === 'morph-hold'
+          ? 'translate3d(-8px, 36px, -12px) scale(0.88)'
+          : stage === 'preview-ready' && leaving
+            ? `translate3d(${(launchVec.x * 0.85).toFixed(1)}px, ${(launchVec.y * 0.85).toFixed(
                 1,
-              )}px, -12px) scale(${clamp(0.98 - dragDist * 0.0005, 0.86, 0.98).toFixed(3)})`
-            : 'translate3d(0px, -4px, -12px) scale(0.98)';
+              )}px, -12px) scale(0.92)`
+            : stage === 'preview-ready' && isDragging
+              ? `translate3d(${(dragOffset.x * 0.82).toFixed(1)}px, ${(-4 + dragOffset.y * 0.82).toFixed(
+                  1,
+                )}px, -12px) scale(${clamp(0.98 - dragDist * 0.0005, 0.86, 0.98).toFixed(3)})`
+              : 'translate3d(0px, -4px, -12px) scale(0.98)';
   const shadowOpacity =
     stage === 'shattered' || leaving
       ? 0
       : stage === 'entry' || stage === 'lift' || stage === 'morph-hold'
         ? isStatic
-          ? 0.34
-          : 0.56
+          ? 0.32
+          : 0.54
         : isDragging
           ? clamp((isStatic ? 0.28 : 0.44) - dragDist * 0.0014, 0.1, 0.44)
           : isStatic
@@ -1635,14 +1678,14 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={(e) => finishPointerDrag(e, false)}
       onPointerCancel={(e) => finishPointerDrag(e, true)}
-      className={`fixed top-0 left-0 right-0 w-full z-50 flex items-center justify-center overflow-hidden p-2 sm:p-3 select-none touch-none ${
+      className={`fixed left-0 right-0 w-full z-50 flex items-center justify-center overflow-hidden p-2 sm:p-3 select-none touch-none ${
         canSwipeNow
           ? isDragging
             ? 'cursor-grabbing'
             : 'cursor-grab'
           : 'cursor-default'
       }`}
-      style={{ perspective: '920px', height: 'var(--app-h, 100%)' }}
+      style={{ perspective: '920px', top: 'var(--app-top, 0px)', height: 'var(--app-h, 100%)' }}
     >
       {/* Base Tabletop Backdrop: Illuminated Parchment Desk for Static Spells, Candlelit Espresso Velvet for Projectile Spells */}
       <div
@@ -1668,18 +1711,20 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
         />
       )}
 
-      {/* Subtle Hairline Lock Timer & Quiet Readout */}
+      {/* Discrete Top-Edge Lock Timer & Minimal High-Contrast Readout */}
       {showTableStatusTrack && !leaving && (
         <div
           aria-live="off"
-          className="pointer-events-none fixed top-0 inset-x-0 z-30 flex flex-col items-center"
+          className="pointer-events-none fixed inset-x-0 z-30 flex flex-col items-center"
+          style={{ top: 'var(--app-top, 0px)' }}
         >
-          {/* Ultra-thin top-edge progress filament */}
+          {/* Crisp discrete top-edge progress filament */}
           <div
-            className={`w-full h-[2.5px] transition-opacity duration-500 ${
-              isStatic ? 'bg-[#8b7257]/20' : 'bg-[#fbf4e4]/12'
+            className={`w-full h-[5px] sm:h-[6px] mland:h-[4px] border-b transition-opacity duration-300 ${
+              isStatic
+                ? 'bg-[#5a422d]/32 border-[#1f150d]/25'
+                : 'bg-[#0d0805]/70 border-[#fbf4e4]/18'
             }`}
-            style={{ opacity: isUnlocked ? 0.55 : 0.85 }}
           >
             <div
               className="h-full mx-auto transition-[width] duration-200 ease-linear"
@@ -1690,23 +1735,31 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                     ? vis.primaryColor
                     : '#f4d18b'
                   : `linear-gradient(90deg, ${vis.primaryColor}, ${vis.secondaryColor})`,
-                boxShadow: `0 0 8px ${isUnlocked ? '#f4d18b' : vis.secondaryColor}`,
+                boxShadow: `0 0 12px ${isUnlocked ? '#f4d18b' : vis.secondaryColor}`,
               }}
             />
           </div>
 
-          {/* Whisper-quiet minimal timer readout */}
+          {/* Discrete floating minimal timer readout */}
           <div
-            className={`mt-1.5 mland:mt-1 flex items-center gap-1.5 transition-opacity duration-300 ${
-              isStatic ? 'text-[#1f150d]/65' : 'text-[#fbf4e4]/65'
+            className={`mt-2 mland:mt-1 flex items-center gap-2 transition-opacity duration-300 ${
+              isStatic
+                ? 'text-[#1f150d]'
+                : isUnlocked
+                  ? 'text-[#86efac]'
+                  : 'text-[#fbf4e4]'
             }`}
             style={{
-              opacity: isUnlocked ? 0.65 : 0.75,
-              textShadow: isStatic ? '0 1px 2px rgba(251,244,228,0.85)' : '0 1px 4px rgba(13,8,5,0.85)',
+              opacity: isUnlocked ? 0.96 : 1,
+              textShadow: isStatic
+                ? '0 1px 0 rgba(251,244,228,0.95), 0 0 6px rgba(251,244,228,0.9)'
+                : '0 2px 0 #0d0805, 0 0 8px rgba(13,8,5,0.95)',
             }}
           >
             <span
-              className={`inline-block w-1.5 h-1.5 ${isUnlocked ? 'animate-pulse' : ''}`}
+              className={`inline-block w-2 h-2 mland:w-1.5 mland:h-1.5 border border-[#0d0805]/75 ${
+                isUnlocked ? 'animate-pulse' : ''
+              }`}
               style={{
                 backgroundColor: isUnlocked
                   ? isStatic
@@ -1715,8 +1768,10 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                   : vis.secondaryColor,
               }}
             />
-            <span className="font-px text-[6.5px] mland:text-[6px] tracking-widest tabular-nums">
-              {isUnlocked ? `READY · ${autoSkipSecLeft}s` : `${(localRemainingMs / 1000).toFixed(1)}s`}
+            <span className="font-px text-[9.5px] sm:text-[10.5px] mland:text-[8px] tracking-wider tabular-nums">
+              {isUnlocked
+                ? `SWIPE · ${autoSkipSecLeft}s`
+                : `${(localRemainingMs / 1000).toFixed(1)}s`}
             </span>
           </div>
         </div>
@@ -1740,9 +1795,9 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             willChange: 'transform',
           }}
         >
-          {/* Opaque Card Stand / Duel Playmat (fixed intrinsic tall-card aspect ratio scaled uniformly by sceneFitScale) */}
+          {/* Larger Opaque Card Stand / Duel Playmat sized to frame angled 12°–24° card slams cleanly */}
           <div
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[392px] h-[618px] rounded-[22px] border-[4px]"
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[548px] h-[686px] rounded-[26px] border-[4px]"
             style={{
               transform: 'translateZ(-24px)',
               borderColor: isStatic
@@ -1761,7 +1816,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             }}
           >
             <div
-              className="pointer-events-none absolute inset-3 rounded-[14px] border-2 border-dashed"
+              className="pointer-events-none absolute inset-3.5 rounded-[16px] border-2 border-dashed"
               style={{
                 borderColor: isStatic
                   ? `color-mix(in srgb, ${vis.primaryColor} 38%, #8b7257)`
@@ -1849,10 +1904,10 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
             </div>
           </div>
 
-          {/* 3D Stacked Spell Deck Prop to the right of the Card Stand */}
+          {/* 3D Stacked Spell Deck Prop positioned cleanly to the right of the enlarged Card Stand */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 -translate-y-1/2 left-[calc(50%+158px)] sm:left-[calc(50%+228px)] scale-[0.72] sm:scale-100 origin-left"
+            className="pointer-events-none absolute top-1/2 -translate-y-1/2 left-[calc(50%+244px)] sm:left-[calc(50%+302px)] scale-[0.72] sm:scale-100 origin-left"
             style={{
               transform: 'translateZ(-10px) rotateZ(6deg)',
             }}
@@ -1975,7 +2030,7 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
               willChange: 'transform',
             }}
           >
-            {/* Front Face: Single unified Preview Card (eliminates 3 duplicate DOM/canvas card trees for smooth 60fps!) */}
+            {/* Front Face: Energized Preview Card with Draft Card Pull-Up & Morph Reveal */}
             <div
               className="relative"
               style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
@@ -1988,6 +2043,25 @@ export const CardPlayScene: React.FC<CardPlaySceneProps> = ({
                 showProgressBar={false}
                 style={{ opacity: stage === 'shattered' ? 0 : 1 }}
               />
+
+              {showNormalDraftOverlay && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                  style={{
+                    transform: isSideSlideMorphing
+                      ? `translate3d(${(slamPose.dir * 42).toFixed(0)}%, -6%, 12px) rotate(${(
+                          slamPose.dir * 8
+                        ).toFixed(1)}deg) scale(0.94)`
+                      : 'translate3d(0, 0, 2px) scale(1)',
+                    opacity: isSideSlideMorphing ? 0 : 1,
+                    transition:
+                      'transform 360ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease-out',
+                  }}
+                >
+                  <NormalDraftCardFace data={data} tabletopMode elementLit={false} />
+                </div>
+              )}
             </div>
 
             {/* Static 3D Back Face for Online Opponent Unseal Flip */}

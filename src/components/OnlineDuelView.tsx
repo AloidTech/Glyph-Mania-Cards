@@ -1973,10 +1973,12 @@ export const OnlineDuelView: React.FC<OnlineDuelViewProps> = ({
         data={activeCardPlayData}
         canDismiss={amIPreviewCaster}
         externalLockSecondsLeft={
-          activePreview ? Math.min(2, Math.ceil(activePreview.lockRemainingMs / 1000)) : 0
+          activePreview ? Math.ceil(activePreview.lockRemainingMs / 1000) : 0
         }
-        externalLockTotalSec={2}
-        autoSkipSec={6}
+        externalLockTotalSec={
+          activePreview ? Math.max(1, Math.ceil(activePreview.lockTotalMs / 1000)) : 6
+        }
+        autoSkipSec={10}
         waitingForCasterName={activePreview?.casterName}
         deferHideUntilCleared
         onDismiss={handleCasterDismissPreview}
